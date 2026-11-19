@@ -64,14 +64,14 @@ class BrandPartnerEmailResilienceTest extends AbstractDiscountIntegrationTest {
 
         assertThat(resp.getStatusCode().value()).isEqualTo(200);
         verify(emailService).sendPendingApprovalEmail(eq(applicant.getEmail()));
-        verify(emailService).sendPlainTextEmail(eq(adminEmail), anyString(), anyString());
+        verify(emailService).sendHtmlEmail(eq(adminEmail), anyString(), anyString());
     }
 
     @Test
     void verify_succeedsEvenWhenBothEmailsThrow() {
         User applicant = seedUnverifiedApplicant("verify-resilient@it.local", "222222");
         doThrow(new RuntimeException("smtp down")).when(emailService).sendPendingApprovalEmail(anyString());
-        doThrow(new RuntimeException("smtp down")).when(emailService).sendPlainTextEmail(anyString(), anyString(), anyString());
+        doThrow(new RuntimeException("smtp down")).when(emailService).sendHtmlEmail(anyString(), anyString(), anyString());
 
         ResponseEntity<String> resp = rest.exchange("/brandpartner/verify", HttpMethod.POST,
                 new HttpEntity<>(Map.of("email", applicant.getEmail(), "verificationCode", "222222")),

@@ -1,15 +1,15 @@
 package com.enunas.backend.order;
 
 import com.enunas.backend.user.EmailService;
-import com.enunas.backend.user.EmailTemplate;
+import com.enunas.backend.user.EmailTemplates;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.web.util.HtmlUtils;
 
+import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
@@ -30,8 +30,7 @@ public class ShipmentConfirmedEmailListener {
 
     private final EmailService emailService;
 
-    @Value("${app.frontend.base-url}")
-    private String frontendBaseUrl;
+    private final EmailTemplates templates;
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onShipmentConfirmed(ShipmentConfirmedEvent event) {
@@ -46,49 +45,34 @@ public class ShipmentConfirmedEmailListener {
                     : "Teilsendung deiner Bestellung " + event.orderNumber() + " ist unterwegs";
             String intro = brand != null
                     ? "Ein Teil deiner Bestellung ist unterwegs — die Artikel von <strong>"
-                            + HtmlUtils.htmlEscape(brand) + "</strong>."
-                    : "Ein Teil deiner Bestellung ist unterwegs.";
+                            + HtmlUtils.htmlEscape(brand) + "</strong>. Bestellung <strong>"
+                    : "Ein Teil deiner Bestellung ist unterwegs. Bestellung <strong>";
+            intro += HtmlUtils.htmlEscape(event.orderNumber()) + "</strong>.";
 
-            String rows = event.items() == null ? "" : event.items().stream()
-                    .map(item -> {
-                        String name = (item.quantity() > 1 ? item.quantity() + "× " : "")
-                                + HtmlUtils.htmlEscape(item.productName());
-                        String meta = HtmlUtils.htmlEscape(item.color()) + " · " + HtmlUtils.htmlEscape(item.size());
-                        return EmailTemplate.itemRow(name, meta, null);
-                    })
+            String items = event.items() == null ? "" : event.items().stream()
+                    .map(item -> EmailTemplates.itemRow(
+                            (item.quantity() > 1 ? item.quantity() + "× " : "") + item.productName(),
+                            item.color() + " · Größe " + item.size(), null))
                     .collect(Collectors.joining());
-            String itemsHtml = rows.isEmpty() ? "" : EmailTemplate.itemsTable(rows);
 
             // The admin's order-wide SHIPPED override records a dispatch with no carrier and no
-            // tracking number, so neither can be assumed present — the info box must say so
-            // rather than showing "null" at the customer.
-            String trackingValue;
-            if (event.carrier() != null && !event.carrier().isBlank()
-                    && event.trackingNumber() != null && !event.trackingNumber().isBlank()) {
-                trackingValue = HtmlUtils.htmlEscape(event.carrier()) + " · " + HtmlUtils.htmlEscape(event.trackingNumber());
-            } else if (event.trackingNumber() != null && !event.trackingNumber().isBlank()) {
-                trackingValue = HtmlUtils.htmlEscape(event.trackingNumber());
-            } else {
-                trackingValue = "Für diese Teilsendung liegt uns keine Tracking-Nummer vor.";
+            // tracking number, so neither can be assumed present — say so rather than "null".
+            StringBuilder info = new StringBuilder();
+            boolean hasTracking = event.trackingNumber() != null && !event.trackingNumber().isBlank();
+            if (event.carrier() != null && !event.carrier().isBlank()) {
+                info.append(EmailTemplates.row("Versanddienstleister", event.carrier(), false));
             }
-            String noteLine = event.note() == null || event.note().isBlank()
-                    ? ""
-                    : EmailTemplate.note("Hinweis: " + HtmlUtils.htmlEscape(event.note()));
+            info.append(EmailTemplates.row("Sendungsnummer",
+                    hasTracking ? event.trackingNumber() : "Für diese Teilsendung liegt uns keine Nummer vor.", false));
+            if (event.note() != null && !event.note().isBlank()) {
+                info.append(EmailTemplates.row("Hinweis", event.note(), false));
+            }
 
-            String body = EmailTemplate.heroSection(
-                    "Versandbestätigung",
-                    "Deine " + EmailTemplate.highlight("Bestellung") + " ist unterwegs",
-                    intro + " Bestellung <strong>" + HtmlUtils.htmlEscape(event.orderNumber()) + "</strong>.")
-                    + itemsHtml
-                    + EmailTemplate.infoBox("Sendungsverfolgung", trackingValue)
-                    + noteLine
-                    + EmailTemplate.note("Bestellungen mit Artikeln mehrerer Marken werden getrennt "
-                            + "verschickt — für jede Teilsendung erhältst du eine eigene E-Mail mit "
-                            + "eigener Tracking-Nummer.")
-                    + EmailTemplate.button(event.orderLink(), "Bestellung ansehen");
-
-            String html = EmailTemplate.shell("Enunas — Versandbestätigung",
-                    "Dein Paket ist unterwegs.", body, frontendBaseUrl);
+            String html = templates.render("shipping-confirmation", Map.of(
+                    "orderNumber", event.orderNumber(),
+                    "introHtml", intro,
+                    "infoHtml", info.toString(),
+                    "itemsHtml", items));
 
             emailService.sendHtmlEmail(event.buyerEmail(), subject, html);
 

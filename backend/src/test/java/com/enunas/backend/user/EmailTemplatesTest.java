@@ -1,0 +1,123 @@
+package com.enunas.backend.user;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/**
+ * Every wired template must render completely with the variables its listener passes: no leftover
+ * {@code {{placeholder}}}, and every {@code cid:} image it references must exist as a resource
+ * (a missing one would make the real send throw). Run with {@code -DemailPreviewDir=<dir>} to also
+ * dump the rendered HTML for eyeballing in a browser.
+ */
+class EmailTemplatesTest {
+
+    private final EmailTemplates templates = new EmailTemplates();
+
+    EmailTemplatesTest() {
+        ReflectionTestUtils.setField(templates, "frontendBaseUrl", "https://enunas.com");
+    }
+
+    private static final String ITEMS = EmailTemplates.itemRow("Tailored Wool Trench", "Schwarz · Größe M", "1.890,00 €")
+            + EmailTemplates.itemRow("2× Selvedge Denim Jacket", "Indigo · Größe L", "840,00 €");
+    private static final String SHIP_ITEMS = EmailTemplates.itemRow("Tailored Wool Trench", "Schwarz · Größe M", null);
+
+    private Map<String, Map<String, String>> samples() {
+        return Map.ofEntries(
+                Map.entry("welcome", Map.of()),
+                Map.entry("password-reset", Map.of("code", "483920")),
+                Map.entry("email-verification", Map.of("code", "483920")),
+                Map.entry("brand-pending-approval", Map.of()),
+                Map.entry("brand-approved", Map.of()),
+                Map.entry("account-erased", Map.of()),
+                Map.entry("brand-verified-admin", Map.of("infoHtml",
+                        EmailTemplates.row("E-Mail", "contact@streetlabel2.com", false)
+                                + EmailTemplates.row("User-ID", "42", false)
+                                + EmailTemplates.row("Verifiziert am", EmailTemplates.today(), false))),
+                Map.entry("order-confirmation", Map.of(
+                        "orderNumber", "ENU-2026-04812", "date", EmailTemplates.today(), "itemsHtml", ITEMS,
+                        "summaryHtml", EmailTemplates.row("Zwischensumme", "2.730,00 €", false)
+                                + EmailTemplates.row("Versand", "Kostenlos", false)
+                                + EmailTemplates.row("Gesamt inkl. MwSt.", "2.730,00 €", true),
+                        "extraHtml", EmailTemplates.block("Lieferadresse", "Lena Vogt\nTorstraße 44\n10119 Berlin"))),
+                Map.entry("shipping-confirmation", Map.of(
+                        "orderNumber", "ENU-2026-04812",
+                        "introHtml", "Ein Teil deiner Bestellung ist unterwegs — die Artikel von <strong>StreetLabel</strong>. Bestellung <strong>ENU-2026-04812</strong>.",
+                        "infoHtml", EmailTemplates.row("Versanddienstleister", "DHL", false)
+                                + EmailTemplates.row("Sendungsnummer", "00340434156809123456", false),
+                        "itemsHtml", SHIP_ITEMS)),
+                Map.entry("order-cancelled", Map.of(
+                        "orderNumber", "ENU-2026-04812",
+                        "infoHtml", EmailTemplates.row("Grund", "Artikel nicht mehr verfügbar", false)
+                                + EmailTemplates.row("Erstattung", EmailTemplates.money(new BigDecimal("2310"), "EUR"), true),
+                        "refundNoteHtml", "<p>Wir erstatten den Betrag.</p>")),
+                Map.entry("refund-completed", Map.of(
+                        "orderNumber", "ENU-2026-04812", "returnNumber", "R-2026-0193", "brand", "StreetLabel",
+                        "amount", EmailTemplates.money(new BigDecimal("1890"), "EUR"))),
+                Map.entry("return-approved", Map.of(
+                        "orderNumber", "ENU-2026-04812", "returnNumber", "R-2026-0193", "brand", "StreetLabel",
+                        "addressHtml", EmailTemplates.block("Rücksendeadresse", "StreetLabel GmbH\nHauptstraße 1\n10115 Berlin"))));
+    }
+
+    @Test
+    void everyTemplateRendersCompletely() throws IOException {
+        String previewDir = System.getProperty("emailPreviewDir");
+        for (var sample : samples().entrySet()) {
+            String html = templates.render(sample.getKey(), sample.getValue());
+
+            assertThat(html).as(sample.getKey()).doesNotContain("{{").contains("<html")
+                    .contains("https://enunas.com/account");
+            Matcher cid = Pattern.compile("src=\"cid:([^\"]+)\"").matcher(html);
+            assertThat(cid.find()).as(sample.getKey() + " has the logo").isTrue();
+            cid.reset();
+            while (cid.find()) {
+                assertThat(new ClassPathResource("email/images/" + cid.group(1)).exists())
+                        .as(sample.getKey() + " image " + cid.group(1)).isTrue();
+            }
+            if (previewDir != null) {
+                Files.createDirectories(Path.of(previewDir));
+                Files.writeString(Path.of(previewDir, sample.getKey() + ".html"), html);
+            }
+        }
+    }
+
+    @Test
+    void everyTemplateFileIsCoveredByASample() throws IOException {
+        // A new template without a sample here would be untested — fail until one is added.
+        try (var files = Files.list(new ClassPathResource("email/templates").getFile().toPath())) {
+            assertThat(files.map(f -> f.getFileName().toString().replace(".html", "")))
+                    .containsExactlyInAnyOrderElementsOf(samples().keySet());
+        }
+    }
+
+    @Test
+    void plainValuesAreEscapedButCustomerTextCannotInjectPlaceholders() {
+        String html = templates.render("refund-completed", Map.of(
+                "orderNumber", "{{baseUrl}}", "returnNumber", "R-1", "brand", "<script>x</script>", "amount", "1 €"));
+
+        assertThat(html).doesNotContain("<script>").contains("&lt;script&gt;")
+                .contains("{{baseUrl}}"); // literal text, not re-substituted
+    }
+
+    @Test
+    void missingVariableFailsLoudly() {
+        assertThatThrownBy(() -> templates.render("password-reset", Map.of()))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("code");
+    }
+
+    @Test
+    void moneyUsesGermanFormat() {
+        assertThat(EmailTemplates.money(new BigDecimal("1890"), "EUR")).isEqualTo("1.890,00 €");
+    }
+}

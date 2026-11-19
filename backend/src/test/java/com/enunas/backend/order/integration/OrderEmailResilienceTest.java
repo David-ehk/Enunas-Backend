@@ -87,7 +87,7 @@ class OrderEmailResilienceTest extends AbstractDiscountIntegrationTest {
                 new HttpEntity<>(Map.of("reason", "CUSTOMER_REQUEST", "note", "wiring check"), auth(adminToken)),
                 Map.class);
 
-        verify(emailService).sendPlainTextEmail(eq("customer@it.local"), anyString(), anyString());
+        verify(emailService).sendHtmlEmail(eq("customer@it.local"), anyString(), anyString());
     }
 
     @Test
@@ -100,7 +100,7 @@ class OrderEmailResilienceTest extends AbstractDiscountIntegrationTest {
         String adminToken = login("admin@it.local", "Admin123!");
         long orderId = orderId(postOrder(customerToken, null, List.of(item(listingId, 1))));
         doThrow(new RuntimeException("smtp down")).when(emailService)
-                .sendPlainTextEmail(anyString(), anyString(), anyString());
+                .sendHtmlEmail(anyString(), anyString(), anyString());
 
         ResponseEntity<Map> resp = rest.exchange("/admin/orders/" + orderId + "/cancel", HttpMethod.POST,
                 new HttpEntity<>(Map.of("reason", "CUSTOMER_REQUEST", "note", "resilience check"), auth(adminToken)),

@@ -401,7 +401,7 @@ class ReturnLifecyclePhase3Test extends AbstractDiscountIntegrationTest {
 
         // approveReturn ALSO emails the customer (ReturnApprovedEmailListener) — distinguish the
         // refund-confirmation email by its distinct subject, not just the shared return number.
-        verify(emailService).sendPlainTextEmail(
+        verify(emailService).sendHtmlEmail(
                 org.mockito.ArgumentMatchers.eq("customer@it.local"),
                 contains("Rückerstattung"),
                 contains(returnNumber));
@@ -448,7 +448,7 @@ class ReturnLifecyclePhase3Test extends AbstractDiscountIntegrationTest {
 
         // Exactly one refund-confirmation email — the rejected second call never reaches the point
         // that sends it.
-        verify(emailService).sendPlainTextEmail(
+        verify(emailService).sendHtmlEmail(
                 org.mockito.ArgumentMatchers.eq("customer@it.local"), contains("Rückerstattung"), anyString());
     }
 }

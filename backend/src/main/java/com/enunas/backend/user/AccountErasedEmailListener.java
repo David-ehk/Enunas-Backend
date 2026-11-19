@@ -6,6 +6,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
+import java.util.Map;
+
 /**
  * Confirms an account erasure to the address the account used to have. Best-effort and
  * AFTER_COMMIT, same contract as every other listener here: the erasure is already durable and
@@ -18,20 +20,15 @@ import org.springframework.transaction.event.TransactionalEventListener;
 public class AccountErasedEmailListener {
 
     private final EmailService emailService;
+    private final EmailTemplates templates;
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onAccountErased(AccountErasedEvent event) {
         try {
-            emailService.sendPlainTextEmail(
+            emailService.sendHtmlEmail(
                     event.formerEmail(),
                     "Dein Enunas-Konto wurde gelöscht",
-                    "Dein Konto und deine Profildaten wurden gemäß Art. 17 DSGVO gelöscht.\n\n"
-                    + "Du kannst dich mit dieser Adresse nicht mehr anmelden. Falls du Enunas später"
-                    + " wieder nutzen möchtest, kannst du jederzeit ein neues Konto anlegen.\n\n"
-                    + "Deine Bestellhistorie bleibt aus gesetzlichen Gründen gespeichert: Handels-"
-                    + " und steuerrechtlich sind wir verpflichtet, Rechnungs- und Bestelldaten zehn"
-                    + " Jahre aufzubewahren (§257 HGB, §147 AO). Diese Daten werden ausschließlich"
-                    + " zu diesem Zweck vorgehalten und nach Ablauf der Frist gelöscht.");
+                    templates.render("account-erased", Map.of()));
             log.info("Account erasure confirmation sent");
         } catch (Exception ex) {
             // EMAIL_DELIVERY_FAILURE — stable marker for a log-based alert. Deliberately without

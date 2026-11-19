@@ -56,7 +56,7 @@ class AdminCancelRefundIntegrationTest extends AbstractDiscountIntegrationTest {
         assertThat(brandPending(f.brandId())).isEqualByComparingTo("0.00");
         assertThat(stock(f.orderId())).isEqualTo(5);
         verify(paymentProvider, times(1)).refundPayment(any(RefundCommand.class));
-        verify(emailService).sendPlainTextEmail(anyString(), contains("storniert"), contains("erstatten"));
+        verify(emailService).sendHtmlEmail(anyString(), contains("storniert"), contains("erstatten"));
     }
 
     @Test
@@ -206,7 +206,7 @@ class AdminCancelRefundIntegrationTest extends AbstractDiscountIntegrationTest {
         assertThat(orderRow(f.orderId()).get("refund_transaction_id")).isNull();
         verify(paymentProvider, times(0)).refundPayment(any());
         org.mockito.ArgumentCaptor<String> body = org.mockito.ArgumentCaptor.forClass(String.class);
-        verify(emailService).sendPlainTextEmail(anyString(), contains("storniert"), body.capture());
+        verify(emailService).sendHtmlEmail(anyString(), contains("storniert"), body.capture());
         assertThat(body.getValue()).doesNotContain("erstatten");
     }
 

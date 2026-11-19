@@ -83,7 +83,7 @@ class ReturnRefundStatusIntegrationTest extends AbstractReturnRefundIntegrationT
         releaseRefund(f.adminToken(), rn, null);
         confirmRefunds(f.orderId());
         confirmRefunds(f.orderId());
-        verify(emailService, times(1)).sendPlainTextEmail(any(), contains("Rückerstattung"), any());
+        verify(emailService, times(1)).sendHtmlEmail(any(), contains("Rückerstattung"), any());
     }
 
     @Test

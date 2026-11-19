@@ -1,11 +1,14 @@
 package com.enunas.backend.brandpartner;
 
 import com.enunas.backend.user.EmailService;
+import com.enunas.backend.user.EmailTemplates;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
+
+import java.util.Map;
 
 /**
  * Sends the pending-approval email (to the applicant) and the approval-needed notification (to
@@ -19,6 +22,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 public class BrandVerificationCompletedEmailListener {
 
     private final EmailService emailService;
+    private final EmailTemplates templates;
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onBrandVerificationCompleted(BrandVerificationCompletedEvent event) {
@@ -32,16 +36,12 @@ public class BrandVerificationCompletedEmailListener {
         }
 
         try {
-            String subject = "New Brand Partner pending approval";
-            String message = String.format("""
-                    A new brand partner is awaiting admin approval.
-
-                    Email: %s
-                    User ID: %d
-
-                    Approve via: POST /admin/brands/{brandId}/approve
-                    """, event.applicantEmail(), event.applicantUserId());
-            emailService.sendPlainTextEmail(event.adminEmail(), subject, message);
+            String subject = "Neuer Brand-Partner wartet auf Freigabe";
+            String info = EmailTemplates.row("E-Mail", event.applicantEmail(), false)
+                    + EmailTemplates.row("User-ID", String.valueOf(event.applicantUserId()), false)
+                    + EmailTemplates.row("Verifiziert am", EmailTemplates.today(), false);
+            emailService.sendHtmlEmail(event.adminEmail(), subject,
+                    templates.render("brand-verified-admin", Map.of("infoHtml", info)));
         } catch (Exception ex) {
             // EMAIL_DELIVERY_FAILURE — stable marker for a log-based alert (e.g. CloudWatch Logs
             // metric filter). A missed admin-notify email stalls this applicant's approval until
