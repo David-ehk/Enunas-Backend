@@ -38,4 +38,10 @@ public class CreateOrderDto {
     @Size(max = 32)
     @Pattern(regexp = "^[A-Za-z0-9_-]*$", message = "must contain only letters, digits, - and _")
     private String discountCode;
+
+    /**
+     * Optional post-purchase upsell offer: 10 % off one unit of the offered product's line. Cannot
+     * be combined with {@code discountCode}.
+     */
+    private Long upsellOfferId;
 }

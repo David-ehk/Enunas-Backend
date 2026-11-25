@@ -51,6 +51,13 @@ class EmailTemplatesTest {
                                 + EmailTemplates.row("Versand", "Kostenlos", false)
                                 + EmailTemplates.row("Gesamt inkl. MwSt.", "2.730,00 €", true),
                         "extraHtml", EmailTemplates.block("Lieferadresse", "Lena Vogt\nTorstraße 44\n10119 Berlin"))),
+                Map.entry("brand-new-order", Map.of(
+                        "brandName", "StreetLabel", "orderNumber", "ENU-2026-04812",
+                        "itemsHtml", EmailTemplates.itemRow("Tailored Wool Trench",
+                                "Schwarz · Größe M · Menge 1 · Artikelnr. SL-TWT-M-BLK", "1.890,00 €",
+                                "https://bucket.s3.eu-central-1.amazonaws.com/products/1/cover.jpg"),
+                        "infoHtml", EmailTemplates.row("Deine Auszahlung", "1.606,50 €", true),
+                        "addressHtml", EmailTemplates.block("Lieferadresse", "Lena Vogt\nTorstraße 44\n10119 Berlin"))),
                 Map.entry("shipping-confirmation", Map.of(
                         "orderNumber", "ENU-2026-04812",
                         "introHtml", "Ein Teil deiner Bestellung ist unterwegs — die Artikel von <strong>StreetLabel</strong>. Bestellung <strong>ENU-2026-04812</strong>.",

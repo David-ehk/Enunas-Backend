@@ -142,6 +142,13 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return buildResponse(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage(), request);
     }
 
+    @ExceptionHandler(com.enunas.backend.upsell.UpsellOfferException.class)
+    public ResponseEntity<Map<String, Object>> handleUpsellOffer(
+            com.enunas.backend.upsell.UpsellOfferException ex, HttpServletRequest request) {
+        log.warn("UpsellOfferException: {}", ex.getMessage());
+        return buildResponse(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage(), request);
+    }
+
     @ExceptionHandler(JwtException.class)
     public ResponseEntity<Map<String, Object>> handleJwt(
             JwtException ex, HttpServletRequest request) {

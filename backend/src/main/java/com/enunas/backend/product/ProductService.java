@@ -187,6 +187,17 @@ public class ProductService {
         return products.stream().map(product -> toResponse(product, prices)).toList();
     }
 
+    /** Storefront-visible products among {@code ids}, in the order given; the rest are skipped. */
+    @Transactional(readOnly = true)
+    public List<ProductResponseDto> getVisibleInOrder(List<Long> ids) {
+        if (ids.isEmpty()) return List.of();
+        Map<Long, Product> visible = productRepository.findStorefrontVisibleByIdIn(ids).stream()
+                .collect(Collectors.toMap(Product::getId, p -> p));
+        Map<Long, DisplayPrice> prices = lowestActivePrices(priceLookupIds(visible.values()));
+        return ids.stream().map(visible::get).filter(Objects::nonNull)
+                .map(product -> toResponse(product, prices)).toList();
+    }
+
     /**
      * The statuses a brand owns for its own product. SUSPENDED and REJECTED are admin moderation
      * verdicts and are reachable only through the admin endpoints (hide / reject / approve) — a

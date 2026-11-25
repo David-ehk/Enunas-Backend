@@ -89,6 +89,7 @@ public class SecurityConfiguration {
                         // (which is locked to BRAND_PARTNER/ADMIN below) so this doesn't inherit
                         // that restriction.
                         .requestMatchers(HttpMethod.GET, "/brands/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/storefront/**").permitAll()
 
                         // Health check — used by load balancers / uptime monitors, no auth
                         .requestMatchers("/actuator/health").permitAll()

@@ -59,7 +59,10 @@ public class UpdateProductDto {
 
     private LocalDate releaseDate;
 
-    @Min(0)
+    // Fixed platform-wide return window (AGB §6, mails, storefront all say 14) — the field stays so
+    // existing clients that send it keep working, but only 14 is accepted.
+    @Min(14)
+    @Max(14)
     private Integer returnPeriodDays;
 
     private Boolean completeTheLookEnabled;

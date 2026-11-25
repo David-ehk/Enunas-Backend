@@ -54,4 +54,25 @@ public interface OrderItemRepository extends JpaRepository<OrderItem, Long> {
     List<CustomerBrandSpendingDto> findBrandSpendingByUserId(
             @Param("userId") Long userId,
             @Param("statuses") Collection<OrderStatus> statuses);
+
+    /** Non-cancelled lines of the buyer's paid orders (one row per line, fully-returned ones included);
+     *  returnedQuantity counts only RECEIVED/REFUNDED returns. */
+    @Query("""
+            SELECT new com.enunas.backend.order.PurchasedLineRow(
+                oi.variant.product.id, oi.lineTotal, oi.quantity,
+                (SELECT COALESCE(SUM(ri.quantityReturned), 0) FROM ReturnItem ri
+                  WHERE ri.orderItem = oi
+                    AND ri.returnOrder.status IN (com.enunas.backend.order.ReturnStatus.RECEIVED,
+                                                  com.enunas.backend.order.ReturnStatus.REFUNDED)),
+                p.paidAt)
+            FROM OrderItem oi
+            JOIN oi.order o
+            JOIN com.enunas.backend.payment.Payment p ON p.order = o
+            WHERE o.buyer.id = :buyerId
+              AND o.status IN :statuses
+              AND p.paidAt IS NOT NULL
+              AND oi.cancelledAt IS NULL
+            """)
+    List<PurchasedLineRow> findPurchasedLineRows(@Param("buyerId") Long buyerId,
+                                                 @Param("statuses") Collection<OrderStatus> statuses);
 }

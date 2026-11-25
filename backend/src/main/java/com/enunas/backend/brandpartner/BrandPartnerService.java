@@ -248,6 +248,7 @@ public class BrandPartnerService {
         if (dto.getReturnCity() != null) brand.setReturnCity(dto.getReturnCity());
         if (dto.getReturnCountry() != null) brand.setReturnCountry(normalizeCountry(dto.getReturnCountry()));
         if (dto.getReturnInstructions() != null) brand.setReturnInstructions(dto.getReturnInstructions());
+        if (dto.getNotifyNewOrders() != null) brand.setNotifyNewOrders(dto.getNotifyNewOrders());
 
         return BrandPartnerResponseDto.from(brandPartnerRepository.save(brand), mediaUrlResolver);
     }

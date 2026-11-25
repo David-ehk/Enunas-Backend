@@ -49,6 +49,8 @@ public class BrandPartnerResponseDto {
      * brand dashboard should display, so a brand can see the consequence of leaving it unset.
      */
     private String effectiveReturnAddress;
+    /** Whether the brand is emailed about each new paid order with its items. */
+    private boolean notifyNewOrders;
     private BrandStatus status;
     private boolean approved;
     private Long userId;
@@ -86,6 +88,7 @@ public class BrandPartnerResponseDto {
                 .returnCountry(brand.getReturnCountry())
                 .returnInstructions(brand.getReturnInstructions())
                 .effectiveReturnAddress(BrandReturnAddress.of(brand).formatted())
+                .notifyNewOrders(brand.isNotifyNewOrders())
                 .status(brand.getStatus())
                 .approved(brand.isApproved())
                 .userId(brand.getUser() != null ? brand.getUser().getId() : null)

@@ -62,6 +62,14 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
     @Query("SELECT p FROM Product p WHERE p.status = :status AND " + STOREFRONT_BROWSABLE_LISTING)
     Page<Product> findByStatus(@Param("status") ProductStatus status, Pageable pageable);
 
+    @Query("SELECT p FROM Product p WHERE p.id IN :ids AND p.status = 'ACTIVE' AND "
+           + STOREFRONT_BROWSABLE_LISTING)
+    List<Product> findStorefrontVisibleByIdIn(@Param("ids") java.util.Collection<Long> ids);
+
+    @Query("SELECT p.id FROM Product p WHERE p.id IN :ids AND p.status = 'ACTIVE' AND "
+           + STOREFRONT_BROWSABLE_LISTING)
+    java.util.Set<Long> findStorefrontVisibleIds(@Param("ids") java.util.Collection<Long> ids);
+
     @Query("SELECT p FROM Product p WHERE p.category = :category AND p.status = 'ACTIVE' AND "
            + STOREFRONT_BROWSABLE_LISTING)
     Page<Product> findByCategory(@Param("category") ProductCategory category, Pageable pageable);

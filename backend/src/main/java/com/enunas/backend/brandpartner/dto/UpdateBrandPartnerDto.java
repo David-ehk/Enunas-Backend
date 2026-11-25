@@ -89,4 +89,7 @@ public class UpdateBrandPartnerDto {
     @Size(max = 2000)
     @NoHtml
     private String returnInstructions;
+
+    // Email on every new paid order with this brand's items; null = keep current.
+    private Boolean notifyNewOrders;
 }

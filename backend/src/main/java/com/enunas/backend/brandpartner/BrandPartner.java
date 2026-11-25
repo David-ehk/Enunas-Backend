@@ -117,6 +117,11 @@ public class BrandPartner {
     /** Public business contact email; distinct from the User login email. */
     private String contactEmail;
 
+    /** Whether the brand wants an email for each new paid order with its items (self-serve toggle). */
+    @Column(nullable = false)
+    @Builder.Default
+    private boolean notifyNewOrders = true;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     @Builder.Default

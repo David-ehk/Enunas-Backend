@@ -43,6 +43,9 @@ public class OrderResponseDto {
     private DiscountType discountType;
     private BigDecimal discountPercent;
     private BigDecimal discountAmount;
+    private Long upsellOfferId;
+    /** The upsell line discount (gross); null when the order didn't redeem an offer. */
+    private BigDecimal upsellDiscountAmount;
     private String notes;
     private String checkoutUrl;
 
@@ -113,6 +116,8 @@ public class OrderResponseDto {
                 .discountType(order.getDiscountType())
                 .discountPercent(order.getDiscountPercent())
                 .discountAmount(order.getDiscountAmount())
+                .upsellOfferId(order.getUpsellOfferId())
+                .upsellDiscountAmount(order.getUpsellOfferId() != null ? order.getDiscountAmount() : null)
                 .notes(order.getNotes())
                 .hasShippingProblem(order.isShippingProblem())
                 .cancellationReason(order.getCancellationReason())

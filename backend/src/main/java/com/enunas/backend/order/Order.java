@@ -91,6 +91,12 @@ public class Order {
     @Column(precision = 10, scale = 2)
     private BigDecimal brandDiscountAmount;     // total absorbed by brands
 
+    /**
+     * Set when this order redeemed a post-purchase upsell offer instead of a code. The discount
+     * itself lives in the fields above (platform-funded, never combined with a code).
+     */
+    private Long upsellOfferId;
+
     @Column(columnDefinition = "TEXT")
     private String notes;
 

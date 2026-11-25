@@ -30,6 +30,10 @@ public class OrderPreviewResponseDto {
     private BigDecimal shippingTotal;
     private BigDecimal total;
     private String currency;
+    private Long upsellOfferId;
+    private BigDecimal upsellDiscountAmount;
+    /** Set when a requested upsell offer could not be applied; the figures above then exclude it. */
+    private String upsellError;
 
     @Getter
     @Builder
@@ -82,6 +86,9 @@ public class OrderPreviewResponseDto {
                 .shippingTotal(draft.shippingTotal())
                 .total(draft.total())
                 .currency(draft.currency())
+                .upsellOfferId(draft.upsellOfferId())
+                .upsellDiscountAmount(draft.upsell() != null ? draft.upsell().discount() : null)
+                .upsellError(draft.upsell() != null ? draft.upsell().rejection() : null)
                 .build();
     }
 }

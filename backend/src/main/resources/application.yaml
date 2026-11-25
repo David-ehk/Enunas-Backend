@@ -142,6 +142,15 @@ app:
     enabled: true
     ttl: 1s
     max-entries: 10000
+  recommendations:
+    half-life-days: 90
+    last-purchase-bonus: 0.5
+  # Post-purchase upsell offer (UpsellOfferService). Off until the frontend calls the endpoints.
+  upsell:
+    enabled: ${UPSELL_ENABLED:false}
+    probability: 0.2
+    percent: 10
+    window-minutes: 10
   rate-limit:
     enabled: true
     max-entries: 100000

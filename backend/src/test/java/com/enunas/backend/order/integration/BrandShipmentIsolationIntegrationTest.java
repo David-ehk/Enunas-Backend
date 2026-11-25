@@ -220,7 +220,7 @@ class BrandShipmentIsolationIntegrationTest extends AbstractDiscountIntegrationT
         // The admin path has no carrier or tracking number to offer. The mail must say so rather
         // than printing "null" at the customer.
         assertThat(body.getValue()).doesNotContain("null");
-        assertThat(body.getValue()).contains("keine Tracking-Nummer");
+        assertThat(body.getValue()).contains("keine Nummer vor");
     }
 
     /** The per-brand dispatch mail names the articles in THIS parcel, never another brand's. */

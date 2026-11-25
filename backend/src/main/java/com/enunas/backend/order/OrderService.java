@@ -41,6 +41,8 @@ import com.enunas.backend.product.productvariant.ProductVariantRepository;
 import com.enunas.backend.ledger.LedgerService;
 import com.enunas.backend.discount.DiscountApplication;
 import com.enunas.backend.discount.DiscountService;
+import com.enunas.backend.upsell.UpsellOfferException;
+import com.enunas.backend.upsell.UpsellOfferService;
 import com.enunas.backend.shipping.ShippingCostResult;
 import com.enunas.backend.shipping.ShippingCostService;
 import com.enunas.backend.user.User;
@@ -69,6 +71,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
@@ -103,6 +106,7 @@ public class OrderService {
     private final OrderShipmentRollup shipmentRollup;
     private final MediaUrlResolver mediaUrlResolver;
     private final OrderExpiryScheduler orderExpiryScheduler;
+    private final UpsellOfferService upsellOfferService;
 
     @Value("${app.frontend.base-url}")
     private String frontendBaseUrl;
@@ -236,10 +240,16 @@ public class OrderService {
             orderBuilder
                     .discountCode(draft.discount().code().getCode())
                     .discountType(draft.discount().type())
-                    .discountPercent(draft.discount().percent())
+                    .discountPercent(draft.discount().percent());
+        }
+        // One rule for both discount sources (a code or an upsell offer, never both): the NET
+        // absorption totals are the sums of the per-line shares already in the money snapshots.
+        if (draft.discount() != null || draft.upsellOfferId() != null) {
+            orderBuilder
+                    .upsellOfferId(draft.upsellOfferId())
                     .discountAmount(draft.discountAmount())
-                    .platformDiscountAmount(draft.discount().platformDiscountAmount())
-                    .brandDiscountAmount(draft.discount().brandDiscountAmount());
+                    .platformDiscountAmount(sum(draft.orderItems(), OrderItem::getPlatformDiscountShare))
+                    .brandDiscountAmount(sum(draft.orderItems(), OrderItem::getBrandDiscountShare));
         }
 
         Order order = orderBuilder.build();
@@ -371,6 +381,20 @@ public class OrderService {
             }
         }
 
+        // Upsell offer: the service folds its platform-funded one-unit discount into the line. An
+        // offer that no longer applies fails order creation (422) but only annotates the preview,
+        // so the checkout can tell the customer instead of silently quoting full price.
+        UpsellOfferService.Outcome upsell = null;
+        if (dto.getUpsellOfferId() != null) {
+            if (dto.getDiscountCode() != null && !dto.getDiscountCode().isBlank()) {
+                throw new UpsellOfferException("Upsell-Angebot kann nicht mit einem Rabattcode kombiniert werden.");
+            }
+            upsell = upsellOfferService.apply(dto.getUpsellOfferId(), buyer, orderItems);
+            if (applyDiscount && !upsell.applied()) {
+                throw new UpsellOfferException(upsell.rejection());
+            }
+        }
+
         // Apply optional discount code (max one per order — no stacking). Re-runs the money
         // snapshot per item with the NET discount shares folded in, so the ledger (which reads
         // commissionNet/commissionVat/brandPayout) stays correct per brand. The discount is ALWAYS
@@ -429,7 +453,11 @@ public class OrderService {
 
         return new OrderPricingDraft(orderItems, subtotal, discount, discountAmount,
                 shippingLines, shippingTotal, total, resolvedAddress,
-                listings.get(0).getCurrency());
+                listings.get(0).getCurrency(), upsell);
+    }
+
+    private static BigDecimal sum(List<OrderItem> items, Function<OrderItem, BigDecimal> field) {
+        return items.stream().map(field).reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     /**
@@ -878,6 +906,9 @@ public class OrderService {
 
         order.setStatus(OrderStatus.PAID);
         orderRepository.save(order);
+        if (order.getUpsellOfferId() != null) {
+            upsellOfferService.markRedeemed(order.getUpsellOfferId(), order.getId());
+        }
 
         List<OrderShippingSnapshot> shippingSnapshots =
                 orderShippingSnapshotRepository.findByOrderIdOrderByIdAsc(order.getId());
@@ -885,6 +916,7 @@ public class OrderService {
         ledgerService.recordShippingRevenue(order, shippingSnapshots);
 
         sendOrderConfirmationEmail(order, shippingSnapshots);
+        publishBrandNewOrderEvents(order);
 
         log.info("Webhook: order {} PENDING → PAID", order.getOrderNumber());
         return false;
@@ -1045,6 +1077,42 @@ public class OrderService {
                 order.getCurrency(),
                 addressBlock,
                 orderLink));
+    }
+
+    /**
+     * One heads-up per brand with its own lines and payout, for brands that have the notification
+     * on. Published here (in the confirming transaction), sent AFTER_COMMIT by
+     * {@link BrandNewOrderEmailListener}.
+     */
+    private void publishBrandNewOrderEvents(Order order) {
+        ShippingAddress addr = order.getShippingAddress();
+        String addressBlock = addr == null ? "" :
+                addr.getFirstName() + " " + addr.getLastName() + "\n"
+                + addr.getStreet() + " " + addr.getHouseNumber() + "\n"
+                + (addr.getAddressLine2() != null && !addr.getAddressLine2().isBlank()
+                        ? addr.getAddressLine2() + "\n" : "")
+                + addr.getPostalCode() + " " + addr.getCity() + "\n"
+                + addr.getCountry();
+
+        Map<BrandPartner, List<OrderItem>> byBrand = order.getItems().stream()
+                .collect(Collectors.groupingBy(i -> i.getVariant().getProduct().getBrand(),
+                        LinkedHashMap::new, Collectors.toList()));
+        byBrand.forEach((brand, items) -> {
+            String to = brand.notificationEmail();
+            if (!brand.isNotifyNewOrders() || to == null) {
+                return;
+            }
+            eventPublisher.publishEvent(new BrandNewOrderEvent(
+                    to, brand.getBrandName(), order.getOrderNumber(),
+                    items.stream().map(i -> new BrandNewOrderEvent.Line(
+                            i.getProductSnapshotName(), i.getVariantSnapshotColor(), i.getVariantSnapshotSize(),
+                            i.getVariantSnapshotSku(), i.getQuantity(), i.getCustomerGrossAfterDiscount(),
+                            mediaUrlResolver.resolve(i.getVariantSnapshotImageKey()))).toList(),
+                    sum(items, OrderItem::getCustomerGrossAfterDiscount),
+                    sum(items, OrderItem::getCommissionGross),
+                    sum(items, OrderItem::getBrandPayout),
+                    order.getCurrency(), addressBlock));
+        });
     }
 
     // ===== Admin: forward flow =====

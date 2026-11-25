@@ -85,6 +85,20 @@ public class EmailTemplates {
                 + (priceOrNull == null ? "" : HtmlUtils.htmlEscape(priceOrNull)) + "</td></tr>";
     }
 
+    /**
+     * {@link #itemRow} with an 80×100 product thumbnail on the left. The image is a hosted https URL
+     * (the product's S3 image), not an inline part; {@code imageUrl == null} gives the plain row.
+     */
+    public static String itemRow(String name, String meta, String price, String imageUrl) {
+        if (imageUrl == null || imageUrl.isBlank()) {
+            return itemRow(name, meta, price);
+        }
+        return "<tr><td width=\"80\" valign=\"top\" style=\"padding:16px 16px 16px 0;border-bottom:1px solid #EEECE8\">"
+                + "<img src=\"" + HtmlUtils.htmlEscape(imageUrl) + "\" width=\"80\" height=\"100\" alt=\"" + HtmlUtils.htmlEscape(name)
+                + "\" style=\"display:block;width:80px;height:100px;object-fit:cover;border:0;background-color:#E6E4DF\"></td>"
+                + itemRow(name, meta, price).substring(4);
+    }
+
     /** A full-width labeled paragraph block (e.g. an address); newlines in {@code text} become line breaks. */
     public static String block(String label, String text) {
         return "<tr><td class=\"px\" style=\"padding:0 40px 28px\"><p style=\"margin:0 0 6px;font-family:Arial,Helvetica,sans-serif;font-size:12px;font-weight:bold;letter-spacing:1px;text-transform:uppercase;color:#6B6B6B\">"
