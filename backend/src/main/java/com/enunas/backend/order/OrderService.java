@@ -107,6 +107,7 @@ public class OrderService {
     private final MediaUrlResolver mediaUrlResolver;
     private final OrderExpiryScheduler orderExpiryScheduler;
     private final UpsellOfferService upsellOfferService;
+    private final FounderNoteService founderNoteService;
 
     @Value("${app.frontend.base-url}")
     private String frontendBaseUrl;
@@ -917,6 +918,7 @@ public class OrderService {
 
         sendOrderConfirmationEmail(order, shippingSnapshots);
         publishBrandNewOrderEvents(order);
+        founderNoteService.schedule(order);
 
         log.info("Webhook: order {} PENDING → PAID", order.getOrderNumber());
         return false;
@@ -1218,6 +1220,7 @@ public class OrderService {
             ledgerService.recordOrderPayment(saved);
             ledgerService.recordShippingRevenue(saved,
                     orderShippingSnapshotRepository.findByOrderIdOrderByIdAsc(saved.getId()));
+            founderNoteService.schedule(saved);
         }
 
         return withPaymentId(OrderResponseDto.from(saved, mediaUrlResolver), saved.getId());

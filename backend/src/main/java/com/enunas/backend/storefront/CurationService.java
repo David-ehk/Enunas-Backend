@@ -15,6 +15,7 @@ public class CurationService {
 
     private static final String TRENDY = "trendy";
     private static final String DROPS = "drops";
+    private static final String CART_UPSELL = "cartUpsell";
     private static final Map<Segment, String> REC_SECTIONS = Arrays.stream(Segment.values())
             .collect(Collectors.toMap(s -> s, s -> "recommendations:" + s.key(),
                     (x, y) -> x, () -> new EnumMap<>(Segment.class)));
@@ -47,6 +48,7 @@ public class CurationService {
         return pools;
     }
 
+    /** Replaces every list, except that a null {@code cartUpsell} keeps the saved one. */
     @Transactional
     public CurationData replace(CurationData data) {
         Map<String, List<Long>> sections = new LinkedHashMap<>();
@@ -57,6 +59,7 @@ public class CurationService {
             if (Segment.fromKey(key).isEmpty()) throw new IllegalArgumentException("Unknown segment: " + key);
         }
         REC_SECTIONS.forEach((segment, name) -> sections.put(name, parse(segment.key(), recs.get(segment.key()))));
+        sections.put(CART_UPSELL, parse(CART_UPSELL, data.cartUpsell()));
 
         Set<Long> unknown = sections.values().stream().flatMap(List::stream)
                 .collect(Collectors.toCollection(TreeSet::new));
@@ -64,13 +67,15 @@ public class CurationService {
         if (!unknown.isEmpty()) throw new IllegalArgumentException("Unknown product ids: " + unknown);
 
         itemRepository.lockForReplace();
-        itemRepository.deleteAllInBatch();
+        // The admin frontend does not send cartUpsell yet: leave those rows alone rather than erase them.
+        if (data.cartUpsell() == null) itemRepository.deleteAllExceptSection(CART_UPSELL);
+        else itemRepository.deleteAllInBatch();
         List<CurationItem> rows = new ArrayList<>();
         sections.forEach((section, ids) -> {
             for (int i = 0; i < ids.size(); i++) rows.add(new CurationItem(section, i, ids.get(i)));
         });
         itemRepository.saveAll(rows);
-        return toData(sections);
+        return toData(sections()); // re-read: a kept cartUpsell is not in the request
     }
 
     /** Every section key present (empty if nothing stored), ids in stored order. */
@@ -78,6 +83,7 @@ public class CurationService {
         Map<String, List<Long>> sections = new LinkedHashMap<>();
         sections.put(TRENDY, new ArrayList<>());
         sections.put(DROPS, new ArrayList<>());
+        sections.put(CART_UPSELL, new ArrayList<>());
         REC_SECTIONS.values().forEach(name -> sections.put(name, new ArrayList<>()));
         for (CurationItem item : itemRepository.findAllByOrderBySectionAscPositionAsc()) {
             List<Long> ids = sections.get(item.getSection());
@@ -103,7 +109,8 @@ public class CurationService {
     private static CurationData toData(Map<String, List<Long>> sections) {
         Map<String, List<String>> recs = new LinkedHashMap<>();
         REC_SECTIONS.forEach((segment, name) -> recs.put(segment.key(), strings(sections.get(name))));
-        return new CurationData(strings(sections.get(TRENDY)), strings(sections.get(DROPS)), recs);
+        return new CurationData(strings(sections.get(TRENDY)), strings(sections.get(DROPS)), recs,
+                strings(sections.get(CART_UPSELL)));
     }
 
     private static List<String> strings(List<Long> ids) {

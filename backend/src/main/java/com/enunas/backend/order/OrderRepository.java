@@ -46,6 +46,14 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 
     List<Order> findByStatusAndCreatedAtBefore(OrderStatus status, LocalDateTime cutoff);
 
+    List<Order> findByBuyer_IdAndStatusInOrderByCreatedAtAscIdAsc(Long buyerId, Collection<OrderStatus> statuses);
+
+    /** Whether the buyer has any OTHER completed sale — false means {@code orderId} is their first. */
+    @Query("SELECT COUNT(o) > 0 FROM Order o WHERE o.buyer.id = :buyerId AND o.id <> :orderId"
+            + " AND o.status IN :statuses")
+    boolean hasOtherPaidOrder(@Param("buyerId") Long buyerId, @Param("orderId") Long orderId,
+                              @Param("statuses") Collection<OrderStatus> statuses);
+
     /**
      * True while this buyer has an order neither side is finished with — the gate on erasing their
      * account (DSGVO Art. 17(3)(e): processing still needed to exercise or defend legal claims).

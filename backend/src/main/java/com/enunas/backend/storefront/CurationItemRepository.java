@@ -10,6 +10,10 @@ public interface CurationItemRepository extends JpaRepository<CurationItem, Cura
 
     List<CurationItem> findAllByOrderBySectionAscPositionAsc();
 
+    @Modifying
+    @Query("delete from CurationItem i where i.section <> :section")
+    void deleteAllExceptSection(String section);
+
     /** Makes concurrent replace-all saves take turns (held until commit). Reads are not blocked. */
     @Modifying
     @Query(value = "LOCK TABLE storefront_curation_items IN EXCLUSIVE MODE", nativeQuery = true)

@@ -150,6 +150,92 @@ class CurationIntegrationTest extends AbstractDiscountIntegrationTest {
         assertThat(put(adminToken, admin).getStatusCode()).isEqualTo(HttpStatus.OK);
     }
 
+    // ── cart upsell ──
+
+    private Object cartUpsell(String url, String token) {
+        return get(url, token).getBody().get("cartUpsell");
+    }
+
+    @Test
+    void cartUpsell_savesAndReadsInAdminOrder_dedupedAndUncapped() {
+        BrandFixture f = seedBrand("Addons", "addons", "20.00");
+        long d = productOf(seedListing(f.brand(), f.user(), "9.95", 5)); // a 4th pick: no cap at 3
+        var resp = put(adminToken, Map.of("cartUpsell", ids(c, a, c, d, b)));
+        assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(resp.getBody().get("cartUpsell")).isEqualTo(ids(c, a, d, b));
+        assertThat(cartUpsell(ADMIN_URL, adminToken)).isEqualTo(ids(c, a, d, b));
+        assertThat(cartUpsell("/storefront/curation", null)).isEqualTo(ids(c, a, d, b));
+    }
+
+    @Test
+    void cartUpsell_nothingSaved_isEmptyListInEveryResponse() {
+        assertThat(cartUpsell("/storefront/curation", null)).isEqualTo(List.of());
+        assertThat(cartUpsell(ADMIN_URL, adminToken)).isEqualTo(List.of());
+        assertThat(put(adminToken, Map.of()).getBody().get("cartUpsell")).isEqualTo(List.of());
+    }
+
+    @Test
+    void cartUpsell_hiddenProduct_leftOutOfPublic_keptForAdmin() {
+        put(adminToken, Map.of("cartUpsell", ids(a, b, c)));
+        jdbc.update("UPDATE products SET status = 'SUSPENDED' WHERE id = ?", b);
+        assertThat(cartUpsell("/storefront/curation", null)).isEqualTo(ids(a, c));
+        assertThat(cartUpsell(ADMIN_URL, adminToken)).isEqualTo(ids(a, b, c));
+    }
+
+    @Test
+    void cartUpsell_badIds_400_andPriorStateKept() {
+        put(adminToken, Map.of("cartUpsell", ids(a)));
+        assertThat(put(adminToken, Map.of("cartUpsell", List.of("999999"))).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(put(adminToken, Map.of("cartUpsell", List.of("abc"))).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(cartUpsell(ADMIN_URL, adminToken)).isEqualTo(ids(a));
+    }
+
+    @Test
+    void cartUpsell_absentFieldKeepsSavedList_otherListsStillReplaced() {
+        put(adminToken, Map.of("cartUpsell", ids(c, a), "trendy", ids(a), "drops", ids(b)));
+
+        var resp = put(adminToken, Map.of("trendy", ids(b))); // today's admin frontend
+
+        assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(resp.getBody().get("cartUpsell")).isEqualTo(ids(c, a));
+        assertThat(resp.getBody().get("trendy")).isEqualTo(ids(b));
+        assertThat(resp.getBody().get("drops")).isEqualTo(List.of());
+        assertThat(get(ADMIN_URL, adminToken).getBody()).isEqualTo(resp.getBody());
+    }
+
+    @Test
+    void cartUpsell_explicitEmptyListClears() {
+        put(adminToken, Map.of("cartUpsell", ids(a, b)));
+        assertThat(put(adminToken, Map.of("cartUpsell", List.of())).getBody().get("cartUpsell")).isEqualTo(List.of());
+        assertThat(cartUpsell(ADMIN_URL, adminToken)).isEqualTo(List.of());
+    }
+
+    @Test
+    void cartUpsell_onlyAdminCanWrite() {
+        put(adminToken, Map.of("cartUpsell", ids(a)));
+        seedCustomer();
+        Map<String, Object> change = Map.of("cartUpsell", ids(b));
+        assertThat(put(login("customer@it.local", "Customer123!"), change).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(put(null, change).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(cartUpsell(ADMIN_URL, adminToken)).isEqualTo(ids(a));
+    }
+
+    @Test
+    void cartUpsell_doesNotChangeOtherListsOrRecommendations() {
+        Map<String, Object> others = new java.util.HashMap<>(Map.of(
+                "trendy", ids(a), "drops", ids(b), "recommendations", Map.of("star", ids(a))));
+        var before = put(adminToken, others).getBody();
+        var recommendedBefore = get("/storefront/recommendations?size=2", null).getBody();
+
+        others.put("cartUpsell", ids(b, c));
+        var after = put(adminToken, others).getBody();
+
+        assertThat(after).containsEntry("trendy", before.get("trendy"))
+                .containsEntry("drops", before.get("drops"))
+                .containsEntry("recommendations", before.get("recommendations"));
+        assertThat(get("/storefront/recommendations?size=2", null).getBody()).isEqualTo(recommendedBefore);
+    }
+
     @org.springframework.beans.factory.annotation.Autowired private CurationService curationService;
     @org.springframework.beans.factory.annotation.Autowired private CurationItemRepository itemRepository;
     @org.springframework.beans.factory.annotation.Autowired private jakarta.persistence.EntityManagerFactory emf;
@@ -165,7 +251,7 @@ class CurationIntegrationTest extends AbstractDiscountIntegrationTest {
 
     private static com.enunas.backend.storefront.dto.CurationData curation(List<String> trendy, List<String> drops,
                                                                           Map<String, List<String>> recs) {
-        return new com.enunas.backend.storefront.dto.CurationData(trendy, drops, recs);
+        return new com.enunas.backend.storefront.dto.CurationData(trendy, drops, recs, null);
     }
 
     @Test

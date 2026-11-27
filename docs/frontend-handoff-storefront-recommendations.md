@@ -7,7 +7,7 @@
 | GET | `/storefront/curation` | public | Curated lists, only storefront-visible products, admin order. |
 | GET | `/storefront/recommendations?size=8&excludeProductId={id}` | optional | "Das könnte dir auch gefallen" rail. `size` default 8, clamped 1..24. |
 | GET | `/admin/storefront/curation` | ADMIN | All stored ids, visible or not. |
-| PUT | `/admin/storefront/curation` | ADMIN | Replaces all lists. Dedupes (first wins), unknown product id or segment key -> 400. Missing list = empty. |
+| PUT | `/admin/storefront/curation` | ADMIN | Replaces all lists. Dedupes (first wins), unknown product id or segment key -> 400. Missing list = empty, **except `cartUpsell`: missing or `null` keeps the saved list, `[]` clears it**. |
 
 ## Shapes
 
@@ -15,8 +15,11 @@ Curation (GET public, GET/PUT admin). All ids are **strings**; segment keys are 
 
 ```json
 { "trendy": ["12","7"], "drops": ["3"],
-  "recommendations": { "streetwear": [], "cultural": [], "athleisure": [], "experimental": [], "star": [] } }
+  "recommendations": { "streetwear": [], "cultural": [], "athleisure": [], "experimental": [], "star": [] },
+  "cartUpsell": ["15","4"] }
 ```
+
+`cartUpsell` holds the cart add-on picks in admin order. It is always present in responses, has no length limit and no server-side fallback, and the recommendations endpoint does not read it.
 
 Recommendations:
 

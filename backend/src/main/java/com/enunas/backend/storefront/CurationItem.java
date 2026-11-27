@@ -8,7 +8,7 @@ import org.springframework.data.domain.Persistable;
 
 import java.io.Serializable;
 
-/** One product at one position of one curated list (trendy, drops, recommendations:SEGMENT). */
+/** One product at one position of one curated list (trendy, drops, cartUpsell, recommendations:SEGMENT). */
 @Entity
 @Table(name = "storefront_curation_items")
 @IdClass(CurationItem.Key.class)
