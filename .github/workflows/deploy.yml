@@ -17,6 +17,7 @@ env:
   # missing/renamed GitHub secret can't leave the container without them.
   S3_BUCKET_PRODUCTS: enunas-clothing-images-926583575598-eu-central-1-an
   S3_BUCKET_BRAND_PREVIEWS: enunas-brand-previews-926583575598-eu-central-1-an
+  S3_BUCKET_ARTICLES: enunas-article-images
 
 jobs:
   build-and-deploy:
@@ -83,6 +84,7 @@ jobs:
               -e ADMIN_PASSWORD="${{ secrets.ADMIN_PASSWORD }}" \
               -e S3_BUCKET_PRODUCTS="${{ env.S3_BUCKET_PRODUCTS }}" \
               -e S3_BUCKET_BRAND_PREVIEWS="${{ env.S3_BUCKET_BRAND_PREVIEWS }}" \
+              -e S3_BUCKET_ARTICLES="${{ env.S3_BUCKET_ARTICLES }}" \
               -e AWS_REGION="${{ env.AWS_REGION }}" \
               -e MOLLIE_API_KEY="${{ secrets.MOLLIE_API_KEY }}" \
               -e MOLLIE_WEBHOOK_URL="${{ secrets.MOLLIE_WEBHOOK_URL }}" \

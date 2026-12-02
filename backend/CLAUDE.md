@@ -59,6 +59,7 @@ All secrets are externalized. Copy `.env` and fill in values before running loca
 | `GOOGLE_OAUTH_CLIENT_ID` | — | Google OAuth 2.0 Client ID (`*.apps.googleusercontent.com`) that `POST /auth/google` validates ID tokens' `aud` claim against (required) |
 | `S3_BUCKET_PRODUCTS` | — (required) | Bucket for product media (`products/*` keys). No default — the app fails to start without it |
 | `S3_BUCKET_BRAND_PREVIEWS` | — (required) | Bucket for brand logo/hero (`brands/*` keys). No default, same reason |
+| `S3_BUCKET_ARTICLES` | — (required) | Bucket for blog article cover/inline images (`articles/*` keys). No default, same reason. Production: `enunas-article-images` (global namespace, not the account-regional suffix of the other two) |
 | `AWS_REGION` | `eu-central-1` | S3 bucket region |
 | `MEDIA_CDN_BASE_URL` | — | Optional CDN hostname. Empty today (no CloudFront): URLs resolve directly to each bucket's S3 host — see `docs/aws-media-setup.md` |
 | `S3_ENDPOINT` | — | LocalStack/S3Mock endpoint for local dev; leave empty for real AWS |

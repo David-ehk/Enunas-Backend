@@ -78,6 +78,11 @@ public class MockPaymentService implements PaymentProvider {
     }
 
     @Override
+    public java.util.List<com.enunas.backend.payment.ProviderReversal> listReversals(String paymentId) {
+        return store.reversals(paymentId);
+    }
+
+    @Override
     public PaymentDetails getPaymentDetails(String paymentId) {
         MockPayment payment = store.find(paymentId);
         if (payment == null) {

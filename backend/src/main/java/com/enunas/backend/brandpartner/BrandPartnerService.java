@@ -219,12 +219,16 @@ public class BrandPartnerService {
 
         if (dto.getDescription() != null) brand.setDescription(dto.getDescription());
         if (dto.getLogoStorageKey() != null) {
+            String oldLogo = brand.getLogoStorageKey();
             mediaStorageService.verifyUploaded(dto.getLogoStorageKey(), MediaPurpose.BRAND_LOGO, brand.getId());
             brand.setLogoStorageKey(dto.getLogoStorageKey());
+            if (!dto.getLogoStorageKey().equals(oldLogo)) mediaStorageService.deleteAfterCommit(oldLogo);
         }
         if (dto.getHeroStorageKey() != null) {
+            String oldHero = brand.getHeroStorageKey();
             mediaStorageService.verifyUploaded(dto.getHeroStorageKey(), MediaPurpose.BRAND_HERO, brand.getId());
             brand.setHeroStorageKey(dto.getHeroStorageKey());
+            if (!dto.getHeroStorageKey().equals(oldHero)) mediaStorageService.deleteAfterCommit(oldHero);
         }
         if (dto.getWebsiteUrl() != null) brand.setWebsiteUrl(dto.getWebsiteUrl());
         if (dto.getInstagramHandle() != null) brand.setInstagramHandle(dto.getInstagramHandle());

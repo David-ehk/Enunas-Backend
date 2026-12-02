@@ -1,14 +1,19 @@
 package com.enunas.backend.payment.mock;
 
 import com.enunas.backend.payment.PaymentStatus;
+import com.enunas.backend.payment.ProviderReversal;
 import com.enunas.backend.payment.RefundStatusResult;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 @Slf4j
 @Component
@@ -42,6 +47,28 @@ public class MockPaymentStore {
                 forced != null ? forced : RefundStatusResult.Status.REFUNDED, amount, paymentId));
     }
 
+    private final List<Map.Entry<String, ProviderReversal>> externalReversals = new CopyOnWriteArrayList<>();
+
+    /** Test hook: a refund made in the provider's own dashboard. */
+    public void addExternalRefund(String paymentId, String refundId, BigDecimal amount) {
+        externalReversals.add(Map.entry(paymentId, new ProviderReversal(ProviderReversal.Type.REFUND, refundId, amount)));
+    }
+
+    /** Test hook: a chargeback raised by the customer's bank. */
+    public void addChargeback(String paymentId, String chargebackId, BigDecimal amount) {
+        externalReversals.add(Map.entry(paymentId, new ProviderReversal(ProviderReversal.Type.CHARGEBACK, chargebackId, amount)));
+    }
+
+    /** The app's own refunds plus the externally made ones, as the real provider would list them. */
+    List<ProviderReversal> reversals(String paymentId) {
+        Stream<ProviderReversal> own = refunds.entrySet().stream()
+                .filter(e -> e.getValue().paymentId().equals(paymentId) && !e.getValue().isFinalFailure())
+                .map(e -> new ProviderReversal(ProviderReversal.Type.REFUND, e.getKey(), e.getValue().amount()));
+        return Stream.concat(own, externalReversals.stream()
+                .filter(e -> e.getKey().equals(paymentId))
+                .map(Map.Entry::getValue)).toList();
+    }
+
     /**
      * Atomically replays the refundId already stored for {@code key}, or mints and stores a new one
      * via {@code mint} when none exists yet. A separate get-then-put (a lookup call followed by a
@@ -59,6 +86,7 @@ public class MockPaymentStore {
         payments.clear();
         refundIdsByKey.clear();
         refunds.clear();
+        externalReversals.clear();
         nextRefundStatus = null;
     }
 

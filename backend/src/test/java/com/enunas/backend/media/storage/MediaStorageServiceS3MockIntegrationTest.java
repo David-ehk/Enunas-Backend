@@ -93,7 +93,7 @@ class MediaStorageServiceS3MockIntegrationTest {
                 .bucket(PRODUCT_BUCKET).key(upload.key()).build());
         assertThat(tags.tagSet()).isEmpty();
 
-        mediaStorageService.delete(upload.key());
+        mediaStorageService.deleteAfterCommit(upload.key());
         assertThatThrownBy(() -> s3Client.headObject(HeadObjectRequest.builder()
                         .bucket(PRODUCT_BUCKET).key(upload.key()).build()))
                 .isInstanceOfAny(NoSuchKeyException.class, S3Exception.class);

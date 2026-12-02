@@ -89,7 +89,8 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     @ExceptionHandler({OrderNotFoundException.class, BrandNotFoundException.class,
-            ProductNotFoundException.class, CustomerNotFoundException.class, AddressNotFoundException.class})
+            ProductNotFoundException.class, CustomerNotFoundException.class, AddressNotFoundException.class,
+            com.enunas.backend.article.ArticleNotFoundException.class})
     public ResponseEntity<Map<String, Object>> handleNotFound(
             RuntimeException ex, HttpServletRequest request) {
         log.warn("NotFoundException: {}", ex.getMessage());

@@ -25,7 +25,7 @@ public class MicroCacheFilter extends OncePerRequestFilter {
 
     private record Entry(byte[] body, String contentType, long expiresAt) {}
 
-    private static final List<String> PATHS = List.of("/products/**", "/listings/**", "/brands/**", "/storefront/**");
+    private static final List<String> PATHS = List.of("/products/**", "/listings/**", "/brands/**", "/storefront/**", "/articles/**");
     private static final UrlPathHelper PATH_HELPER = UrlPathHelper.defaultInstance;
 
     /** Never cache a single huge response body (e.g. ?size=2000) wholesale. */

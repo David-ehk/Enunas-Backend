@@ -2,6 +2,7 @@ package com.enunas.backend.payment;
 
 import com.enunas.backend.order.OrderService;
 import com.enunas.backend.order.ReturnRefundService;
+import com.enunas.backend.payment.alert.PaymentAlertService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
@@ -20,6 +21,7 @@ public class MollieWebhookController {
     private final PaymentProvider paymentProvider;
     private final OrderService orderService;
     private final ReturnRefundService returnRefundService;
+    private final PaymentAlertService paymentAlertService;
 
     /**
      * Mollie posts id=<molliePaymentId> (form-encoded) when payment status changes.
@@ -42,8 +44,8 @@ public class MollieWebhookController {
         }
 
         if (payment.getStatus() == PaymentStatus.PAID) {
-            log.info("Mollie webhook: payment {} already processed — no-op", id);
-            return ResponseEntity.ok().build();
+            log.info("Mollie webhook: payment {} already processed — checking for reversals only", id);
+            return checkReversals(id);
         }
 
         PaymentDetails details;
@@ -55,8 +57,9 @@ public class MollieWebhookController {
         }
 
         if (!details.isPaid()) {
-            log.info("Mollie webhook: payment {} not yet paid — no action taken", id);
-            return ResponseEntity.ok().build();
+            log.info("Mollie webhook: payment {} not paid — no confirmation", id);
+            // A payment captured earlier (e.g. since refunded) can still be charged back.
+            return checkReversals(id);
         }
 
         if (payment.getAmount().compareTo(details.amount()) != 0) {
@@ -76,6 +79,25 @@ public class MollieWebhookController {
             return ResponseEntity.internalServerError().build();
         }
 
-        return ResponseEntity.ok().build();
+        return checkReversals(id);
+    }
+
+    /**
+     * Chargebacks and dashboard refunds reach us only through this webhook. Money can only come back
+     * out of a payment that was captured, so unpaid ones are skipped. A failure answers 500: Mollie
+     * redelivers, otherwise the one notification we get would be lost.
+     */
+    private ResponseEntity<Void> checkReversals(String id) {
+        try {
+            // Re-read: confirmPaymentByWebhook may just have changed the payment.
+            Payment payment = paymentRepository.findByTransactionId(id).orElseThrow();
+            if (payment.getPaidAt() != null) {
+                paymentAlertService.detect(payment);
+            }
+            return ResponseEntity.ok().build();
+        } catch (Exception e) {
+            log.error("Mollie webhook: reversal check failed for payment {}: {}", id, e.getMessage());
+            return ResponseEntity.internalServerError().build();
+        }
     }
 }

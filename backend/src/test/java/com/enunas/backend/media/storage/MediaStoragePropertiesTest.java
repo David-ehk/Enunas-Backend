@@ -14,6 +14,7 @@ class MediaStoragePropertiesTest {
         MediaStorageProperties p = new MediaStorageProperties();
         p.getBuckets().setProduct("enunas-clothing-images");
         p.getBuckets().setBrand("enunas-brand-previews");
+        p.getBuckets().setArticle("enunas-article-images");
         p.setRegion("eu-central-1");
         p.setPresignTtl(Duration.ofMinutes(10));
         return p;
@@ -46,6 +47,16 @@ class MediaStoragePropertiesTest {
         assertThatThrownBy(p::validate)
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("S3_BUCKET_BRAND_PREVIEWS");
+    }
+
+    @Test
+    void articleBucketMissing_failsFast_namingTheEnvironmentVariable() {
+        MediaStorageProperties p = properties();
+        p.getBuckets().setArticle(null);
+
+        assertThatThrownBy(p::validate)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("S3_BUCKET_ARTICLES");
     }
 
     /**

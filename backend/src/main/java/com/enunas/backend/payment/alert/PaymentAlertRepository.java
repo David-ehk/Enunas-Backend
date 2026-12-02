@@ -1,0 +1,25 @@
+package com.enunas.backend.payment.alert;
+
+import org.springframework.data.jpa.repository.EntityGraph;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.util.List;
+
+public interface PaymentAlertRepository extends JpaRepository<PaymentAlert, Long> {
+
+    boolean existsByProviderReference(String providerReference);
+
+    @EntityGraph(attributePaths = "order")
+    List<PaymentAlert> findByResolvedAtIsNullOrderByDetectedAtDesc();
+
+    /** True when the app itself stored this refund id anywhere — i.e. it issued (or reconciled) it. */
+    @Query(value = """
+           SELECT EXISTS (SELECT 1 FROM orders         WHERE refund_transaction_id = :refundId)
+               OR EXISTS (SELECT 1 FROM order_items    WHERE refund_transaction_id = :refundId)
+               OR EXISTS (SELECT 1 FROM returns        WHERE refund_transaction_id = :refundId)
+               OR EXISTS (SELECT 1 FROM ledger_entries WHERE external_reference_id = :refundId)
+           """, nativeQuery = true)
+    boolean isRefundKnownToApp(@Param("refundId") String refundId);
+}

@@ -1,5 +1,7 @@
 package com.enunas.backend.payment;
 
+import java.util.List;
+
 /**
  * Single abstraction over any payment gateway.
  * MolliePaymentService (prod) and MockPaymentService (mock-payments profile) both implement this.
@@ -14,4 +16,7 @@ public interface PaymentProvider {
     PaymentDetails getPaymentDetails(String paymentId);
 
     RefundStatusResult getRefundStatus(String paymentId, String refundId);
+
+    /** Every refund and chargeback on this payment that moves money; failed and canceled refunds excluded. */
+    List<ProviderReversal> listReversals(String paymentId);
 }

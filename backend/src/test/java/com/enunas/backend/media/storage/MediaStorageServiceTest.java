@@ -2,6 +2,9 @@ package com.enunas.backend.media.storage;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import software.amazon.awssdk.core.exception.SdkClientException;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -20,6 +23,7 @@ import java.time.Duration;
 import java.time.Instant;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
@@ -143,16 +147,10 @@ class MediaStorageServiceTest {
 
     @Test
     void delete_callsDeleteObjectWithBucketAndKey() {
-        service.delete("products/42/images/abc.jpg");
+        service.deleteAfterCommit("products/42/images/abc.jpg");
 
         verify(s3Client).deleteObject(DeleteObjectRequest.builder()
                 .bucket(PRODUCT_BUCKET).key("products/42/images/abc.jpg").build());
-    }
-
-    @Test
-    void delete_nullKey_isNoOp() {
-        service.delete(null);
-        verifyNoInteractions(s3Client);
     }
 
     // ===== Bucket routing — product media and brand previews live in different buckets =====
@@ -181,7 +179,7 @@ class MediaStorageServiceTest {
     /** delete() only ever gets a key, so the bucket has to come back out of the key's prefix. */
     @Test
     void delete_brandKey_targetsTheBrandBucket() {
-        service.delete("brands/7/logo/abc.png");
+        service.deleteAfterCommit("brands/7/logo/abc.png");
 
         verify(s3Client).deleteObject(DeleteObjectRequest.builder()
                 .bucket(BRAND_BUCKET).key("brands/7/logo/abc.png").build());
@@ -189,9 +187,64 @@ class MediaStorageServiceTest {
 
     @Test
     void delete_keyWithUnknownPrefix_throwsRatherThanGuessingABucket() {
-        assertThatThrownBy(() -> service.delete("elsewhere/1/abc.png"))
+        assertThatThrownBy(() -> service.deleteAfterCommit("elsewhere/1/abc.png"))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("no known media scope");
+        verifyNoInteractions(s3Client);
+    }
+
+    // ===== deleteAfterCommit: S3 deletes are irreversible, so they wait for the DB commit =====
+
+    @Test
+    void deleteAfterCommit_inTransaction_waitsForCommit() {
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            service.deleteAfterCommit("brands/7/logo/abc.png");
+            verifyNoInteractions(s3Client);
+
+            TransactionSynchronizationManager.getSynchronizations().forEach(TransactionSynchronization::afterCommit);
+
+            verify(s3Client).deleteObject(DeleteObjectRequest.builder()
+                    .bucket(BRAND_BUCKET).key("brands/7/logo/abc.png").build());
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    @Test
+    void deleteAfterCommit_rollback_neverDeletes() {
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            service.deleteAfterCommit("brands/7/logo/abc.png");
+
+            TransactionSynchronizationManager.getSynchronizations()
+                    .forEach(s -> s.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK));
+
+            verifyNoInteractions(s3Client);
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    /** The DB change is already committed; an error now would report a saved change as failed. */
+    @Test
+    void deleteAfterCommit_s3FailureAfterCommit_isLoggedNotThrown() {
+        when(s3Client.deleteObject(any(DeleteObjectRequest.class))).thenThrow(SdkClientException.create("S3 down"));
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            service.deleteAfterCommit("brands/7/logo/abc.png");
+
+            assertThatCode(() -> TransactionSynchronizationManager.getSynchronizations()
+                    .forEach(TransactionSynchronization::afterCommit)).doesNotThrowAnyException();
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    @Test
+    void deleteAfterCommit_null_isNoOp() {
+        service.deleteAfterCommit(null);
+
         verifyNoInteractions(s3Client);
     }
 }

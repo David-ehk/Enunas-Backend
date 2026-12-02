@@ -3,6 +3,8 @@ package com.enunas.backend.media.storage;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.DeleteObjectTaggingRequest;
@@ -120,17 +122,39 @@ public class MediaStorageService {
                 key, purpose, resourceId, head.contentType(), head.contentLength());
     }
 
-    public void delete(String key) {
+    /**
+     * The only way to delete a stored object. S3 deletes are irreversible, so inside a transaction
+     * the object is removed only after the commit: a rollback leaves both the row and the object in
+     * place. Outside a transaction it is removed immediately. A failed S3 call is logged, never
+     * thrown, because the database change it belongs to has already happened; the cost is an
+     * orphaned object. A key with an unknown prefix still fails immediately (programming error).
+     */
+    public void deleteAfterCommit(String key) {
         if (key == null) {
             return;
         }
-        s3Client.deleteObject(DeleteObjectRequest.builder()
-                .bucket(properties.bucketForKey(key))
-                .key(key)
-                .build());
-        // Deletion is irreversible and leaves no trace in the bucket — without this line there is
-        // nothing left to tell a deliberate delete apart from an object that never existed.
-        log.info("Media deleted: key={}", key);
+        String bucket = properties.bucketForKey(key);
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            deleteQuietly(bucket, key);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                deleteQuietly(bucket, key);
+            }
+        });
+    }
+
+    private void deleteQuietly(String bucket, String key) {
+        try {
+            s3Client.deleteObject(DeleteObjectRequest.builder().bucket(bucket).key(key).build());
+            // Deletion is irreversible and leaves no trace in the bucket — without this line there is
+            // nothing left to tell a deliberate delete apart from an object that never existed.
+            log.info("Media deleted: key={}", key);
+        } catch (RuntimeException e) {
+            log.warn("Media delete failed, object left behind: key={}", key, e);
+        }
     }
 
     public record PresignedUpload(String key, String uploadUrl, Instant expiresAt, Map<String, String> requiredHeaders) {}

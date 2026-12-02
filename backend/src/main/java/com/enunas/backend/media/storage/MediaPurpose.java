@@ -19,10 +19,14 @@ public enum MediaPurpose {
     BRAND_LOGO(Scope.BRAND, "brands/%d/logo/", "",
             imageTypes(), 5L * 1024 * 1024),
     BRAND_HERO(Scope.BRAND, "brands/%d/hero/", "",
+            imageTypes(), 10L * 1024 * 1024),
+    ARTICLE_COVER(Scope.ARTICLE, "articles/%d/cover/", "",
+            imageTypes(), 10L * 1024 * 1024),
+    ARTICLE_IMAGE(Scope.ARTICLE, "articles/%d/images/", "",
             imageTypes(), 10L * 1024 * 1024);
 
     /**
-     * Which of the two media buckets a purpose lives in, and the key root that identifies it.
+     * Which of the three media buckets a purpose lives in, and the key root that identifies it.
      * Every {@code keyPrefixTemplate} above starts with its scope's root — enforced by
      * {@code MediaPurposeTest}, since the two are written out separately — so a stored key alone is
      * enough to find its bucket again. That is what {@code MediaStorageService.delete} and
@@ -30,7 +34,8 @@ public enum MediaPurpose {
      */
     public enum Scope {
         PRODUCT("products/"),
-        BRAND("brands/");
+        BRAND("brands/"),
+        ARTICLE("articles/");
 
         private final String keyRoot;
 

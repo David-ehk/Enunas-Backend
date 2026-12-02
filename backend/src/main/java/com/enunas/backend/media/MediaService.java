@@ -179,7 +179,7 @@ public class MediaService {
         ProductImage image = imageRepository.findById(imageId)
                 .orElseThrow(() -> new ProductNotFoundException("Image not found with id: " + imageId));
         verifyProductOwnership(image.getProduct(), owner);
-        mediaStorageService.delete(image.getStorageKey());
+        mediaStorageService.deleteAfterCommit(image.getStorageKey());
         imageRepository.delete(image);
     }
 
@@ -212,10 +212,8 @@ public class MediaService {
         ProductVideo video = videoRepository.findById(videoId)
                 .orElseThrow(() -> new ProductNotFoundException("Video not found with id: " + videoId));
         verifyProductOwnership(video.getProduct(), owner);
-        mediaStorageService.delete(video.getStorageKey());
-        if (video.getThumbnailStorageKey() != null) {
-            mediaStorageService.delete(video.getThumbnailStorageKey());
-        }
+        mediaStorageService.deleteAfterCommit(video.getStorageKey());
+        mediaStorageService.deleteAfterCommit(video.getThumbnailStorageKey());
         videoRepository.delete(video);
     }
 

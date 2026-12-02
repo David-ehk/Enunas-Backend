@@ -167,6 +167,7 @@ Attach as an IAM role to the backend's compute (EC2/ECS/Lambda role) — credent
 | Variable | Default | Description |
 |---|---|---|
 | `S3_BUCKET_PRODUCTS` | — (**required**) | Product-media bucket from step 1. No default: the app refuses to start without it, rather than failing per-upload with `NoSuchBucket`. |
+| `S3_BUCKET_ARTICLES` | — (**required**) | Article-images bucket (`enunas-article-images`, global namespace). Public-read policy on `articles/*`, same CORS rule; IAM role `enunas-access` needs the bucket and `/*` ARNs. The pending-upload lifecycle rule is not set on any bucket yet. |
 | `S3_BUCKET_BRAND_PREVIEWS` | — (**required**) | Brand-preview bucket from step 1, same fail-fast rule. |
 | `AWS_REGION` | `eu-central-1` | Must match both buckets' region — it is part of the direct S3 hostname. |
 | `MEDIA_CDN_BASE_URL` | *(empty)* | Optional. Empty is correct today (no CloudFront) — URLs resolve straight to each bucket's S3 host. Set it to a CDN hostname to route every key through that instead, with no data change. |

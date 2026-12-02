@@ -104,7 +104,7 @@ class MediaServiceTest {
 
         mediaService.deleteImage(5L, owner);
 
-        verify(mediaStorageService).delete("products/42/images/abc.jpg");
+        verify(mediaStorageService).deleteAfterCommit("products/42/images/abc.jpg");
         verify(imageRepository).delete(image);
     }
 

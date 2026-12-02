@@ -96,6 +96,14 @@ class MediaPurposeTest {
         MediaPurpose.PRODUCT_IMAGE.validate("image/webp", 1024);
     }
 
+    @Test
+    void articlePurposes_keyPrefixesAndScope() {
+        assertThat(MediaPurpose.ARTICLE_COVER.keyPrefix(7)).isEqualTo("articles/7/cover/");
+        assertThat(MediaPurpose.ARTICLE_IMAGE.keyPrefix(7)).isEqualTo("articles/7/images/");
+        assertThat(MediaPurpose.ARTICLE_COVER.scope()).isEqualTo(MediaPurpose.Scope.ARTICLE);
+        assertThat(MediaPurpose.Scope.fromKey("articles/7/images/x.webp")).isEqualTo(MediaPurpose.Scope.ARTICLE);
+    }
+
     // ===== Scope: a stored key must always lead back to its bucket =====
 
     /**

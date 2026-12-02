@@ -19,7 +19,7 @@ import java.time.Duration;
 public class MediaStorageProperties {
 
     /**
-     * One bucket per {@link MediaPurpose.Scope}. Two separate buckets, not one with prefixes:
+     * One bucket per {@link MediaPurpose.Scope}. Three separate buckets, not one with prefixes:
      * product media and brand previews are provisioned independently in AWS. Which bucket a given
      * key belongs to is always derivable from its prefix — see {@link MediaPurpose.Scope#fromKey}.
      */
@@ -40,12 +40,14 @@ public class MediaStorageProperties {
     public static class Buckets {
         private String product;
         private String brand;
+        private String article;
     }
 
     public String bucketFor(MediaPurpose.Scope scope) {
         return switch (scope) {
             case PRODUCT -> buckets.getProduct();
             case BRAND -> buckets.getBrand();
+            case ARTICLE -> buckets.getArticle();
         };
     }
 
@@ -67,6 +69,7 @@ public class MediaStorageProperties {
     void validate() {
         requireBucket(buckets.getProduct(), "enunas.media.buckets.product", "S3_BUCKET_PRODUCTS");
         requireBucket(buckets.getBrand(), "enunas.media.buckets.brand", "S3_BUCKET_BRAND_PREVIEWS");
+        requireBucket(buckets.getArticle(), "enunas.media.buckets.article", "S3_BUCKET_ARTICLES");
         // Region is not merely the S3 client's region: with no CDN it is part of the public URL
         // MediaUrlResolver builds ("https://<bucket>.s3.<region>.amazonaws.com/<key>"), where a
         // blank value yields a broken host with an empty label rather than any visible error.

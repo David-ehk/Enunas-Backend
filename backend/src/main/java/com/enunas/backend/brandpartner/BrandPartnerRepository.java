@@ -22,6 +22,10 @@ public interface BrandPartnerRepository extends JpaRepository<BrandPartner, Long
 
     boolean existsBySlug(String slug);
 
+    Optional<BrandPartner> findBySlugAndStatus(String slug, BrandStatus status);
+
+    List<BrandPartner> findByIdInAndStatus(java.util.Collection<Long> ids, BrandStatus status);
+
     Page<BrandPartner> findAll(Pageable pageable);
     List<BrandPartner> findByStatus(BrandStatus status);
 }

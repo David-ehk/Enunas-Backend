@@ -5,6 +5,9 @@ import com.enunas.backend.exception.PaymentRejectedException;
 import com.enunas.backend.exception.PaymentRetryLaterException;
 import com.mollie.mollie.Client;
 import com.mollie.mollie.models.components.Amount;
+import com.mollie.mollie.models.components.ListEntityRefundStatus;
+import com.mollie.mollie.models.operations.ListChargebacksRequest;
+import com.mollie.mollie.models.operations.ListRefundsRequest;
 import com.mollie.mollie.models.components.Metadata;
 import com.mollie.mollie.models.components.PaymentRequest;
 import com.mollie.mollie.models.components.PaymentResponseStatus;
@@ -22,6 +25,8 @@ import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.List;
+import java.util.stream.Stream;
 
 @Service
 @Profile("!mock-payments")
@@ -120,6 +125,36 @@ public class MolliePaymentService implements PaymentProvider {
             throw mapClientError("getRefundStatus", e);
         } catch (Exception e) {
             throw new PaymentException("Mollie getRefundStatus failed: " + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public List<ProviderReversal> listReversals(String paymentId) {
+        // One page each (Mollie default 50) — far more than a single order's payment ever collects.
+        try {
+            var refunds = mollieClient.refunds().list()
+                    .request(ListRefundsRequest.builder().paymentId(paymentId).build())
+                    .call()
+                    .object()
+                    .orElseThrow(() -> new PaymentException("Mollie returned no refund list for " + paymentId))
+                    .embedded().refunds().stream()
+                    .filter(r -> !ListEntityRefundStatus.FAILED.equals(r.status())
+                            && !ListEntityRefundStatus.CANCELED.equals(r.status()))
+                    .map(r -> new ProviderReversal(ProviderReversal.Type.REFUND, r.id(),
+                            new BigDecimal(r.amount().value())));
+            var chargebacks = mollieClient.chargebacks().list()
+                    .request(ListChargebacksRequest.builder().paymentId(paymentId).build())
+                    .call()
+                    .object()
+                    .orElseThrow(() -> new PaymentException("Mollie returned no chargeback list for " + paymentId))
+                    .embedded().chargebacks().stream()
+                    .map(c -> new ProviderReversal(ProviderReversal.Type.CHARGEBACK, c.id(),
+                            new BigDecimal(c.amount().value())));
+            return Stream.concat(refunds, chargebacks).toList();
+        } catch (PaymentException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new PaymentException("Mollie listReversals failed: " + e.getMessage(), e);
         }
     }
 

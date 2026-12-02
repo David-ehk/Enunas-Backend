@@ -90,6 +90,7 @@ public class SecurityConfiguration {
                         // that restriction.
                         .requestMatchers(HttpMethod.GET, "/brands/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/storefront/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/articles/**").permitAll()
 
                         // Health check — used by load balancers / uptime monitors, no auth
                         .requestMatchers("/actuator/health").permitAll()

@@ -113,6 +113,7 @@ enunas:
     buckets:
       product: ${S3_BUCKET_PRODUCTS}
       brand: ${S3_BUCKET_BRAND_PREVIEWS}
+      article: ${S3_BUCKET_ARTICLES}
     region: ${AWS_REGION:eu-central-1}
     # Optional. Blank today (no CloudFront) — MediaUrlResolver then emits direct S3 URLs.
     cdn-base-url: ${MEDIA_CDN_BASE_URL:}

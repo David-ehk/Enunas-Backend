@@ -127,4 +127,39 @@ class BrandPartnerMediaServiceTest {
         assertThat(brand.getLogoStorageKey()).isNull();
         verify(brandPartnerRepository, never()).save(any());
     }
+
+    @Test
+    void updateMyProfile_replacingLogoAndHero_deletesTheOldObjectsAfterCommit() {
+        BrandPartner brand = brand(7L);
+        brand.setLogoStorageKey("brands/7/logo/old.png");
+        brand.setHeroStorageKey("brands/7/hero/old.jpg");
+        User user = brand.getUser();
+        when(brandPartnerRepository.findByUser(user)).thenReturn(Optional.of(brand));
+        when(brandPartnerRepository.save(any(BrandPartner.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        UpdateBrandPartnerDto dto = new UpdateBrandPartnerDto();
+        dto.setLogoStorageKey("brands/7/logo/new.png");
+        dto.setHeroStorageKey("brands/7/hero/new.jpg");
+
+        service.updateMyProfile(dto, user);
+
+        verify(mediaStorageService).deleteAfterCommit("brands/7/logo/old.png");
+        verify(mediaStorageService).deleteAfterCommit("brands/7/hero/old.jpg");
+    }
+
+    @Test
+    void updateMyProfile_sameLogoKeyAgain_deletesNothing() {
+        BrandPartner brand = brand(7L);
+        brand.setLogoStorageKey("brands/7/logo/same.png");
+        User user = brand.getUser();
+        when(brandPartnerRepository.findByUser(user)).thenReturn(Optional.of(brand));
+        when(brandPartnerRepository.save(any(BrandPartner.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        UpdateBrandPartnerDto dto = new UpdateBrandPartnerDto();
+        dto.setLogoStorageKey("brands/7/logo/same.png");
+
+        service.updateMyProfile(dto, user);
+
+        verify(mediaStorageService, never()).deleteAfterCommit(any());
+    }
 }
