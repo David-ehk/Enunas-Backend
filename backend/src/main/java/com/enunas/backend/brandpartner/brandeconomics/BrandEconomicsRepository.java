@@ -12,6 +12,9 @@ public interface BrandEconomicsRepository extends JpaRepository<BrandEconomics, 
 
     Optional<BrandEconomics> findByBrandPartner_Id(Long brandPartnerId);
 
+    @Query("SELECT coalesce(sum(e.outstandingDebt), 0) FROM BrandEconomics e")
+    java.math.BigDecimal totalOutstandingDebt();
+
     @Query("SELECT e FROM BrandEconomics e WHERE e.outstandingDebt > 0")
     List<BrandEconomics> findBrandsWithOutstandingDebt();
 }

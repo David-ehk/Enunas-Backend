@@ -14,6 +14,8 @@ public interface PaymentAlertRepository extends JpaRepository<PaymentAlert, Long
     @EntityGraph(attributePaths = "order")
     List<PaymentAlert> findByResolvedAtIsNullOrderByDetectedAtDesc();
 
+    long countByResolvedAtIsNull();
+
     /** True when the app itself stored this refund id anywhere — i.e. it issued (or reconciled) it. */
     @Query(value = """
            SELECT EXISTS (SELECT 1 FROM orders         WHERE refund_transaction_id = :refundId)

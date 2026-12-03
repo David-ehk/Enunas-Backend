@@ -8,4 +8,6 @@ import java.util.Optional;
 @Repository
 public interface SettlementAccountingInputRepository extends JpaRepository<SettlementAccountingInput, Long> {
     Optional<SettlementAccountingInput> findByPeriod(String period);
+
+    java.util.List<SettlementAccountingInput> findByPeriodIn(java.util.Collection<String> periods);
 }
