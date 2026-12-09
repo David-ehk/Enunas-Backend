@@ -49,6 +49,12 @@ public class ReturnSummaryDto {
     private String labelTrackingNumber;
     private String labelUrl;
 
+    private String customerCarrier;
+    private String customerTrackingNumber;
+    private BigDecimal customerPostageCost;
+    private LocalDateTime customerShipmentAt;
+    private BigDecimal refundPostageAmount;
+
     @Getter
     @Builder
     public static class ReturnItemDto {
@@ -91,6 +97,11 @@ public class ReturnSummaryDto {
                 .labelCarrier(ret.getLabelCarrier())
                 .labelTrackingNumber(ret.getLabelTrackingNumber())
                 .labelUrl(ret.getLabelUrl())
+                .customerCarrier(ret.getCustomerCarrier())
+                .customerTrackingNumber(ret.getCustomerTrackingNumber())
+                .customerPostageCost(ret.getCustomerPostageCost())
+                .customerShipmentAt(ret.getCustomerShipmentAt())
+                .refundPostageAmount(ret.getRefundPostageAmount())
                 .build();
     }
 }

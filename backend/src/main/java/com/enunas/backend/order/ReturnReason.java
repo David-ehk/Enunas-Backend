@@ -8,5 +8,10 @@ public enum ReturnReason {
         DEFECTIVE,
         NOT_AS_DESCRIBED,
         NO_LONGER_WANTED,
-        OTHER
+        OTHER;
+
+    /** Seller-at-fault reasons: the customer's return postage is refundable. */
+    public boolean isFaulty() {
+        return this == DAMAGED || this == DEFECTIVE || this == NOT_AS_DESCRIBED;
+    }
 }

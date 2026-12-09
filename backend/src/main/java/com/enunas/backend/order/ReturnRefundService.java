@@ -61,8 +61,9 @@ public class ReturnRefundService {
                          String transactionId, BigDecimal total, String idempotencyKey, boolean resend) {}
 
     @PreAuthorize("hasRole('ADMIN')")
-    public OrderResponseDto release(String returnNumber, String overrideReason, User admin) {
-        Claim claim = transactionTemplate.execute(s -> claim(returnNumber, overrideReason, admin));
+    public OrderResponseDto release(String returnNumber, String overrideReason, boolean reimbursePostage,
+                                  User admin) {
+        Claim claim = transactionTemplate.execute(s -> claim(returnNumber, overrideReason, reimbursePostage, admin));
         String refundId = refund(claim);
         try {
             transactionTemplate.executeWithoutResult(s -> finalizeRefund(claim, refundId));
@@ -101,7 +102,7 @@ public class ReturnRefundService {
         }
         Claim claim = transactionTemplate.execute(s -> stuckClaim(returnNumber));
         if (record) {
-            verifyAtProvider(claim, dto.refundId());
+            verifyAtProvider(paymentProvider, claim.transactionId(), claim.total(), dto.refundId());
             transactionTemplate.executeWithoutResult(s -> {
                 stuckClaim(returnNumber);   // re-check under the lock: nothing moved while we asked Mollie
                 finalizeRefund(claim, dto.refundId());
@@ -187,8 +188,8 @@ public class ReturnRefundService {
         List<ReturnOrder> claimed = returnOrderRepository.findClaimedByOrderId(order.getId());
         boolean stored = ret.getRefundClaimKey() != null;
         RefundQuote quote = stored
-                ? quote(ret, claimed, ret.getRefundClaimedAt(), ret.getRefundShippingAmount())
-                : quote(ret, claimed, LocalDateTime.now(), shippingFor(order, ret, claimed));
+                ? quote(ret, claimed, ret.getRefundClaimedAt(), ret.getRefundShippingAmount(), storedPostage(ret))
+                : quote(ret, claimed, LocalDateTime.now(), shippingFor(order, ret, claimed), BigDecimal.ZERO);
         List<RefundPreviewDto.Line> lines = new java.util.ArrayList<>();
         for (int i = 0; i < quote.lines().size(); i++) {
             OrderItem item = ret.getItems().get(i).getOrderItem();
@@ -200,7 +201,8 @@ public class ReturnRefundService {
                 ret.getBrand().getId(), ret.getBrand().getBrandName(), lines,
                 stored ? ret.getRefundItemsAmount() : quote.itemsAmount(),
                 stored ? ret.getRefundShippingAmount() : quote.shippingAmount(),
-                stored ? ret.getRefundAmount() : quote.total(), stored);
+                stored ? ret.getRefundAmount() : quote.total(), stored,
+                stored ? null : ret.getCustomerPostageCost(), stored ? ret.getRefundPostageAmount() : null);
     }
 
     /** The claim of a return whose attempt is in flight (state null) and older than {@link OrderItem#STUCK_AFTER}. */
@@ -215,22 +217,23 @@ public class ReturnRefundService {
         return claimOf(ret, ret.getOrder(), payment, ret.getRefundResendCount() > 0);
     }
 
-    private void verifyAtProvider(Claim claim, String refundId) {
+    /** Shared with item-cancellation reconcile: the refund must exist, belong to this payment, match the amount and not have failed. */
+    static void verifyAtProvider(PaymentProvider paymentProvider, String transactionId, BigDecimal total, String refundId) {
         RefundStatusResult status;
         try {
-            status = paymentProvider.getRefundStatus(claim.transactionId(), refundId);
+            status = paymentProvider.getRefundStatus(transactionId, refundId);
         } catch (PaymentRetryLaterException e) {
             throw e;
         } catch (PaymentRejectedException e) {
             throw new IllegalStateException("Mollie has no refund " + refundId + " on this payment: " + e.getMessage());
         }
-        if (!claim.transactionId().equals(status.paymentId())) {
+        if (!transactionId.equals(status.paymentId())) {
             throw new IllegalStateException("Refund " + refundId + " belongs to payment " + status.paymentId()
-                    + ", not " + claim.transactionId() + ".");
+                    + ", not " + transactionId + ".");
         }
-        if (status.amount() == null || status.amount().compareTo(claim.total()) != 0) {
+        if (status.amount() == null || status.amount().compareTo(total) != 0) {
             throw new IllegalStateException("Refund " + refundId + " is for " + status.amount()
-                    + ", the claim is for " + claim.total() + ".");
+                    + ", the claim is for " + total + ".");
         }
         if (status.isFinalFailure()) {
             throw new IllegalStateException("Refund " + refundId + " has " + status.status()
@@ -263,7 +266,7 @@ public class ReturnRefundService {
         }
     }
 
-    private Claim claim(String returnNumber, String overrideReason, User admin) {
+    private Claim claim(String returnNumber, String overrideReason, boolean reimbursePostage, User admin) {
         ReturnOrder ret = orderService.lockedReturn(returnNumber);
         Order order = ret.getOrder();
         Long orderId = order.getId();
@@ -300,22 +303,28 @@ public class ReturnRefundService {
         List<ReturnOrder> claimed = returnOrderRepository.findClaimedByOrderId(orderId);
         LocalDateTime now = LocalDateTime.now();
         BigDecimal shipping = shippingFor(order, ret, claimed);
-        RefundQuote quote = quote(ret, claimed, now, shipping);
+        BigDecimal postage = reimbursePostage && ret.getCustomerPostageCost() != null
+                ? ret.getCustomerPostageCost() : BigDecimal.ZERO;
+        RefundQuote quote = quote(ret, claimed, now, shipping, postage);
 
         // Safety net: open claims count, whatever their state — a stuck claim may still have refunded.
         BigDecimal claimedSoFar = PaymentRefundStatus.refundedSoFar(order, claimed,
                 r -> !r.getId().equals(ret.getId()), orderShippingSnapshotRepository);
-        if (claimedSoFar.add(quote.total()).compareTo(payment.getAmount()) > 0) {
-            log.error("RETURN_REFUND_OVER_TOTAL: return {} would refund {} on top of {} already claimed; payment is {}",
-                    returnNumber, quote.total(), claimedSoFar, payment.getAmount());
-            throw new IllegalStateException("Refunding return " + returnNumber + " would exceed the payment amount of "
-                    + "order " + order.getOrderNumber() + ".");
+        BigDecimal headroom = payment.getAmount().subtract(claimedSoFar);
+        if (quote.total().compareTo(headroom) > 0) {
+            log.error("RETURN_REFUND_OVER_TOTAL: return {} would refund {} (postage {}) on top of {} already claimed; "
+                    + "payment is {}", returnNumber, quote.total(), postage, claimedSoFar, payment.getAmount());
+            boolean goodsAloneFit = quote.total().subtract(postage).compareTo(headroom) <= 0;
+            throw new IllegalStateException(goodsAloneFit ? "Rücksendekosten übersteigen den erstattbaren Betrag"
+                    : "Refunding return " + returnNumber + " would exceed the payment amount of order "
+                    + order.getOrderNumber() + ".");
         }
 
         ret.setRefundClaimKey("return-refund-" + returnNumber + "-" + UUID.randomUUID());
         ret.setRefundItemsAmount(quote.itemsAmount());
         ret.setRefundShippingAmount(quote.shippingAmount());
         ret.setRefundAmount(quote.total());
+        ret.setRefundPostageAmount(postage.signum() > 0 ? quote.postageAmount() : null);
         ret.setRefundClaimedAt(now);
         ret.setRefundReleasedBy(admin.getEmail());
         ret.setRefundOverrideReason(override ? overrideReason.trim() : null);
@@ -333,7 +342,12 @@ public class ReturnRefundService {
      * This return's units priced after every claim that was taken before it (the lock serializes claims).
      * "Before" by claimedAt is unambiguous because the V15 index allows one active return per (order, brand).
      */
-    private RefundQuote quote(ReturnOrder ret, List<ReturnOrder> claimed, LocalDateTime claimedAt, BigDecimal shipping) {
+    private static BigDecimal storedPostage(ReturnOrder ret) {
+        return ret.getRefundPostageAmount() == null ? BigDecimal.ZERO : ret.getRefundPostageAmount();
+    }
+
+    private RefundQuote quote(ReturnOrder ret, List<ReturnOrder> claimed, LocalDateTime claimedAt, BigDecimal shipping,
+                              BigDecimal postage) {
         List<ReturnOrder> before = claimed.stream()
                 .filter(r -> !r.getId().equals(ret.getId())
                         && (r.getRefundClaimedAt() == null || !r.getRefundClaimedAt().isAfter(claimedAt)))
@@ -343,7 +357,7 @@ public class ReturnRefundService {
                     .filter(o -> o.getOrderItem().getId().equals(ri.getOrderItem().getId()))
                     .mapToInt(ReturnItem::getQuantityReturned).sum();
             return RefundQuote.LineInput.of(ri.getOrderItem(), (int) already, ri.getQuantityReturned());
-        }).toList(), shipping);
+        }).toList(), shipping, postage);
     }
 
     /**
@@ -412,6 +426,7 @@ public class ReturnRefundService {
             ret.setRefundItemsAmount(null);
             ret.setRefundShippingAmount(null);
             ret.setRefundAmount(null);
+            ret.setRefundPostageAmount(null);
             ret.setRefundClaimedAt(null);
             ret.setRefundReleasedBy(null);
             ret.setRefundOverrideReason(null);
@@ -433,9 +448,9 @@ public class ReturnRefundService {
             throw new IllegalStateException("Refund id " + refundId + " is already recorded.");
         }
         if (!claim.resend()) {
-            // Store-and-read: the stored shipping and the claims taken before this one reproduce the claim's quote.
+            // Store-and-read: the stored shipping, postage and the claims taken before this one reproduce the claim's quote.
             RefundQuote quote = quote(ret, returnOrderRepository.findClaimedByOrderId(order.getId()),
-                    ret.getRefundClaimedAt(), ret.getRefundShippingAmount());
+                    ret.getRefundClaimedAt(), ret.getRefundShippingAmount(), storedPostage(ret));
             if (quote.total().compareTo(ret.getRefundAmount()) != 0) {
                 throw new IllegalStateException("Recomputed refund " + quote.total() + " differs from the claimed "
                         + ret.getRefundAmount() + " for return " + claim.returnNumber());

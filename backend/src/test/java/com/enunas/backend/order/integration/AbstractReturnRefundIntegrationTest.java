@@ -94,6 +94,11 @@ abstract class AbstractReturnRefundIntegrationTest extends AbstractItemCancellat
                 new HttpEntity<>(null, auth(brandToken)), Map.class);
     }
 
+    protected ResponseEntity<Map> saveShipment(String token, long orderId, String rn, Map<String, Object> body) {
+        return rest.exchange("/orders/" + orderId + "/returns/" + rn + "/shipment", HttpMethod.PUT,
+                new HttpEntity<>(body, auth(token)), Map.class);
+    }
+
     protected Map<String, Object> returnRow(String rn) {
         return jdbc.queryForMap("SELECT * FROM returns WHERE return_number = ?", rn);
     }
@@ -103,6 +108,16 @@ abstract class AbstractReturnRefundIntegrationTest extends AbstractItemCancellat
         return rest.exchange("/admin/returns/" + rn + "/release-refund", HttpMethod.POST,
                 new HttpEntity<>(overrideReason == null ? null : Map.of("overrideReason", overrideReason),
                         auth(adminToken)), Map.class);
+    }
+
+    /** POST release-refund with a body that always carries the reimbursePostage flag. */
+    protected ResponseEntity<Map> releaseRefund(String adminToken, String rn, String overrideReason,
+                                                boolean reimbursePostage) {
+        Map<String, Object> body = new HashMap<>();
+        body.put("overrideReason", overrideReason);
+        body.put("reimbursePostage", reimbursePostage);
+        return rest.exchange("/admin/returns/" + rn + "/release-refund", HttpMethod.POST,
+                new HttpEntity<>(body, auth(adminToken)), Map.class);
     }
 
     protected String transactionIdOf(long orderId) {

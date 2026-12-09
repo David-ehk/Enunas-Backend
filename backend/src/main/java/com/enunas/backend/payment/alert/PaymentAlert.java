@@ -17,7 +17,7 @@ import java.time.LocalDateTime;
 @AllArgsConstructor
 public class PaymentAlert {
 
-    public enum Type { CHARGEBACK, EXTERNAL_REFUND }
+    public enum Type { CHARGEBACK, EXTERNAL_REFUND, ITEM_REFUND_FAILED }
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

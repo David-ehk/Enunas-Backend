@@ -16,6 +16,7 @@ import com.enunas.backend.order.dto.OrderItemResponseDto;
 import com.enunas.backend.order.dto.OrderResponseDto;
 import com.enunas.backend.order.dto.OrderShipmentDto;
 import com.enunas.backend.order.dto.ReturnRequestDto;
+import com.enunas.backend.order.dto.SaveReturnShipmentDto;
 import com.enunas.backend.order.dto.ReturnSummaryDto;
 import com.enunas.backend.order.dto.ShipmentConfirmationDto;
 import com.enunas.backend.order.dto.ShippingAddressDto;
@@ -534,6 +535,21 @@ public class OrderService {
         Order order = orderLock.lockFresh(orderId);
         assertOwnership(order, buyer);
         return forCustomer(doRequestReturn(order, dto, true));
+    }
+
+    /** 404 (not 403) for someone else's order or a return that is not on this order. */
+    @PreAuthorize("hasRole('CUSTOMER')")
+    @Transactional
+    public OrderResponseDto saveReturnShipment(Long orderId, String returnNumber, SaveReturnShipmentDto dto, User buyer) {
+        Order order = orderLock.lockFresh(orderId);
+        if (!order.getBuyer().getId().equals(buyer.getId())) {
+            throw new OrderNotFoundException("Order not found with id: " + orderId);
+        }
+        ReturnOrder ret = returnOrderRepository.findByReturnNumber(returnNumber)
+                .filter(r -> r.getOrder().getId().equals(orderId))
+                .orElseThrow(() -> new OrderNotFoundException("Return not found: " + returnNumber));
+        ret.recordCustomerShipment(dto.carrier(), dto.trackingNumber(), dto.postageCost());
+        return forCustomer(toDto(order));
     }
 
     /**

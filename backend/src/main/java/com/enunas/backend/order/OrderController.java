@@ -4,6 +4,7 @@ import com.enunas.backend.order.dto.CreateOrderDto;
 import com.enunas.backend.order.dto.OrderPreviewResponseDto;
 import com.enunas.backend.order.dto.OrderResponseDto;
 import com.enunas.backend.order.dto.ReturnRequestDto;
+import com.enunas.backend.order.dto.SaveReturnShipmentDto;
 import com.enunas.backend.user.User;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -62,5 +63,15 @@ public class OrderController {
             @Valid @RequestBody ReturnRequestDto dto,
             @AuthenticationPrincipal User buyer) {
         return ResponseEntity.ok(orderService.requestReturn(orderId, dto, buyer));
+    }
+
+    @PutMapping("/{orderId}/returns/{returnNumber}/shipment")
+    @PreAuthorize("hasRole('CUSTOMER')")
+    public ResponseEntity<OrderResponseDto> saveReturnShipment(
+            @PathVariable Long orderId,
+            @PathVariable String returnNumber,
+            @Valid @RequestBody SaveReturnShipmentDto dto,
+            @AuthenticationPrincipal User buyer) {
+        return ResponseEntity.ok(orderService.saveReturnShipment(orderId, returnNumber, dto, buyer));
     }
 }

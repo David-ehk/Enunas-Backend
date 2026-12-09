@@ -37,7 +37,7 @@ public class AdminRefundController {
             @Valid @RequestBody(required = false) ReleaseRefundDto dto,
             @AuthenticationPrincipal User admin) {
         return ResponseEntity.ok(returnRefundService.release(returnNumber,
-                dto == null ? null : dto.overrideReason(), admin));
+                dto == null ? null : dto.overrideReason(), dto != null && Boolean.TRUE.equals(dto.reimbursePostage()), admin));
     }
 
     @PostMapping("/returns/{returnNumber}/reconcile-refund")

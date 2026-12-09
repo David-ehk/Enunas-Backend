@@ -9,6 +9,11 @@ import java.util.List;
 
 public interface PaymentAlertRepository extends JpaRepository<PaymentAlert, Long> {
 
+    /** Refund ids of the order's settled item cancellations. */
+    @Query(value = "SELECT DISTINCT refund_transaction_id FROM order_items "
+            + "WHERE order_id = :orderId AND refund_transaction_id IS NOT NULL", nativeQuery = true)
+    List<String> itemRefundIds(@Param("orderId") Long orderId);
+
     boolean existsByProviderReference(String providerReference);
 
     @EntityGraph(attributePaths = "order")

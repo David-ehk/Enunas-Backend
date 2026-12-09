@@ -12,8 +12,10 @@ import java.util.function.Function;
  * Rule per field: unit share = round(field ÷ quantity, 2); the call that brings a line to "all units
  * refunded" takes field − unit share × already refunded, so repeated partials sum exactly to the line.
  * Brand payout is derived (customer − commission net − commission VAT) so every part sums exactly.
+ * {@code postageAmount}: the customer's return postage for faulty goods — part of {@link #total()} (it goes
+ * back to the customer) but in no line, so the ledger never books it against the brand: it is Enunas' cost.
  */
-public record RefundQuote(List<Line> lines, BigDecimal shippingAmount) {
+public record RefundQuote(List<Line> lines, BigDecimal shippingAmount, BigDecimal postageAmount) {
 
     public record LineInput(Long orderItemId, int quantity, BigDecimal customerGross,
                             BigDecimal commissionNet, BigDecimal commissionVat, BigDecimal brandPayout,
@@ -35,8 +37,12 @@ public record RefundQuote(List<Line> lines, BigDecimal shippingAmount) {
                        BigDecimal commissionNet, BigDecimal commissionVat, BigDecimal brandPayout) {}
 
     public static RefundQuote of(List<LineInput> inputs, BigDecimal shippingAmount) {
+        return of(inputs, shippingAmount, BigDecimal.ZERO);
+    }
+
+    public static RefundQuote of(List<LineInput> inputs, BigDecimal shippingAmount, BigDecimal postageAmount) {
         return new RefundQuote(inputs.stream().map(RefundQuote::line).toList(),
-                shippingAmount.setScale(2, RoundingMode.HALF_UP));
+                shippingAmount.setScale(2, RoundingMode.HALF_UP), postageAmount.setScale(2, RoundingMode.HALF_UP));
     }
 
     private static Line line(LineInput in) {
@@ -66,7 +72,7 @@ public record RefundQuote(List<Line> lines, BigDecimal shippingAmount) {
     public BigDecimal commissionNet() { return sum(Line::commissionNet); }
     public BigDecimal commissionVat() { return sum(Line::commissionVat); }
     public BigDecimal brandPayout()   { return sum(Line::brandPayout); }
-    public BigDecimal total()         { return itemsAmount().add(shippingAmount); }
+    public BigDecimal total()         { return itemsAmount().add(shippingAmount).add(postageAmount); }
 
     private BigDecimal sum(Function<Line, BigDecimal> f) {
         return lines.stream().map(f).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, RoundingMode.HALF_UP);

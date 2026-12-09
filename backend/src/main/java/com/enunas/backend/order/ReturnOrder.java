@@ -156,6 +156,36 @@ public class ReturnOrder {
         this.labelUpdatedAt = LocalDateTime.now();
     }
 
+    // ===== Customer's own shipment (V49) =====
+
+    @Column(name = "customer_carrier", length = 64)
+    private String customerCarrier;
+
+    @Column(name = "customer_tracking_number", length = 64)
+    private String customerTrackingNumber;
+
+    @Column(name = "customer_postage_cost", precision = 10, scale = 2)
+    private BigDecimal customerPostageCost;
+
+    @Column(name = "customer_shipment_at")
+    private LocalDateTime customerShipmentAt;
+
+    /**
+     * Customer records how they sent the parcel. Re-callable (overwrites) until the refund is
+     * claimed or the goods are received. Postage is kept only for faulty reasons — otherwise the
+     * customer bears it and nothing is stored.
+     */
+    public void recordCustomerShipment(String carrier, String trackingNumber, BigDecimal postageCost) {
+        if ((status != ReturnStatus.REQUESTED && status != ReturnStatus.APPROVED) || refundClaimKey != null) {
+            throw new IllegalStateException(
+                    "Shipment can no longer be changed for this return. Status: " + status);
+        }
+        this.customerCarrier = carrier;
+        this.customerTrackingNumber = trackingNumber;
+        this.customerPostageCost = reason != null && reason.isFaulty() ? postageCost : null;
+        this.customerShipmentAt = LocalDateTime.now();
+    }
+
     /** Refund claim total (items + shipping). */
     @Column(precision = 10, scale = 2)
     private BigDecimal refundAmount;
@@ -174,6 +204,9 @@ public class ReturnOrder {
 
     @Column(name = "refund_shipping_amount", precision = 10, scale = 2)
     private BigDecimal refundShippingAmount;
+
+    @Column(name = "refund_postage_amount", precision = 10, scale = 2)
+    private BigDecimal refundPostageAmount;
 
     @Column(name = "refund_claimed_at")
     private LocalDateTime refundClaimedAt;

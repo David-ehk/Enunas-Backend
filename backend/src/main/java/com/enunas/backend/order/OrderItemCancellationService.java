@@ -4,6 +4,7 @@ import com.enunas.backend.brandpartner.BrandPartner;
 import com.enunas.backend.discount.DiscountService;
 import com.enunas.backend.exception.PaymentException;
 import com.enunas.backend.exception.PaymentRejectedException;
+import com.enunas.backend.exception.PaymentRetryLaterException;
 import com.enunas.backend.ledger.LedgerService;
 import com.enunas.backend.order.dto.CancelOrderItemsDto;
 import com.enunas.backend.order.dto.ReconcileItemCancellationDto;
@@ -92,6 +93,11 @@ public class OrderItemCancellationService {
         if (record && (dto.getRefundId() == null || dto.getRefundId().isBlank())) {
             throw new IllegalArgumentException("RECORD needs the refund id from Mollie.");
         }
+        if (record) {   // ask Mollie outside the transaction, then re-check the claim under the lock
+            Claim claim = transactionTemplate.execute(s -> stuckClaim(orderId, dto.getClaimKey()));
+            ReturnRefundService.verifyAtProvider(paymentProvider, claim.transactionId(), claim.refundAmount(),
+                    dto.getRefundId());
+        }
         transactionTemplate.executeWithoutResult(s -> {
             assertStuck(orderId, dto.getClaimKey());
             if (record) {
@@ -104,7 +110,16 @@ public class OrderItemCancellationService {
                 dto.getClaimKey(), orderId, record ? " with refund " + dto.getRefundId() : "");
     }
 
-    private void assertStuck(Long orderId, String claimKey) {
+    /** The stuck claim's provider payment and amount — all the RECORD check needs to compare. */
+    private Claim stuckClaim(Long orderId, String claimKey) {
+        List<OrderItem> items = assertStuck(orderId, claimKey);
+        boolean includesShipping = Boolean.TRUE.equals(items.get(0).getCancellationIncludesShipping());
+        return new Claim(claimKey, null, null, items.size(),
+                paymentRepository.findByOrderId(orderId).orElseThrow().getTransactionId(),
+                refundAmountOf(orderId, items, includesShipping));
+    }
+
+    private List<OrderItem> assertStuck(Long orderId, String claimKey) {
         List<OrderItem> items = claimItems(orderLock.lockFresh(orderId), claimKey);
         if (items.stream().anyMatch(OrderItem::isCancellationSettled)) {
             throw new IllegalStateException("Claim " + claimKey + " is already settled — nothing to reconcile.");
@@ -113,6 +128,7 @@ public class OrderItemCancellationService {
             throw new IllegalStateException("Claim " + claimKey + " is still in progress — reconcile only after "
                     + OrderItem.STUCK_AFTER.toMinutes() + " minutes.");
         }
+        return items;
     }
 
     private Claim claim(Long orderId, CancelOrderItemsDto dto, User admin) {
@@ -177,13 +193,11 @@ public class OrderItemCancellationService {
                 throw new PaymentException("the provider returned no refund id");
             }
             return refundId;
+        } catch (PaymentRetryLaterException e) {   // rate limit: Mollie created nothing — release, keep the 503
+            releaseAfterRejection(orderId, claim);
+            throw e;
         } catch (PaymentRejectedException e) {
-            try {
-                transactionTemplate.executeWithoutResult(s -> releaseClaim(orderId, claim.claimKey()));
-            } catch (RuntimeException releaseFailure) {
-                log.error("ITEM_CANCEL_RELEASE_FAILED: order {} claim {} — provider rejected the refund but releasing "
-                                + "the claim also failed: {}", claim.orderNumber(), claim.claimKey(), releaseFailure.getMessage());
-            }
+            releaseAfterRejection(orderId, claim);
             throw new PaymentException("The payment provider rejected the refund — the items were NOT cancelled: "
                     + e.getMessage(), e);
         } catch (RuntimeException e) {
@@ -192,6 +206,15 @@ public class OrderItemCancellationService {
             throw new IllegalStateException("The refund outcome is unknown. Check Mollie for claim "
                     + claim.claimKey() + ", then reconcile it (RECORD with the refund id, or RELEASE if no "
                     + "refund exists).");
+        }
+    }
+
+    private void releaseAfterRejection(Long orderId, Claim claim) {
+        try {
+            transactionTemplate.executeWithoutResult(s -> releaseClaim(orderId, claim.claimKey()));
+        } catch (RuntimeException releaseFailure) {
+            log.error("ITEM_CANCEL_RELEASE_FAILED: order {} claim {} — provider rejected the refund but releasing "
+                            + "the claim also failed: {}", claim.orderNumber(), claim.claimKey(), releaseFailure.getMessage());
         }
     }
 
