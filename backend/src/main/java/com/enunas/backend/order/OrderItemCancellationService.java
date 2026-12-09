@@ -68,6 +68,9 @@ public class OrderItemCancellationService {
     private record Claim(String claimKey, String orderNumber, String brandName, int itemCount,
                          String transactionId, BigDecimal refundAmount) {}
 
+    /** What reconcile RECORD compares against the provider's refund. */
+    private record StuckClaim(String transactionId, BigDecimal refundAmount) {}
+
     @PreAuthorize("hasRole('ADMIN')")
     public void cancelItems(Long orderId, CancelOrderItemsDto dto, User admin) {
         Claim claim = transactionTemplate.execute(s -> claim(orderId, dto, admin));
@@ -94,7 +97,7 @@ public class OrderItemCancellationService {
             throw new IllegalArgumentException("RECORD needs the refund id from Mollie.");
         }
         if (record) {   // ask Mollie outside the transaction, then re-check the claim under the lock
-            Claim claim = transactionTemplate.execute(s -> stuckClaim(orderId, dto.getClaimKey()));
+            StuckClaim claim = transactionTemplate.execute(s -> stuckClaim(orderId, dto.getClaimKey()));
             ReturnRefundService.verifyAtProvider(paymentProvider, claim.transactionId(), claim.refundAmount(),
                     dto.getRefundId());
         }
@@ -111,11 +114,10 @@ public class OrderItemCancellationService {
     }
 
     /** The stuck claim's provider payment and amount — all the RECORD check needs to compare. */
-    private Claim stuckClaim(Long orderId, String claimKey) {
+    private StuckClaim stuckClaim(Long orderId, String claimKey) {
         List<OrderItem> items = assertStuck(orderId, claimKey);
         boolean includesShipping = Boolean.TRUE.equals(items.get(0).getCancellationIncludesShipping());
-        return new Claim(claimKey, null, null, items.size(),
-                paymentRepository.findByOrderId(orderId).orElseThrow().getTransactionId(),
+        return new StuckClaim(paymentRepository.findByOrderId(orderId).orElseThrow().getTransactionId(),
                 refundAmountOf(orderId, items, includesShipping));
     }
 

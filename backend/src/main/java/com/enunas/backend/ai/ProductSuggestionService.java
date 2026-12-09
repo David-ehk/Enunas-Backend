@@ -37,8 +37,7 @@ public class ProductSuggestionService {
     }
 
     public List<ProductSuggestionController.Suggestion> suggest(User user, ProductSuggestionController.RequestDto dto) {
-        BrandPartner brand = brandPartnerRepository.findByUser(user).orElseThrow(
-                () -> new IllegalStateException("No BrandPartner profile found for user: " + user.getEmail()));
+        BrandPartner brand = brandPartnerRepository.requireByUser(user);
         String input = """
                 Language: %s
                 Brand: %s

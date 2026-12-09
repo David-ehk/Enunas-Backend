@@ -9,6 +9,10 @@ import com.enunas.backend.media.ProductImageRepository;
 import com.enunas.backend.media.storage.MediaUrlResolver;
 import com.enunas.backend.order.OrderItemRepository;
 import com.enunas.backend.product.dto.*;
+import com.enunas.backend.sizechart.Fit;
+import com.enunas.backend.sizechart.GarmentKind;
+import com.enunas.backend.sizechart.SizeChartService;
+import com.enunas.backend.sizechart.dto.SizeChartResponseDto;
 import com.enunas.backend.product.productlisting.ProductListingRepository;
 import com.enunas.backend.product.dto.DisplayPrice;
 import com.enunas.backend.product.productlisting.ListingPriceRow;
@@ -45,13 +49,11 @@ public class ProductService {
     private final BrandPartnerRepository brandPartnerRepository;
     private final MediaUrlResolver mediaUrlResolver;
     private final OrderItemRepository orderItemRepository;
-    private final com.enunas.backend.sizechart.SizeChartService sizeChartService;
+    private final SizeChartService sizeChartService;
 
     @Transactional
     public ProductResponseDto createProduct(CreateProductDto dto, User creator) {
-        BrandPartner brand = brandPartnerRepository.findByUser(creator)
-                .orElseThrow(() -> new IllegalStateException(
-                        "No BrandPartner profile found for user: " + creator.getEmail()));
+        BrandPartner brand = brandPartnerRepository.requireByUser(creator);
 
         validateCatalogueCategoryForUpdate(dto.getCategory(), dto.getCatalogueCategory());
 
@@ -481,13 +483,13 @@ public class ProductService {
     private ProductResponseDto toResponse(Product product) {
         return toResponse(product, lowestActivePrices(priceLookupIds(List.of(product)))).toBuilder()
                 .sizeChart(sizeChartService.resolveFor(product)
-                        .map(com.enunas.backend.sizechart.dto.SizeChartResponseDto::from).orElse(null))
+                        .map(SizeChartResponseDto::from).orElse(null))
                 .build();
     }
 
     /** Null means "leave as is". The chart must belong to the product's own brand, on admin edits too. */
-    private void applySizing(Product product, Long sizeChartId, com.enunas.backend.sizechart.GarmentKind kind,
-                             com.enunas.backend.sizechart.Fit fit) {
+    private void applySizing(Product product, Long sizeChartId, GarmentKind kind,
+                             Fit fit) {
         if (sizeChartId != null) {
             product.setSizeChart(sizeChartService.requireOwned(sizeChartId, product.getBrand().getId()));
         }

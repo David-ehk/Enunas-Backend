@@ -14,6 +14,11 @@ public interface BrandPartnerRepository extends JpaRepository<BrandPartner, Long
 
     Optional<BrandPartner> findByUser(User user);
 
+    default BrandPartner requireByUser(User user) {
+        return findByUser(user).orElseThrow(
+                () -> new IllegalStateException("No BrandPartner profile found for user: " + user.getEmail()));
+    }
+
     Optional<BrandPartner> findByBrandName(String brandName);
 
     boolean existsByBrandName(String brandName);

@@ -1,5 +1,8 @@
 package com.enunas.backend.product;
 
+import com.enunas.backend.sizechart.Fit;
+import com.enunas.backend.sizechart.GarmentKind;
+import com.enunas.backend.sizechart.SizeChart;
 import com.enunas.backend.media.ProductImage;
 import com.enunas.backend.media.ProductVideo;
 import com.enunas.backend.brandpartner.BrandPartner;
@@ -86,16 +89,16 @@ public class Product {
     /** Explicitly attached chart; null means the brand default applies (SizeChartService.resolveFor). */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "size_chart_id")
-    private com.enunas.backend.sizechart.SizeChart sizeChart;
+    private SizeChart sizeChart;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "garment_kind")
-    private com.enunas.backend.sizechart.GarmentKind garmentKind;
+    private GarmentKind garmentKind;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     @Builder.Default
-    private com.enunas.backend.sizechart.Fit fit = com.enunas.backend.sizechart.Fit.REGULAR;
+    private Fit fit = Fit.REGULAR;
 
     @Builder.Default
     private int returnPeriodDays = 14;

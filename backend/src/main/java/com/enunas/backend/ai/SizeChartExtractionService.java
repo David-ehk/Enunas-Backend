@@ -81,9 +81,7 @@ public class SizeChartExtractionService {
 
     public SizeChartDraftDto extract(User user, MultipartFile file, String text) {
         ResponseInputItem.Message input = input(file, text);
-        Long brandId = brandPartnerRepository.findByUser(user)
-                .orElseThrow(() -> new IllegalStateException("No BrandPartner profile found for user: " + user.getEmail()))
-                .getId();
+        Long brandId = brandPartnerRepository.requireByUser(user).getId();
         return toDto(openAi.ask(brandId, OpenAiGateway.Feature.SIZE_CHART_EXTRACTION, INSTRUCTIONS, input, Draft.class));
     }
 

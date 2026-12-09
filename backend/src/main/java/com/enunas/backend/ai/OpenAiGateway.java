@@ -43,15 +43,15 @@ public class OpenAiGateway {
 
     public <T> T ask(Long brandId, Feature feature, String instructions, ResponseInputItem.Message input,
                      Class<T> outputType) {
-        boolean extraction = feature == Feature.SIZE_CHART_EXTRACTION;
         if (properties.apiKey() == null || properties.apiKey().isBlank()) {
             log.error("OPENAI_API_KEY is not set; AI feature {} is unavailable", feature);
             throw new AiException(HttpStatus.BAD_GATEWAY, "AI assistance is not available right now");
         }
-        claim(brandId, feature, extraction ? properties.dailyExtractionLimit() : properties.dailySuggestionLimit());
+        Settings settings = settingsFor(feature);
+        claim(brandId, feature, settings.dailyLimit());
 
-        String model = extraction ? properties.model() : properties.suggestModel();
-        Duration timeout = extraction ? properties.timeout() : properties.suggestTimeout();
+        String model = settings.model();
+        Duration timeout = settings.timeout();
         long started = System.currentTimeMillis();
         try {
             StructuredResponseCreateParams<T> params = ResponseCreateParams.builder()
@@ -83,6 +83,17 @@ public class OpenAiGateway {
                     ? new AiException(HttpStatus.GATEWAY_TIMEOUT, "The AI took too long to answer")
                     : new AiException(HttpStatus.BAD_GATEWAY, "The AI request failed");
         }
+    }
+
+    private record Settings(String model, Duration timeout, int dailyLimit) {}
+
+    private Settings settingsFor(Feature feature) {
+        return switch (feature) {
+            case SIZE_CHART_EXTRACTION ->
+                    new Settings(properties.model(), properties.timeout(), properties.dailyExtractionLimit());
+            case PRODUCT_SUGGESTION ->
+                    new Settings(properties.suggestModel(), properties.suggestTimeout(), properties.dailySuggestionLimit());
+        };
     }
 
     /** One atomic statement, so parallel requests cannot slip past the limit. */

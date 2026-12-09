@@ -4,6 +4,9 @@ package com.enunas.backend.exception;
 // JSON message converter to Jackson 3, which relocated its package root. com.fasterxml.jackson.*
 // classes still resolve on the classpath (jjwt-jackson pulls Jackson 2 transitively) but are never
 // the actual runtime type Spring's converter throws — an easy silent-mismatch trap.
+import com.enunas.backend.ai.AiException;
+import com.enunas.backend.sizechart.SizeChartNotFoundException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import tools.jackson.databind.exc.InvalidFormatException;
 import tools.jackson.databind.exc.UnrecognizedPropertyException;
 import io.jsonwebtoken.JwtException;
@@ -91,7 +94,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler({OrderNotFoundException.class, BrandNotFoundException.class,
             ProductNotFoundException.class, CustomerNotFoundException.class, AddressNotFoundException.class,
             com.enunas.backend.article.ArticleNotFoundException.class,
-            com.enunas.backend.sizechart.SizeChartNotFoundException.class})
+            SizeChartNotFoundException.class})
     public ResponseEntity<Map<String, Object>> handleNotFound(
             RuntimeException ex, HttpServletRequest request) {
         log.warn("NotFoundException: {}", ex.getMessage());
@@ -152,9 +155,9 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     /** AI failures carry their own status: 422 bad draft, 429 daily limit, 502 provider, 504 timeout. */
-    @ExceptionHandler(com.enunas.backend.ai.AiException.class)
+    @ExceptionHandler(AiException.class)
     public ResponseEntity<Map<String, Object>> handleAi(
-            com.enunas.backend.ai.AiException ex, HttpServletRequest request) {
+            AiException ex, HttpServletRequest request) {
         log.warn("AiException: {} {}", ex.getStatus().value(), ex.getMessage());
         return buildResponse(ex.getStatus(), ex.getMessage(), codeOf(ex), request);
     }
@@ -280,7 +283,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     /** 400 rather than the default 413: the size-guide upload promises 400 for a file that is too big. */
     @Override
     protected ResponseEntity<Object> handleMaxUploadSizeExceededException(
-            org.springframework.web.multipart.MaxUploadSizeExceededException ex, HttpHeaders headers,
+            MaxUploadSizeExceededException ex, HttpHeaders headers,
             HttpStatusCode status, WebRequest request) {
         log.warn("MaxUploadSizeExceededException: {}", ex.getMessage());
         return handleExceptionInternal(ex, "File is too large (max 10 MB)", headers, HttpStatus.BAD_REQUEST, request);

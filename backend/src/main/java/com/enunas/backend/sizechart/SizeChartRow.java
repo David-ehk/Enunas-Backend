@@ -5,6 +5,8 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+import com.enunas.backend.sizechart.dto.SizeChartRowDto;
+
 import java.math.BigDecimal;
 
 @Entity
@@ -37,4 +39,21 @@ public class SizeChartRow {
     private BigDecimal shoulders;
     private BigDecimal sleeve;
     private BigDecimal inseam;
+
+    public static SizeChartRow of(SizeChart chart, int position, SizeChartRowDto r) {
+        SizeChartRow row = new SizeChartRow();
+        row.chart = chart;
+        row.size = r.size().trim();
+        row.position = position;
+        row.chestMin = r.chestMin();
+        row.chestMax = r.chestMax();
+        row.waistMin = r.waistMin();
+        row.waistMax = r.waistMax();
+        row.hipsMin = r.hipsMin();
+        row.hipsMax = r.hipsMax();
+        row.shoulders = r.shoulders();
+        row.sleeve = r.sleeve();
+        row.inseam = r.inseam();
+        return row;
+    }
 }

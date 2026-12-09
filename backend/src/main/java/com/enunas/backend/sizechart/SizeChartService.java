@@ -112,20 +112,7 @@ public class SizeChartService {
         chart.getRows().clear();
         int position = 0;
         for (SizeChartRowDto r : dto.rows()) {
-            SizeChartRow row = new SizeChartRow();
-            row.setChart(chart);
-            row.setSize(r.size().trim());
-            row.setPosition(position++);
-            row.setChestMin(r.chestMin());
-            row.setChestMax(r.chestMax());
-            row.setWaistMin(r.waistMin());
-            row.setWaistMax(r.waistMax());
-            row.setHipsMin(r.hipsMin());
-            row.setHipsMax(r.hipsMax());
-            row.setShoulders(r.shoulders());
-            row.setSleeve(r.sleeve());
-            row.setInseam(r.inseam());
-            chart.getRows().add(row);
+            chart.getRows().add(SizeChartRow.of(chart, position++, r));
         }
     }
 
@@ -135,7 +122,6 @@ public class SizeChartService {
     }
 
     private BrandPartner brandOf(User user) {
-        return brandPartnerRepository.findByUser(user).orElseThrow(
-                () -> new IllegalStateException("No BrandPartner profile found for user: " + user.getEmail()));
+        return brandPartnerRepository.requireByUser(user);
     }
 }

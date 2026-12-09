@@ -338,14 +338,14 @@ public class ReturnRefundService {
                 ret.getRefundAmount(), resend ? key + "-r" + ret.getRefundResendCount() : key, resend);
     }
 
-    /**
-     * This return's units priced after every claim that was taken before it (the lock serializes claims).
-     * "Before" by claimedAt is unambiguous because the V15 index allows one active return per (order, brand).
-     */
     private static BigDecimal storedPostage(ReturnOrder ret) {
         return ret.getRefundPostageAmount() == null ? BigDecimal.ZERO : ret.getRefundPostageAmount();
     }
 
+    /**
+     * This return's units priced after every claim that was taken before it (the lock serializes claims).
+     * "Before" by claimedAt is unambiguous because the V15 index allows one active return per (order, brand).
+     */
     private RefundQuote quote(ReturnOrder ret, List<ReturnOrder> claimed, LocalDateTime claimedAt, BigDecimal shipping,
                               BigDecimal postage) {
         List<ReturnOrder> before = claimed.stream()
