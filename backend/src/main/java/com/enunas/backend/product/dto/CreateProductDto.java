@@ -78,6 +78,12 @@ public class CreateProductDto implements CatalogueCategoryAware {
     /** If true, completeTheLookProductIds must contain 1–4 distinct product IDs. */
     private Boolean completeTheLookEnabled = false;
 
+    private Long sizeChartId;
+
+    private com.enunas.backend.sizechart.GarmentKind garmentKind;
+
+    private com.enunas.backend.sizechart.Fit fit;
+
     /** IDs of related products shown in "Complete The Look". Validated in service. */
     private Set<Long> completeTheLookProductIds;
 }

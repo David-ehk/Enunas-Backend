@@ -111,6 +111,11 @@ or the settlement report. The amount appears in the month as `excludedSales`. Un
 allowed (and logged). The endpoint takes `orderId`, so the UI needs an order picker or an
 "Exclude from dashboard" action on the order detail.
 
+Use this only for test and internal orders. The settlement report still counts an excluded
+order, so excluding a real customer order makes the dashboard and the brand payout disagree.
+Label the action accordingly ("Test or internal order only"). A real refund goes through the
+normal cancel/return flow, never through exclusion.
+
 ### 4. Monthly overview
 
 One card per month (`GET /overview`, at most 24 months). Per card, in this order:
@@ -447,7 +452,7 @@ neutralised):
 | Field | Where | Show |
 |---|---|---|
 | `inProgress` | month | Badge "Month still running". Figures are partial; `mollieFeesMissing` is never raised for it. |
-| `canStillChange` | month | Badge "Can still change" (returns window or an open return/refund). Even older months can change after a goodwill return. |
+| `canStillChange` | month | Badge "Can still change" (returns window or an open return/refund). Even older months can change after a goodwill return. The window is the shop's 14-day return period plus a 14-day settlement grace, set in the backend (`enunas.business.return-period-days`); do not hard-code 14 in the frontend. |
 | `mollieFeesMissing` | month, and `monthsWithMollieFeesMissing` in totals | "Mollie fees not entered for this month; counted as 0, costs are too low." Link to the settlement report input. |
 | `unconfirmed` > 0 / `expectedItems` | month | "20.00 of the costs are expected, not confirmed" and the Confirm buttons. |
 | `openPaymentAlerts` > 0 | totals | "N payment alerts are open (chargeback or refund made outside the app). Sales and commission may be too high." Link to the alerts screen, see [frontend-handoff-payment-alerts.md](frontend-handoff-payment-alerts.md). |

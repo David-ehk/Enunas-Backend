@@ -76,6 +76,10 @@ google:
     client-id: test-google-client-id.apps.googleusercontent.com
 
 app:
+  # Blank key and dead port: no test can reach OpenAI with a real key from the environment.
+  openai:
+    api-key: ""
+    base-url: http://localhost:1
   frontend:
     base-url: http://localhost:3000
   # Dead port: disables the racy 1s async webhook auto-dispatch so orders stay PENDING

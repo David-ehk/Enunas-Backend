@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.function.Function;
 
 @Getter
-@Builder
+@Builder(toBuilder = true)
 public class ProductResponseDto {
 
     private Long id;
@@ -64,6 +64,12 @@ public class ProductResponseDto {
     private List<ProductVideoResponseDto> videos;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
+    private com.enunas.backend.sizechart.GarmentKind garmentKind;
+    private com.enunas.backend.sizechart.Fit fit;
+    /** The chart attached to this product, if any. */
+    private Long sizeChartId;
+    /** The chart that applies (attached or brand default). Detail responses only; null in lists. */
+    private com.enunas.backend.sizechart.dto.SizeChartResponseDto sizeChart;
 
     /** Maps product to DTO without own/CTL prices (price = null). */
     public static ProductResponseDto from(Product product, MediaUrlResolver resolver) {
@@ -127,6 +133,9 @@ public class ProductResponseDto {
                         .toList())
                 .createdAt(product.getCreatedAt())
                 .updatedAt(product.getUpdatedAt())
+                .garmentKind(product.getGarmentKind())
+                .fit(product.getFit())
+                .sizeChartId(product.getSizeChart() == null ? null : product.getSizeChart().getId())
                 .build();
     }
 }

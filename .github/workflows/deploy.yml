@@ -87,6 +87,7 @@ jobs:
               -e S3_BUCKET_ARTICLES="${{ env.S3_BUCKET_ARTICLES }}" \
               -e AWS_REGION="${{ env.AWS_REGION }}" \
               -e MOLLIE_API_KEY="${{ secrets.MOLLIE_API_KEY }}" \
+              -e OPENAI_API_KEY="${{ secrets.OPENAI_API_KEY }}" \
               -e MOLLIE_WEBHOOK_URL="${{ secrets.MOLLIE_WEBHOOK_URL }}" \
               -e GOOGLE_OAUTH_CLIENT_ID="${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}" \
               -e FRONTEND_BASE_URL="${{ secrets.FRONTEND_BASE_URL }}" \

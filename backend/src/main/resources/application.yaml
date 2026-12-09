@@ -45,6 +45,12 @@ spring:
         # round trips the same data takes, never which rows are returned.
         default_batch_fetch_size: 50
 
+  servlet:
+    multipart:
+      # Spring's default is 1MB. Only the size-guide upload sends files through the app.
+      max-file-size: 10MB
+      max-request-size: 11MB
+
   mail:
     # No code-level defaults: a missing MAIL_* var must fail app startup loudly, not silently fall
     # back to a provider we've moved away from (was Gmail; see CLAUDE.md for the current provider).
@@ -76,6 +82,9 @@ server:
   # spoofed by a client sending its own X-Forwarded-For, but still requires the proxy's address to
   # be in that trusted range and the backend port to be unreachable directly from the internet.
   forward-headers-strategy: native
+  tomcat:
+    # Read past an oversized upload so the client receives the 400 instead of a reset connection.
+    max-swallow-size: 15MB
 
 security:
   jwt:
@@ -131,6 +140,16 @@ google:
     client-id: ${GOOGLE_OAUTH_CLIENT_ID}
 
 app:
+  # OpenAI, server side only. A blank key does not stop startup; the AI endpoints then answer 502.
+  openai:
+    api-key: ${OPENAI_API_KEY:}
+    model: ${OPENAI_MODEL:gpt-6.1-terra}
+    suggest-model: ${OPENAI_SUGGEST_MODEL:gpt-6-luna}
+    base-url: ${OPENAI_BASE_URL:https://api.openai.com/v1}
+    timeout: 60s
+    suggest-timeout: 15s
+    daily-extraction-limit: 20
+    daily-suggestion-limit: 200
   frontend:
     base-url: ${FRONTEND_BASE_URL:http://localhost:3000}
   cors:

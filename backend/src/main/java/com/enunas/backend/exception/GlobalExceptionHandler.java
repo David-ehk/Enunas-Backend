@@ -90,7 +90,8 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler({OrderNotFoundException.class, BrandNotFoundException.class,
             ProductNotFoundException.class, CustomerNotFoundException.class, AddressNotFoundException.class,
-            com.enunas.backend.article.ArticleNotFoundException.class})
+            com.enunas.backend.article.ArticleNotFoundException.class,
+            com.enunas.backend.sizechart.SizeChartNotFoundException.class})
     public ResponseEntity<Map<String, Object>> handleNotFound(
             RuntimeException ex, HttpServletRequest request) {
         log.warn("NotFoundException: {}", ex.getMessage());
@@ -148,6 +149,14 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
             com.enunas.backend.upsell.UpsellOfferException ex, HttpServletRequest request) {
         log.warn("UpsellOfferException: {}", ex.getMessage());
         return buildResponse(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage(), request);
+    }
+
+    /** AI failures carry their own status: 422 bad draft, 429 daily limit, 502 provider, 504 timeout. */
+    @ExceptionHandler(com.enunas.backend.ai.AiException.class)
+    public ResponseEntity<Map<String, Object>> handleAi(
+            com.enunas.backend.ai.AiException ex, HttpServletRequest request) {
+        log.warn("AiException: {} {}", ex.getStatus().value(), ex.getMessage());
+        return buildResponse(ex.getStatus(), ex.getMessage(), codeOf(ex), request);
     }
 
     @ExceptionHandler(JwtException.class)
@@ -266,6 +275,15 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                 .orElse("Validation failed");
         log.warn("ValidationException: {}", message);
         return handleExceptionInternal(ex, message, headers, status, request);
+    }
+
+    /** 400 rather than the default 413: the size-guide upload promises 400 for a file that is too big. */
+    @Override
+    protected ResponseEntity<Object> handleMaxUploadSizeExceededException(
+            org.springframework.web.multipart.MaxUploadSizeExceededException ex, HttpHeaders headers,
+            HttpStatusCode status, WebRequest request) {
+        log.warn("MaxUploadSizeExceededException: {}", ex.getMessage());
+        return handleExceptionInternal(ex, "File is too large (max 10 MB)", headers, HttpStatus.BAD_REQUEST, request);
     }
 
     @Override

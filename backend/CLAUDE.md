@@ -64,6 +64,13 @@ All secrets are externalized. Copy `.env` and fill in values before running loca
 | `MEDIA_CDN_BASE_URL` | — | Optional CDN hostname. Empty today (no CloudFront): URLs resolve directly to each bucket's S3 host — see `docs/aws-media-setup.md` |
 | `S3_ENDPOINT` | — | LocalStack/S3Mock endpoint for local dev; leave empty for real AWS |
 | `MEDIA_PRESIGN_TTL` | `PT10M` | Presigned upload URL TTL (ISO-8601 duration) |
+| `OPENAI_API_KEY` | — | OpenAI key, server side only. Blank = app starts, AI endpoints answer 502 |
+| `OPENAI_MODEL` | `gpt-6.1-terra` | Model that reads uploaded size guides |
+| `OPENAI_SUGGEST_MODEL` | `gpt-6-luna` | Cheaper model for product name/description type-ahead |
+
+### Size charts and AI assistance
+
+`sizechart/` holds brand-maintained charts; `SizeChartService.resolveFor` picks the one a product shows. `ai/OpenAiGateway` is the only caller of OpenAI (official Java SDK, no retries, per-brand daily cap in `ai_usage`) and logs brand, model, tokens and duration only. Neither AI endpoint saves anything: both return drafts the brand edits.
 
 ## Architecture
 

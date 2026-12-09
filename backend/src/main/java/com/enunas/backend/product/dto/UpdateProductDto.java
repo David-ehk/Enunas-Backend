@@ -77,4 +77,13 @@ public class UpdateProductDto {
      * rejected as an unknown property.
      */
     private ProductStatus status;
+
+    private Long sizeChartId;
+
+    private com.enunas.backend.sizechart.GarmentKind garmentKind;
+
+    private com.enunas.backend.sizechart.Fit fit;
+
+    /** True detaches the chart. Needed because a null sizeChartId means "keep current value". */
+    private Boolean clearSizeChart;
 }

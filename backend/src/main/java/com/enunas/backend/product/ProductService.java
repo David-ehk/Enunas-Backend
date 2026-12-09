@@ -45,6 +45,7 @@ public class ProductService {
     private final BrandPartnerRepository brandPartnerRepository;
     private final MediaUrlResolver mediaUrlResolver;
     private final OrderItemRepository orderItemRepository;
+    private final com.enunas.backend.sizechart.SizeChartService sizeChartService;
 
     @Transactional
     public ProductResponseDto createProduct(CreateProductDto dto, User creator) {
@@ -78,6 +79,7 @@ public class ProductService {
         }
 
         product.setSlug(generateUniqueSlug(dto.getName()));
+        applySizing(product, dto.getSizeChartId(), dto.getGarmentKind(), dto.getFit());
 
         Product saved = productRepository.save(product);
 
@@ -356,6 +358,8 @@ public class ProductService {
         if (dto.getCollectionName()   != null) product.setCollectionName(dto.getCollectionName());
         if (dto.getReleaseDate()      != null) product.setReleaseDate(dto.getReleaseDate());
         if (dto.getReturnPeriodDays() != null) product.setReturnPeriodDays(dto.getReturnPeriodDays());
+        if (Boolean.TRUE.equals(dto.getClearSizeChart())) product.setSizeChart(null);
+        applySizing(product, dto.getSizeChartId(), dto.getGarmentKind(), dto.getFit());
 
         if (dto.getCategory() != null) {
             product.setCategory(dto.getCategory());
@@ -475,7 +479,20 @@ public class ProductService {
      * entry for those products is both the fix and the reason there is nothing left to null-check.
      */
     private ProductResponseDto toResponse(Product product) {
-        return toResponse(product, lowestActivePrices(priceLookupIds(List.of(product))));
+        return toResponse(product, lowestActivePrices(priceLookupIds(List.of(product)))).toBuilder()
+                .sizeChart(sizeChartService.resolveFor(product)
+                        .map(com.enunas.backend.sizechart.dto.SizeChartResponseDto::from).orElse(null))
+                .build();
+    }
+
+    /** Null means "leave as is". The chart must belong to the product's own brand, on admin edits too. */
+    private void applySizing(Product product, Long sizeChartId, com.enunas.backend.sizechart.GarmentKind kind,
+                             com.enunas.backend.sizechart.Fit fit) {
+        if (sizeChartId != null) {
+            product.setSizeChart(sizeChartService.requireOwned(sizeChartId, product.getBrand().getId()));
+        }
+        if (kind != null) product.setGarmentKind(kind);
+        if (fit != null) product.setFit(fit);
     }
 
     private ProductResponseDto toResponse(Product product, Map<Long, DisplayPrice> prices) {

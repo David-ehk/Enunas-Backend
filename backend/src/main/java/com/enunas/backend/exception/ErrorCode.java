@@ -32,5 +32,14 @@ public enum ErrorCode {
      * Some other record still references the product. Not resolvable by the brand on its own —
      * archiving is the way forward, and this one is worth surfacing to support.
      */
-    PRODUCT_REFERENCED
+    PRODUCT_REFERENCED,
+
+    /** The size chart is still attached to products; detach it from them before deleting. */
+    SIZE_CHART_IN_USE,
+
+    /** The AI read the size guide, but the result breaks the size chart rules. */
+    SIZE_CHART_DRAFT_INVALID,
+
+    /** The brand used up today's AI calls for this feature. */
+    AI_DAILY_LIMIT
 }

@@ -137,6 +137,13 @@
             <artifactId>mollie</artifactId>
             <version>1.5.4</version>
         </dependency>
+        <!-- Official OpenAI Java SDK: size-guide extraction and product copy suggestions. The Spring
+             Boot starter is end-of-life, so the plain SDK is used with a client built in code. -->
+        <dependency>
+            <groupId>com.openai</groupId>
+            <artifactId>openai-java</artifactId>
+            <version>4.117.0</version>
+        </dependency>
         <dependency>
             <groupId>com.google.api-client</groupId>
             <artifactId>google-api-client</artifactId>
