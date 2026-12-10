@@ -5,6 +5,8 @@ import com.enunas.backend.media.storage.MediaUrlResolver;
 import lombok.Builder;
 import lombok.Getter;
 
+import java.math.BigDecimal;
+
 /**
  * Public, unauthenticated brand-profile read — storefront-safe subset of
  * {@link BrandPartnerResponseDto}. Deliberately excludes everything that DTO carries for the
@@ -26,8 +28,12 @@ public class BrandPublicProfileDto {
     private String instagramHandle;
     private String tiktokHandle;
     private String country;
+    private Shipping shipping;
 
-    public static BrandPublicProfileDto from(BrandPartner brand, MediaUrlResolver mediaUrlResolver) {
+    /** What the storefront shows next to the brand: flat rate and the free-shipping threshold (null = none). */
+    public record Shipping(BigDecimal cost, BigDecimal freeShippingThreshold) {}
+
+    public static BrandPublicProfileDto from(BrandPartner brand, MediaUrlResolver mediaUrlResolver, Shipping shipping) {
         return BrandPublicProfileDto.builder()
                 .id(brand.getId())
                 .brandName(brand.getBrandName())
@@ -39,6 +45,7 @@ public class BrandPublicProfileDto {
                 .instagramHandle(brand.getInstagramHandle())
                 .tiktokHandle(brand.getTiktokHandle())
                 .country(brand.getCountry())
+                .shipping(shipping)
                 .build();
     }
 }

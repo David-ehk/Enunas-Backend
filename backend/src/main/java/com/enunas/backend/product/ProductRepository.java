@@ -16,6 +16,8 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
 
     List<Product> findByCreator(User creator);
 
+    List<Product> findByStatus(ProductStatus status);
+
     java.util.Optional<Product> findBySlug(String slug);
 
     boolean existsBySlug(String slug);

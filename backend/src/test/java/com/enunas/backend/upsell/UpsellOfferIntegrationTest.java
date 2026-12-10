@@ -28,6 +28,7 @@ import static org.mockito.Mockito.when;
 class UpsellOfferIntegrationTest extends AbstractDiscountIntegrationTest {
 
     @MockitoBean private DoubleSupplier upsellRandom;
+    @org.springframework.beans.factory.annotation.Autowired private UpsellProperties properties;
 
     private BrandFixture brand;
     private String token;
@@ -145,6 +146,46 @@ class UpsellOfferIntegrationTest extends AbstractDiscountIntegrationTest {
 
         assertThat(body.get("eligible")).isEqualTo(true);
         assertThat(((Number) body.get("listingId")).longValue()).isEqualTo(valid);
+    }
+
+    /** A product already offered once (even expired) is never offered to the same buyer again. */
+    @Test
+    void selection_skipsProductAlreadyOffered_evenWhenExpired() {
+        long other = listing("60.00");
+        long offeredFirst = listing("70.00");
+        String first = paidOrder(listing("80.00"));
+        Map firstBody = postOffer(token, first).getBody();
+        assertThat(((Number) firstBody.get("listingId")).longValue()).isEqualTo(offeredFirst);
+        jdbc.update("UPDATE upsell_offer SET expires_at = ? WHERE id = ?",
+                LocalDateTime.now().minusMinutes(1), ((Number) firstBody.get("offerId")).longValue());
+
+        Map second = postOffer(token, paidOrder(listing("90.00"))).getBody();
+
+        assertThat(second.get("eligible")).isEqualTo(true);
+        assertThat(((Number) second.get("listingId")).longValue()).isEqualTo(other);
+    }
+
+    @Test
+    void selection_onlyAlreadyOfferedLeft_notEligible() {
+        long offeredFirst = listing("70.00");
+        Map firstBody = postOffer(token, paidOrder(listing("80.00"))).getBody();
+        assertThat(((Number) firstBody.get("listingId")).longValue()).isEqualTo(offeredFirst);
+
+        Map second = postOffer(token, paidOrder(listing("90.00"))).getBody();
+
+        assertThat(second.get("eligible")).isEqualTo(false);
+        assertThat(second.get("status")).isEqualTo("NOT_ELIGIBLE");
+    }
+
+    @Test
+    void response_offeredAt_isWindowBeforeExpiresAt() {
+        listing("99.95");
+        Map body = postOffer(token, paidOrder(listing("100.00"))).getBody();
+
+        assertThat(body.get("offeredAt")).isNotNull();
+        assertThat(java.time.Duration.between(java.time.Instant.parse((String) body.get("offeredAt")),
+                java.time.Instant.parse((String) body.get("expiresAt"))))
+                .isEqualTo(java.time.Duration.ofMinutes(properties.windowMinutes()));
     }
 
     @Test

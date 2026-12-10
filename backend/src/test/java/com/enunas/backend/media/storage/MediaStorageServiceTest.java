@@ -54,7 +54,8 @@ class MediaStorageServiceTest {
         properties.setRegion("eu-central-1");
         properties.setPresignTtl(Duration.ofMinutes(10));
 
-        service = new MediaStorageService(s3Client, s3Presigner, properties);
+        service = new MediaStorageService(s3Client, s3Presigner, properties,
+                mock(org.springframework.context.ApplicationEventPublisher.class));
     }
 
     @Test

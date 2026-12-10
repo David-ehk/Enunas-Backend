@@ -14,12 +14,12 @@ import org.springframework.stereotype.Component;
  */
 @Component
 @RequiredArgsConstructor
-class OrderLock {
+public class OrderLock {
 
     private final OrderRepository orderRepository;
     private final EntityManager entityManager;
 
-    Order lockFresh(Long orderId) {
+    public Order lockFresh(Long orderId) {
         entityManager.clear();
         return orderRepository.findByIdForUpdate(orderId)
                 .orElseThrow(() -> new OrderNotFoundException("Order not found with id: " + orderId));

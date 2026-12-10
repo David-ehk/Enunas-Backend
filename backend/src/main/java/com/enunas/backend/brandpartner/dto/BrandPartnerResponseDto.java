@@ -4,6 +4,8 @@ import com.enunas.backend.brandpartner.BrandPartner;
 import com.enunas.backend.brandpartner.BrandReturnAddress;
 import com.enunas.backend.brandpartner.BrandStatus;
 import com.enunas.backend.media.storage.MediaUrlResolver;
+import com.enunas.backend.product.EconomicOperators;
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import lombok.Builder;
 import lombok.Getter;
 
@@ -30,6 +32,13 @@ public class BrandPartnerResponseDto {
     private String contactEmail;
     private String vatId;
     private String taxNumber;
+    private com.enunas.backend.brandpartner.SellerType sellerType;
+    private java.time.LocalDate dateOfBirth;
+    private String taxIdentificationNumber;
+    private String businessRegistrationNumber;
+    /** BZSt eVatR confirmation of vatId: when it ran and the raw answer (proof). */
+    private java.time.Instant vatIdVerifiedAt;
+    private String vatIdVerificationResult;
     /** Derived from addressCountry (DE ⇒ true). Drives the Inland/Ausland badge + reverse charge. */
     private boolean domestic;
     private String legalName;
@@ -49,6 +58,9 @@ public class BrandPartnerResponseDto {
      * brand dashboard should display, so a brand can see the consequence of leaving it unset.
      */
     private String effectiveReturnAddress;
+    /** GPSR defaults, overridable per product. */
+    @JsonUnwrapped
+    private EconomicOperators operators;
     /** Whether the brand is emailed about each new paid order with its items. */
     private boolean notifyNewOrders;
     private BrandStatus status;
@@ -75,6 +87,12 @@ public class BrandPartnerResponseDto {
                 .contactEmail(brand.getContactEmail())
                 .vatId(brand.getVatId())
                 .taxNumber(brand.getTaxNumber())
+                .sellerType(brand.getSellerType())
+                .dateOfBirth(brand.getDateOfBirth())
+                .taxIdentificationNumber(brand.getTaxIdentificationNumber())
+                .businessRegistrationNumber(brand.getBusinessRegistrationNumber())
+                .vatIdVerifiedAt(brand.getVatIdVerifiedAt())
+                .vatIdVerificationResult(brand.getVatIdVerificationResult())
                 .domestic(brand.isDomestic())
                 .legalName(brand.getLegalName())
                 .addressStreet(brand.getAddressStreet())
@@ -88,6 +106,7 @@ public class BrandPartnerResponseDto {
                 .returnCountry(brand.getReturnCountry())
                 .returnInstructions(brand.getReturnInstructions())
                 .effectiveReturnAddress(BrandReturnAddress.of(brand).formatted())
+                .operators(brand.getOperators())
                 .notifyNewOrders(brand.isNotifyNewOrders())
                 .status(brand.getStatus())
                 .approved(brand.isApproved())

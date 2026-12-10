@@ -20,6 +20,8 @@ public enum RateLimitRule {
     RETURNS(HttpMethod.POST, true, "/orders/*/return"),
     MEDIA(HttpMethod.POST, true, "/products/*/media/**", "/brandpartner/media/upload-url"),
     WEBHOOK(HttpMethod.POST, false, "/webhooks/mollie"),
+    WITHDRAWAL(HttpMethod.POST, false, "/public/withdrawals/lookup"),
+    WITHDRAWAL_SUBMIT(HttpMethod.POST, false, "/public/withdrawals"),
     GLOBAL(null, true, "/**");
 
     private final HttpMethod method;

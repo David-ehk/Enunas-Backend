@@ -1,5 +1,7 @@
 package com.enunas.backend.product.dto;
 
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
+import jakarta.validation.Valid;
 import com.enunas.backend.product.Gender;
 import com.enunas.backend.product.ProductCatalogueCategory;
 import com.enunas.backend.product.ProductCategory;
@@ -86,4 +88,16 @@ public class CreateProductDto implements CatalogueCategoryAware {
 
     /** IDs of related products shown in "Complete The Look". Validated in service. */
     private Set<Long> completeTheLookProductIds;
+
+    @JsonUnwrapped
+    @Valid
+    private EconomicOperatorsRequest operators = EconomicOperatorsRequest.EMPTY;
+
+    @Size(max = 4000)
+    @NoHtml
+    private String safetyInformation;
+
+    @Min(1)
+    @Max(30)
+    private Integer producerGuaranteeYears;
 }

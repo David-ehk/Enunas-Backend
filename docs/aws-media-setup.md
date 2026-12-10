@@ -204,3 +204,29 @@ LocalStack fully validates:
 3. **Both bucket hostnames reachable from the frontend**, i.e. present in `images.remotePatterns`.
 
 The feature is not live until all three gates pass, independent of how green the automated suite is.
+
+## 10. Image processing and the `originals/` prefix
+
+After a confirmed upload of an image (product image, brand logo/hero, article cover/image — not
+videos or video thumbnails) the backend re-encodes it asynchronously: metadata (EXIF/GPS) stripped,
+long edge capped at 2560 px (never upscaled), JPEG quality 0.85, PNG kept only when it has
+transparency (so PNG without alpha and WebP become JPEG). The result overwrites the **same key**
+(no URL or DB change, Content-Type set to match). The untouched upload is copied first to
+`originals/<key>` in the same bucket. On any failure the served object is left as is and
+`IMAGE_PROCESSING_FAILED key=...` is logged at WARN.
+
+Owner actions:
+
+- **Keep `originals/` private.** The public-read policy must stay scoped to `products/*`, `brands/*`
+  and `articles/*`; do not add `originals/*`. The backend never builds a URL for it.
+- **Lifecycle:** the abandoned-upload rule (section 5) filters on the `media-status=pending` tag;
+  `originals/` copies are written without tags, so they are never expired. Do not add an age-based
+  rule on `originals/` unless you want to discard the backups.
+- **IAM:** the backend role additionally needs `s3:GetObject` and `s3:PutObject` on the object ARNs
+  of all five image prefixes **and** `originals/*` (CopyObject writes there), plus `s3:ListBucket`
+  on the three buckets, used only by the one-off backfill.
+- **Backfill:** once deployed, call `POST /admin/media/reprocess` (ADMIN) once. It processes every
+  image key without an `originals/` copy and returns `{processed, skipped, failed}`; re-running is
+  safe (already-processed keys are skipped, failed ones are retried).
+- No CDN fronts the buckets today, so overwriting a key has no cache concern. If a CDN is added
+  later it would serve the stale large original until its cache entry expires.

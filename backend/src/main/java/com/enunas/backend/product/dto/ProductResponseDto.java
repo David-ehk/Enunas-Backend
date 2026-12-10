@@ -71,6 +71,10 @@ public class ProductResponseDto {
     /** The chart that applies (attached or brand default). Detail responses only; null in lists. */
     private com.enunas.backend.sizechart.dto.SizeChartResponseDto sizeChart;
 
+    /** Resolved GPSR block (product value else brand default). Detail responses only; null in lists. */
+    private ProductSafetyDto productSafety;
+    private Integer producerGuaranteeYears;
+
     /** Maps product to DTO without own/CTL prices (price = null). */
     public static ProductResponseDto from(Product product, MediaUrlResolver resolver) {
         return from(product, null, id -> null, resolver);
@@ -135,6 +139,7 @@ public class ProductResponseDto {
                 .updatedAt(product.getUpdatedAt())
                 .garmentKind(product.getGarmentKind())
                 .fit(product.getFit())
+                .producerGuaranteeYears(product.getProducerGuaranteeYears())
                 .sizeChartId(product.getSizeChart() == null ? null : product.getSizeChart().getId())
                 .build();
     }

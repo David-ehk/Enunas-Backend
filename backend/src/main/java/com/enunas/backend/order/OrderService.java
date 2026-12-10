@@ -56,6 +56,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -534,7 +535,8 @@ public class OrderService {
         // Locked: the remaining-units check + merge below is read-then-write.
         Order order = orderLock.lockFresh(orderId);
         assertOwnership(order, buyer);
-        return forCustomer(doRequestReturn(order, dto, true));
+        doRequestReturn(order, dto, true);
+        return forCustomer(toDto(order));
     }
 
     /** 404 (not 403) for someone else's order or a return that is not on this order. */
@@ -564,10 +566,24 @@ public class OrderService {
         Order order = orderLock.lockFresh(orderId);
         log.info("Admin {} initiating a goodwill return (bypassing the 14-day window) for order {}",
                 admin.getEmail(), order.getOrderNumber());
-        return doRequestReturn(order, dto, false);
+        doRequestReturn(order, dto, false);
+        return toDto(order);
     }
 
-    private OrderResponseDto doRequestReturn(Order order, ReturnRequestDto dto, boolean enforceReturnWindow) {
+    /**
+     * Withdrawal (Widerruf) returns: same-brand items merge into one REQUESTED return. The caller
+     * checks the window itself. Returns the distinct return numbers touched.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public List<String> requestWithdrawalReturns(Order order, List<Long> orderItemIds) {
+        return orderItemIds.stream()
+                .flatMap(id -> doRequestReturn(
+                        order, new ReturnRequestDto(id, null, ReturnReason.WITHDRAWAL, null), false).stream())
+                .map(ReturnOrder::getReturnNumber).distinct().toList();
+    }
+
+    /** Creates or merges the brand returns for the request; returns exactly the ones it touched. */
+    private List<ReturnOrder> doRequestReturn(Order order, ReturnRequestDto dto, boolean enforceReturnWindow) {
         User buyer = order.getBuyer();
         Long orderId = order.getId();
 
@@ -590,7 +606,7 @@ public class OrderService {
         // relying on it as the sole enforcement. A null deliveredAt (should not happen going
         // forward; defensive only) is treated as no time limit rather than blocking everyone.
         if (enforceReturnWindow && order.getDeliveredAt() != null) {
-            LocalDateTime deadline = order.getDeliveredAt().plusDays(14);
+            LocalDateTime deadline = order.withdrawalDeadline();
             if (LocalDateTime.now().isAfter(deadline)) {
                 throw new IllegalStateException(
                         "The 14-day Widerruf window for this order expired on " + deadline
@@ -703,12 +719,12 @@ public class OrderService {
 
         // Same rule as every other transition: the order tracks its least-advanced return, which a
         // brand-new REQUESTED one now is.
-        Order saved = orderRepository.save(syncOrderStatus(order));
+        orderRepository.save(syncOrderStatus(order));
         log.info("Return requested for order {} by {} — {} brand return(s) touched: {}{}",
                 order.getOrderNumber(), buyer.getEmail(), touched.size(),
                 touched.stream().map(ReturnOrder::getReturnNumber).toList(),
                 blockedBrandNames.isEmpty() ? "" : " (blocked: " + blockedBrandNames + ")");
-        return toDto(saved);
+        return touched;
     }
 
     // ===== BrandPartner =====

@@ -72,6 +72,19 @@ spring:
           timeout: 5000
           writetimeout: 5000
 
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+  health:
+    # Emails are best-effort; an SMTP outage must not mark the app DOWN (restart loop / 503 to the LB).
+    mail:
+      enabled: false
+
 server:
   port: 8080
   # The backend sits behind a reverse proxy on a private network. "native" configures Tomcat's
@@ -140,6 +153,13 @@ google:
     client-id: ${GOOGLE_OAUTH_CLIENT_ID}
 
 app:
+  tax:
+    # Enunas's own USt-IdNr, from env only. Blank disables eVatR verification of brand VAT IDs.
+    own-vat-id: ${ENUNAS_VAT_ID:}
+    # BZSt eVatR REST interface (OpenAPI v1.2.3), see VatIdVerificationService.
+    evatr-base-url: https://api.evatr.vies.bzst.de/app
+    # When true, brand onboarding and PATCH /brandpartner/me require the PStTG seller identity fields.
+    seller-identity-required: false
   # OpenAI, server side only. A blank key does not stop startup; the AI endpoints then answer 502.
   openai:
     api-key: ${OPENAI_API_KEY:}
@@ -186,4 +206,6 @@ app:
       # through that pool, and a 429 here delays a paid webhook into the late-payment auto-refund
       # path. Raised well above any legitimate single-IP burst.
       webhook:         { limit: 1000, window: 1m }
+      withdrawal:        { limit: 10, window: 15m }
+      withdrawal-submit: { limit: 5,  window: 1h }
       global:          { limit: 300, window: 1m }

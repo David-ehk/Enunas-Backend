@@ -108,6 +108,11 @@ public class Order {
 
     private String cancelledByAdminEmail;
 
+    /** End of the 14-day Widerruf window, anchored on {@code deliveredAt}; null until delivered. */
+    public LocalDateTime withdrawalDeadline() {
+        return deliveredAt == null ? null : deliveredAt.plusDays(14);
+    }
+
     /** Mollie refund id when this cancellation refunded a captured payment. Null otherwise. */
     @Column(length = 64)
     private String refundTransactionId;

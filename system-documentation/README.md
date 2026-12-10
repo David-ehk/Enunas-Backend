@@ -88,6 +88,7 @@ system-documentation/
 ├── architecture/                      ← Platform architecture (frontend + backend)
 │   ├── platform-overview.md           ← PRIMARY ENTRY POINT for new team members
 │   ├── service-boundaries.md          ← What each service owns and does NOT own
+│   ├── backend-features.md            ← Later features: withdrawal, GPSR, PStTG, articles, upsell, images, ...
 │   ├── system-components.puml         ← Full component diagram
 │   ├── deployment-overview.puml       ← Deployment topology
 │   └── distributed-system-map.puml    ← Cross-system communication map

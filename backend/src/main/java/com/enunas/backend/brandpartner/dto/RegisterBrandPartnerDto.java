@@ -73,6 +73,16 @@ public class RegisterBrandPartnerDto {
     @Size(max = 32)
     private String taxNumber;
 
+    private com.enunas.backend.brandpartner.SellerType sellerType;
+
+    @Size(max = 64)
+    private String taxIdentificationNumber;
+
+    private java.time.LocalDate dateOfBirth;
+
+    @Size(max = 64)
+    private String businessRegistrationNumber;
+
     // ===== §22f supplier legal name + business address — mandatory master data (no VAT logic). =====
 
     @NotBlank

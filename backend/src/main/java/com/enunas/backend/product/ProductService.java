@@ -70,6 +70,9 @@ public class ProductService {
                 .careInstructions(dto.getCareInstructions())
                 .collectionName(dto.getCollectionName())
                 .releaseDate(dto.getReleaseDate())
+                .operators(dto.getOperators().toValue())
+                .safetyInformation(dto.getSafetyInformation())
+                .producerGuaranteeYears(dto.getProducerGuaranteeYears())
                 .returnPeriodDays(dto.getReturnPeriodDays())
                 .status(ProductStatus.ACTIVE)
                 .creator(creator)
@@ -360,6 +363,9 @@ public class ProductService {
         if (dto.getCollectionName()   != null) product.setCollectionName(dto.getCollectionName());
         if (dto.getReleaseDate()      != null) product.setReleaseDate(dto.getReleaseDate());
         if (dto.getReturnPeriodDays() != null) product.setReturnPeriodDays(dto.getReturnPeriodDays());
+        product.getOperators().merge(dto.getOperators().toValue());
+        if (dto.getSafetyInformation() != null) product.setSafetyInformation(dto.getSafetyInformation());
+        if (dto.getProducerGuaranteeYears() != null) product.setProducerGuaranteeYears(dto.getProducerGuaranteeYears());
         if (Boolean.TRUE.equals(dto.getClearSizeChart())) product.setSizeChart(null);
         applySizing(product, dto.getSizeChartId(), dto.getGarmentKind(), dto.getFit());
 
@@ -482,6 +488,7 @@ public class ProductService {
      */
     private ProductResponseDto toResponse(Product product) {
         return toResponse(product, lowestActivePrices(priceLookupIds(List.of(product)))).toBuilder()
+                .productSafety(ProductSafetyDto.resolve(product))
                 .sizeChart(sizeChartService.resolveFor(product)
                         .map(SizeChartResponseDto::from).orElse(null))
                 .build();

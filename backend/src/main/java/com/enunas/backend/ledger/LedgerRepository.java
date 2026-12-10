@@ -72,6 +72,8 @@ public interface LedgerRepository extends JpaRepository<LedgerEntry, Long> {
         BigDecimal getRefundAmount();
         BigDecimal getTotalAmount();
         Long getOrderCount();
+        /** Distinct paid orders (getOrderCount counts ORDER_PAYMENT rows = items). */
+        Long getPaidOrderCount();
         Long getRefundCount();
     }
 
@@ -102,6 +104,7 @@ public interface LedgerRepository extends JpaRepository<LedgerEntry, Long> {
                                      THEN -le.totalAmount ELSE 0 END), 0) AS refundAmount,
                   COALESCE(SUM(le.totalAmount), 0) AS totalAmount,
                   SUM(CASE WHEN le.entryType = com.enunas.backend.ledger.LedgerEntryType.ORDER_PAYMENT   THEN 1 ELSE 0 END) AS orderCount,
+                  COUNT(DISTINCT CASE WHEN le.entryType = com.enunas.backend.ledger.LedgerEntryType.ORDER_PAYMENT THEN le.orderId END) AS paidOrderCount,
                   SUM(CASE WHEN le.entryType = com.enunas.backend.ledger.LedgerEntryType.REFUND_REVERSAL THEN 1 ELSE 0 END) AS refundCount
            FROM LedgerEntry le
            WHERE le.createdAt >= :startUtc AND le.createdAt < :endUtc

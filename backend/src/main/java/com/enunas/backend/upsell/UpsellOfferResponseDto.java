@@ -15,6 +15,7 @@ public class UpsellOfferResponseDto {
     private Long offerId;
     private UpsellStatus status;
     private Integer percent;
+    private Instant offeredAt;
     private Instant expiresAt;
     private Instant serverNow;
     private ProductResponseDto product;

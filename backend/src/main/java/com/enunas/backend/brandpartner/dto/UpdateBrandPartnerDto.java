@@ -1,5 +1,8 @@
 package com.enunas.backend.brandpartner.dto;
 
+import com.enunas.backend.product.dto.EconomicOperatorsRequest;
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
+import jakarta.validation.Valid;
 import com.enunas.backend.validation.NoHtml;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.Pattern;
@@ -43,6 +46,16 @@ public class UpdateBrandPartnerDto {
 
     @Size(max = 32)
     private String taxNumber;
+
+    private com.enunas.backend.brandpartner.SellerType sellerType;
+
+    @Size(max = 64)
+    private String taxIdentificationNumber;
+
+    private java.time.LocalDate dateOfBirth;
+
+    @Size(max = 64)
+    private String businessRegistrationNumber;
 
     // §22f supplier legal name + address — optional on update (null = keep current).
     @Size(max = 255)
@@ -92,4 +105,9 @@ public class UpdateBrandPartnerDto {
 
     // Email on every new paid order with this brand's items; null = keep current.
     private Boolean notifyNewOrders;
+
+    @JsonUnwrapped
+    @Valid
+    private EconomicOperatorsRequest operators = EconomicOperatorsRequest.EMPTY;
+
 }

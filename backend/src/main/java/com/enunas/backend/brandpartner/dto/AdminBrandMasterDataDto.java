@@ -1,5 +1,8 @@
 package com.enunas.backend.brandpartner.dto;
 
+import com.enunas.backend.product.dto.EconomicOperatorsRequest;
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
+import jakarta.validation.Valid;
 import com.enunas.backend.validation.NoHtml;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -43,4 +46,9 @@ public class AdminBrandMasterDataDto {
 
     @Size(max = 32)
     private String taxNumber;
+
+    // GPSR brand defaults — optional, null = keep current.
+    @JsonUnwrapped
+    @Valid
+    private EconomicOperatorsRequest operators = EconomicOperatorsRequest.EMPTY;
 }

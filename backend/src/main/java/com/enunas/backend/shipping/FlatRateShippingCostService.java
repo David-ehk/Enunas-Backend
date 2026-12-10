@@ -2,6 +2,7 @@ package com.enunas.backend.shipping;
 
 import com.enunas.backend.brandpartner.BrandPartner;
 import com.enunas.backend.brandpartner.brandshippingprofile.BrandShippingProfile;
+import com.enunas.backend.brandpartner.dto.BrandPublicProfileDto;
 import com.enunas.backend.brandpartner.brandshippingprofile.BrandShippingProfileRepository;
 import com.enunas.backend.order.OrderItem;
 import com.enunas.backend.order.ShippingAddress;
@@ -13,7 +14,6 @@ import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.util.List;
-import java.util.Optional;
 
 /**
  * V1 shipping calculation: one flat rate per brand, resolved from {@link BrandShippingProfile}
@@ -25,7 +25,7 @@ import java.util.Optional;
 @RequiredArgsConstructor
 public class FlatRateShippingCostService implements ShippingCostService {
 
-    static final String RULE_VERSION = "flat-v1";
+    static final String RULE_VERSION = "flat-v2";
     private static final String CURRENCY = "EUR";
 
     private final BrandShippingProfileRepository brandShippingProfileRepository;
@@ -46,22 +46,45 @@ public class FlatRateShippingCostService implements ShippingCostService {
         }
     }
 
+    private static boolean hasOwnRate(BrandShippingProfile p) {
+        return p != null && p.getShippingCost() != null;
+    }
+
+    /** The one rate rule: the brand's own flat rate, else the platform default. */
+    private BigDecimal flatRateFor(BrandShippingProfile p) {
+        return hasOwnRate(p) ? p.getShippingCost() : defaultRate;
+    }
+
+    /** What the storefront shows next to a brand: its flat rate and free-shipping threshold (null = none). */
+    public BrandPublicProfileDto.Shipping publicTerms(Long brandId) {
+        BrandShippingProfile p = brandShippingProfileRepository.findByBrandPartner_Id(brandId).orElse(null);
+        return new BrandPublicProfileDto.Shipping(flatRateFor(p), p != null ? p.getFreeShippingThreshold() : null);
+    }
+
     @Override
     public ShippingCostResult calculate(BrandPartner brand, ShippingAddress destination, List<OrderItem> brandItems) {
-        Optional<BrandShippingProfile> profile = brand != null
-                ? brandShippingProfileRepository.findByBrandPartner_Id(brand.getId())
-                : Optional.empty();
+        BrandShippingProfile p = brand != null
+                ? brandShippingProfileRepository.findByBrandPartner_Id(brand.getId()).orElse(null)
+                : null;
+        Long profileId = p != null ? p.getId() : null;
 
-        if (profile.isEmpty() || profile.get().getShippingCost() == null) {
-            log.debug("Brand {} shipping resolved: {} ({})",
-                    brand != null ? brand.getId() : null, defaultRate, ShippingCalculationMethod.GLOBAL_DEFAULT);
-            return new ShippingCostResult(
-                    defaultRate, CURRENCY, ShippingCalculationMethod.GLOBAL_DEFAULT, RULE_VERSION,
-                    profile.map(BrandShippingProfile::getId).orElse(null));
+        if (p != null && p.getFreeShippingThreshold() != null) {
+            BigDecimal subtotal = brandItems.stream().map(OrderItem::getCustomerGrossAfterDiscount)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            if (subtotal.compareTo(p.getFreeShippingThreshold()) >= 0) {
+                return new ShippingCostResult(BigDecimal.ZERO.setScale(2), currencyOf(p),
+                        ShippingCalculationMethod.BRAND_FREE_SHIPPING_THRESHOLD, RULE_VERSION, profileId);
+            }
         }
 
-        BrandShippingProfile p = profile.get();
-        BigDecimal rate = p.getShippingCost();
+        BigDecimal rate = flatRateFor(p);
+        if (!hasOwnRate(p)) {
+            log.debug("Brand {} shipping resolved: {} ({})",
+                    brand != null ? brand.getId() : null, rate, ShippingCalculationMethod.GLOBAL_DEFAULT);
+            return new ShippingCostResult(
+                    rate, CURRENCY, ShippingCalculationMethod.GLOBAL_DEFAULT, RULE_VERSION, profileId);
+        }
+
         // Defense in depth: the admin API rejects a negative shippingCost at the DTO validation
         // layer (@DecimalMin on SetShippingProfileDto), but this is the last line of defense against
         // one reaching a real order — e.g. a direct DB write, a future write path that skips
@@ -74,8 +97,11 @@ public class FlatRateShippingCostService implements ShippingCostService {
         ShippingCalculationMethod method = rate.compareTo(BigDecimal.ZERO) == 0
                 ? ShippingCalculationMethod.BRAND_FREE_SHIPPING
                 : ShippingCalculationMethod.BRAND_FLAT_RATE;
-        String currency = p.getCurrency() != null ? p.getCurrency() : CURRENCY;
         log.debug("Brand {} shipping resolved: {} ({})", brand.getId(), rate, method);
-        return new ShippingCostResult(rate, currency, method, RULE_VERSION, p.getId());
+        return new ShippingCostResult(rate, currencyOf(p), method, RULE_VERSION, profileId);
+    }
+
+    private static String currencyOf(BrandShippingProfile p) {
+        return p.getCurrency() != null ? p.getCurrency() : CURRENCY;
     }
 }

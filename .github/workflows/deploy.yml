@@ -27,6 +27,19 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      # The Docker build skips tests (-DskipTests), so they run here first: a red suite stops the
+      # deploy before anything is pushed. Testcontainers uses the runner's own Docker.
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Run tests
+        working-directory: ./backend
+        run: chmod +x mvnw && ./mvnw -B test
+
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:

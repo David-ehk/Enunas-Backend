@@ -72,6 +72,11 @@ public class AdminController {
         return ResponseEntity.ok(adminService.approveBrand(brandId));
     }
 
+    @PostMapping("/brands/{brandId}/verify-vat-id")
+    public ResponseEntity<BrandPartnerResponseDto> verifyVatId(@PathVariable Long brandId) {
+        return ResponseEntity.ok(adminService.verifyVatId(brandId));
+    }
+
     @PostMapping("/brands/{brandId}/reject")
     public ResponseEntity<BrandPartnerResponseDto> rejectBrand(@PathVariable Long brandId) {
         return ResponseEntity.ok(adminService.rejectBrand(brandId));
@@ -183,6 +188,17 @@ public class AdminController {
     @DeleteMapping("/products/{productId}")
     public ResponseEntity<Void> deleteProduct(@PathVariable Long productId) {
         adminService.deleteProduct(productId);
+        return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/products/safety-incomplete")
+    public ResponseEntity<List<com.enunas.backend.admin.dto.SafetyIncompleteProductDto>> safetyIncomplete() {
+        return ResponseEntity.ok(adminService.safetyIncompleteProducts());
+    }
+
+    @PostMapping("/brands/{brandId}/safety-reminder")
+    public ResponseEntity<Void> safetyReminder(@PathVariable Long brandId) {
+        adminService.sendSafetyReminder(brandId);
         return ResponseEntity.noContent().build();
     }
 

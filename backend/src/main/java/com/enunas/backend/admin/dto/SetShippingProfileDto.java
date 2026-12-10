@@ -17,7 +17,7 @@ import java.math.BigDecimal;
  * {@code {"avgShippingDays": 3}} against a brand configured at €9.99 silently drops that brand to
  * the platform {@code GLOBAL_DEFAULT} shipping rate.
  *
- * <p><b>Clients must submit all three fields on every call</b>, echoing back any value they do not
+ * <p><b>Clients must submit all four fields on every call</b>, echoing back any value they do not
  * intend to change. Treat this as "save the whole shipping config", not a field-level patch. See
  * {@link com.enunas.backend.admin.AdminService#setBrandShippingProfile}'s javadoc for the full
  * rationale (it is what keeps "clear shippingCost back to unset" expressible at all).
@@ -32,6 +32,11 @@ public class SetShippingProfileDto {
      * deliberately distinct outcomes. */
     @DecimalMin(value = "0.00", message = "must not be negative")
     private BigDecimal shippingCost;
+
+    /** Brand subtotal (after discounts, before shipping) from which shipping is free. Full-replace
+     * like every field here: omitting it (or sending {@code null}) removes the threshold. */
+    @DecimalMin(value = "0.01", message = "must be positive")
+    private BigDecimal freeShippingThreshold;
 
     /** ISO-3166 alpha-2 origin country. Omitting it clears the stored value — see class javadoc. */
     @Size(min = 2, max = 2)

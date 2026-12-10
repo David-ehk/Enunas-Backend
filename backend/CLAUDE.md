@@ -26,7 +26,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Tech Stack
 
-- **Java 21**, Spring Boot 4.0.5
+- **Java 21**, Spring Boot 4.1.3
 - **Spring Data JPA** — database access via repositories
 - **Spring Security** — authentication and authorization
 - **Spring Mail** — email sending

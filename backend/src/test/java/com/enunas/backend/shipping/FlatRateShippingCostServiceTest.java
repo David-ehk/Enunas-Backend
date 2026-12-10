@@ -3,6 +3,7 @@ package com.enunas.backend.shipping;
 import com.enunas.backend.brandpartner.BrandPartner;
 import com.enunas.backend.brandpartner.brandshippingprofile.BrandShippingProfile;
 import com.enunas.backend.brandpartner.brandshippingprofile.BrandShippingProfileRepository;
+import com.enunas.backend.order.OrderItem;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -44,7 +45,7 @@ class FlatRateShippingCostServiceTest {
         assertThat(result.amount()).isEqualByComparingTo("4.99");
         assertThat(result.method()).isEqualTo(ShippingCalculationMethod.GLOBAL_DEFAULT);
         assertThat(result.brandShippingProfileId()).isNull();
-        assertThat(result.ruleVersion()).isEqualTo("flat-v1");
+        assertThat(result.ruleVersion()).isEqualTo("flat-v2");
     }
 
     @Test
@@ -103,5 +104,69 @@ class FlatRateShippingCostServiceTest {
         assertThatThrownBy(service::validateDefaultRate)
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("default-rate");
+    }
+
+    private List<OrderItem> items(String... grossAfterDiscount) {
+        return java.util.Arrays.stream(grossAfterDiscount)
+                .map(g -> OrderItem.builder().customerGrossAfterDiscount(new BigDecimal(g)).build())
+                .toList();
+    }
+
+    private void thresholdProfile(long brandId) {
+        BrandShippingProfile profile = BrandShippingProfile.builder().id(70L)
+                .shippingCost(new BigDecimal("5.00")).freeShippingThreshold(new BigDecimal("100.00"))
+                .currency("EUR").build();
+        when(brandShippingProfileRepository.findByBrandPartner_Id(brandId)).thenReturn(Optional.of(profile));
+    }
+
+    @Test
+    void subtotalBelowThreshold_chargesFlatRate() {
+        thresholdProfile(7L);
+        ShippingCostResult r = service.calculate(brand(7L), null, items("60.00", "39.99"));
+        assertThat(r.amount()).isEqualByComparingTo("5.00");
+        assertThat(r.method()).isEqualTo(ShippingCalculationMethod.BRAND_FLAT_RATE);
+    }
+
+    @Test
+    void subtotalEqualToThreshold_isFree() {
+        thresholdProfile(7L);
+        ShippingCostResult r = service.calculate(brand(7L), null, items("60.00", "40.00"));
+        assertThat(r.amount()).isEqualByComparingTo("0.00");
+        assertThat(r.method()).isEqualTo(ShippingCalculationMethod.BRAND_FREE_SHIPPING_THRESHOLD);
+        assertThat(r.brandShippingProfileId()).isEqualTo(70L);
+    }
+
+    @Test
+    void subtotalAboveThreshold_isFree() {
+        thresholdProfile(7L);
+        ShippingCostResult r = service.calculate(brand(7L), null, items("150.00"));
+        assertThat(r.amount()).isEqualByComparingTo("0.00");
+        assertThat(r.method()).isEqualTo(ShippingCalculationMethod.BRAND_FREE_SHIPPING_THRESHOLD);
+    }
+
+    @Test
+    void thresholdOnProfileWithoutFlatRate_fallsBackToDefaultBelowThreshold_freeAbove() {
+        BrandShippingProfile profile = BrandShippingProfile.builder().id(71L)
+                .freeShippingThreshold(new BigDecimal("50.00")).build();
+        when(brandShippingProfileRepository.findByBrandPartner_Id(8L)).thenReturn(Optional.of(profile));
+        assertThat(service.calculate(brand(8L), null, items("49.99")).amount()).isEqualByComparingTo("4.99");
+        assertThat(service.calculate(brand(8L), null, items("50.00")).method())
+                .isEqualTo(ShippingCalculationMethod.BRAND_FREE_SHIPPING_THRESHOLD);
+    }
+
+    @Test
+    void publicTerms_isBrandRateElseDefault_plusThreshold() {
+        when(brandShippingProfileRepository.findByBrandPartner_Id(1L)).thenReturn(Optional.empty());
+        when(brandShippingProfileRepository.findByBrandPartner_Id(2L)).thenReturn(Optional.of(
+                BrandShippingProfile.builder().build()));
+        when(brandShippingProfileRepository.findByBrandPartner_Id(3L)).thenReturn(Optional.of(
+                BrandShippingProfile.builder().shippingCost(new BigDecimal("6.50"))
+                        .freeShippingThreshold(new BigDecimal("50.00")).build()));
+
+        assertThat(service.publicTerms(1L).cost()).isEqualByComparingTo("4.99");
+        assertThat(service.publicTerms(1L).freeShippingThreshold()).isNull();
+        assertThat(service.publicTerms(2L).cost()).isEqualByComparingTo("4.99");
+        assertThat(service.publicTerms(3L).cost()).isEqualByComparingTo("6.50");
+        assertThat(service.publicTerms(3L).freeShippingThreshold()).isEqualByComparingTo("50.00");
     }
 }

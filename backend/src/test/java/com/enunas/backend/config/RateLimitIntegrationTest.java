@@ -48,6 +48,15 @@ class RateLimitIntegrationTest extends AbstractDiscountIntegrationTest {
     }
 
     @Test
+    void health_isPublic_up_andHasNoDetails() {
+        ResponseEntity<String> health = rest.getForEntity("/actuator/health", String.class);
+
+        assertThat(health.getStatusCode().value()).isEqualTo(200);
+        assertThat(health.getBody()).contains("\"status\":\"UP\"").doesNotContain("components");
+        assertThat(rest.getForEntity("/actuator/env", String.class).getStatusCode().value()).isNotEqualTo(200);
+    }
+
+    @Test
     @SuppressWarnings("rawtypes")
     void login_eleventhAttemptFromSameIp_is429WithRetryAfter() {
         Map<String, String> bad = Map.of("email", "nobody@it.local", "password", "wrong");

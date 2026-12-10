@@ -95,6 +95,16 @@ public enum MediaPurpose {
         return maxBytes;
     }
 
+    /** Every purpose except the video ones holds still images that the server re-encodes after upload. */
+    public boolean isProcessableImage() {
+        return this != PRODUCT_VIDEO && this != VIDEO_THUMB;
+    }
+
+    /** True for any resource id: {@code products/<n>/images/...} matches {@link #PRODUCT_IMAGE}. */
+    public boolean ownsKey(String key) {
+        return key.matches(keyPrefixTemplate.replace("%d", "\\d+") + ".+");
+    }
+
     public String keyPrefix(long resourceId) {
         return keyPrefixTemplate.formatted(resourceId);
     }

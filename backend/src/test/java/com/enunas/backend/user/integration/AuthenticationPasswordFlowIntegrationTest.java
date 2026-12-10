@@ -4,6 +4,7 @@ import com.enunas.backend.discount.integration.AbstractDiscountIntegrationTest;
 import com.enunas.backend.user.EmailService;
 import com.enunas.backend.user.User;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
@@ -13,6 +14,11 @@ import java.time.LocalDateTime;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
 /**
  * End-to-end coverage for /auth/reset-password and /auth/change-password. Before this test class,
@@ -30,55 +36,117 @@ class AuthenticationPasswordFlowIntegrationTest extends AbstractDiscountIntegrat
 
     // ===== /auth/reset-password =====
 
+    private static final String EMAIL = "customer@it.local";
+
+    /** Requests a reset and returns the plain code from the (mocked) reset email. */
+    private String requestResetCode() {
+        rest.exchange("/auth/forgot-password", HttpMethod.POST, new HttpEntity<>(Map.of("email", EMAIL)), Void.class);
+        ArgumentCaptor<String> code = ArgumentCaptor.forClass(String.class);
+        verify(emailService, atLeastOnce()).sendPasswordResetEmail(eq(EMAIL), code.capture());
+        return code.getValue();
+    }
+
+    private ResponseEntity<Map> reset(String email, String code, String newPassword) {
+        return rest.exchange("/auth/reset-password", HttpMethod.POST,
+                new HttpEntity<>(Map.of("email", email, "token", code, "newPassword", newPassword)), Map.class);
+    }
+
     @Test
-    void resetPassword_withTheRealToken_succeeds_andTheNewPasswordWorksForLogin() {
+    void resetPassword_withTheRealCode_succeeds_andTheNewPasswordWorksForLogin() {
         seedCustomer(); // customer@it.local / Customer123!
-        rest.exchange("/auth/forgot-password", HttpMethod.POST,
-                new HttpEntity<>(Map.of("email", "customer@it.local")), Void.class);
-        String realToken = userRepository.findByEmail("customer@it.local").orElseThrow().getPasswordResetToken();
-        assertThat(realToken).isNotNull();
+        String code = requestResetCode();
 
-        ResponseEntity<Void> resetResp = rest.exchange("/auth/reset-password", HttpMethod.POST,
-                new HttpEntity<>(Map.of("token", realToken, "newPassword", "BrandNewPassword1")), Void.class);
-        assertThat(resetResp.getStatusCode().value()).isEqualTo(200);
+        assertThat(reset(EMAIL, code, "BrandNewPassword1").getStatusCode().value()).isEqualTo(200);
 
-        assertThat(login("customer@it.local", "BrandNewPassword1")).isNotNull();
+        assertThat(login(EMAIL, "BrandNewPassword1")).isNotNull();
         ResponseEntity<Map> oldPasswordResp = rest.exchange("/auth/login", HttpMethod.POST,
-                new HttpEntity<>(Map.of("email", "customer@it.local", "password", "Customer123!")), Map.class);
+                new HttpEntity<>(Map.of("email", EMAIL, "password", "Customer123!")), Map.class);
         assertThat(oldPasswordResp.getStatusCode().value()).isEqualTo(401);
 
-        User user = userRepository.findByEmail("customer@it.local").orElseThrow();
+        User user = userRepository.findByEmail(EMAIL).orElseThrow();
         assertThat(user.getPasswordResetToken()).isNull(); // single-use: cleared after success
         assertThat(user.getPasswordResetExpiresAt()).isNull();
     }
 
     @Test
-    void resetPassword_withAnUnknownToken_isRejected() {
+    void resetCode_isStoredOnlyAsAHash() {
         seedCustomer();
+        String code = requestResetCode();
 
-        ResponseEntity<Map> resp = rest.exchange("/auth/reset-password", HttpMethod.POST,
-                new HttpEntity<>(Map.of("token", "not-a-real-token", "newPassword", "BrandNewPassword1")), Map.class);
-
-        assertThat(resp.getStatusCode().value()).isEqualTo(400);
-        assertThat(login("customer@it.local", "Customer123!")).isNotNull(); // original password untouched
+        assertThat(userRepository.findByEmail(EMAIL).orElseThrow().getPasswordResetToken())
+                .isNotNull().isNotEqualTo(code);
     }
 
     @Test
-    void resetPassword_withAnExpiredToken_isRejected_passwordUnchanged() {
+    void resetPassword_withAWrongCode_isRejected() {
         seedCustomer();
-        rest.exchange("/auth/forgot-password", HttpMethod.POST,
-                new HttpEntity<>(Map.of("email", "customer@it.local")), Void.class);
-        String realToken = userRepository.findByEmail("customer@it.local").orElseThrow().getPasswordResetToken();
+        String code = requestResetCode();
+        String wrong = code.equals("000000") ? "000001" : "000000";
+
+        assertThat(reset(EMAIL, wrong, "BrandNewPassword1").getStatusCode().value()).isEqualTo(400);
+        assertThat(login(EMAIL, "Customer123!")).isNotNull(); // original password untouched
+    }
+
+    @Test
+    void resetPassword_withTheRightCodeButAnotherAccountsEmail_isRejected() {
+        seedCustomer();
+        String code = requestResetCode();
+
+        assertThat(reset("someone-else@it.local", code, "BrandNewPassword1").getStatusCode().value()).isEqualTo(400);
+        assertThat(login(EMAIL, "Customer123!")).isNotNull();
+    }
+
+    @Test
+    void resetCode_isBurnedAfterFiveWrongTries_evenTheRightCodeFailsAfterwards() {
+        seedCustomer();
+        String code = requestResetCode();
+        String wrong = code.equals("000000") ? "000001" : "000000";
+        for (int i = 0; i < 5; i++) {
+            assertThat(reset(EMAIL, wrong, "BrandNewPassword1").getStatusCode().value()).isEqualTo(400);
+        }
+
+        assertThat(reset(EMAIL, code, "BrandNewPassword1").getStatusCode().value()).isEqualTo(400);
+        assertThat(login(EMAIL, "Customer123!")).isNotNull();
+    }
+
+    @Test
+    void forgotPassword_forAnUnknownEmail_answers200_andSendsNothing() {
+        ResponseEntity<Void> resp = rest.exchange("/auth/forgot-password", HttpMethod.POST,
+                new HttpEntity<>(Map.of("email", "nobody@example.de")), Void.class);
+
+        assertThat(resp.getStatusCode().value()).isEqualTo(200);
+        verify(emailService, never()).sendPasswordResetEmail(any(), any());
+    }
+
+    @Test
+    void forgotPassword_again_replacesTheCode_oldCodeNoLongerWorks() {
+        seedCustomer();
+        String a = requestResetCode();
+        String wrong = a.equals("000000") ? "000001" : "000000";
+        reset(EMAIL, wrong, "BrandNewPassword1"); // burn one try so the counter reset is observable
+        assertThat(userRepository.findByEmail(EMAIL).orElseThrow().getPasswordResetAttempts()).isEqualTo(1);
+
+        String b = requestResetCode();
+        while (b.equals(a)) { // 6-digit codes can collide; ask again until different
+            b = requestResetCode();
+        }
+        assertThat(userRepository.findByEmail(EMAIL).orElseThrow().getPasswordResetAttempts()).isZero();
+
+        assertThat(reset(EMAIL, a, "BrandNewPassword1").getStatusCode().value()).isEqualTo(400);
+        assertThat(reset(EMAIL, b, "BrandNewPassword1").getStatusCode().value()).isEqualTo(200);
+    }
+
+    @Test
+    void resetPassword_withAnExpiredCode_isRejected_passwordUnchanged() {
+        seedCustomer();
+        String code = requestResetCode();
         // Backdate the expiry directly — same technique AbstractDiscountIntegrationTest uses to
         // avoid waiting out a real 15-minute window (see releaseAllPending).
         jdbc.update("UPDATE users SET password_reset_expires_at = ? WHERE email = ?",
-                LocalDateTime.now().minusMinutes(1), "customer@it.local");
+                LocalDateTime.now().minusMinutes(1), EMAIL);
 
-        ResponseEntity<Map> resp = rest.exchange("/auth/reset-password", HttpMethod.POST,
-                new HttpEntity<>(Map.of("token", realToken, "newPassword", "BrandNewPassword1")), Map.class);
-
-        assertThat(resp.getStatusCode().value()).isEqualTo(409);
-        assertThat(login("customer@it.local", "Customer123!")).isNotNull(); // original password untouched
+        assertThat(reset(EMAIL, code, "BrandNewPassword1").getStatusCode().value()).isEqualTo(400);
+        assertThat(login(EMAIL, "Customer123!")).isNotNull(); // original password untouched
     }
 
     // ===== /auth/change-password =====

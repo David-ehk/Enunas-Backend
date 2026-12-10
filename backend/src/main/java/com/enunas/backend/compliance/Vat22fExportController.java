@@ -1,5 +1,6 @@
 package com.enunas.backend.compliance;
 
+import com.enunas.backend.common.Csv;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
@@ -44,22 +45,6 @@ public class Vat22fExportController {
     }
 
     private static String toCsv(List<Vat22fExportRowDto> rows) {
-        StringBuilder sb = new StringBuilder();
-        sb.append(Vat22fExportRowDto.csvHeader().stream().map(Vat22fExportController::esc)
-                .reduce((a, b) -> a + "," + b).orElse("")).append("\r\n");
-        for (Vat22fExportRowDto r : rows) {
-            sb.append(r.toCsvRow().stream().map(Vat22fExportController::esc)
-                    .reduce((a, b) -> a + "," + b).orElse("")).append("\r\n");
-        }
-        return sb.toString();
-    }
-
-    /** RFC-4180 escaping: quote fields containing a comma, quote, CR or LF; double inner quotes. */
-    private static String esc(String v) {
-        String s = v == null ? "" : v;
-        if (s.contains("\"") || s.contains(",") || s.contains("\n") || s.contains("\r")) {
-            s = "\"" + s.replace("\"", "\"\"") + "\"";
-        }
-        return s;
+        return Csv.toCsv(Vat22fExportRowDto.csvHeader(), rows.stream().map(Vat22fExportRowDto::toCsvRow).toList());
     }
 }

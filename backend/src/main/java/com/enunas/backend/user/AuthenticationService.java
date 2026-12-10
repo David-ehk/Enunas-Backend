@@ -25,6 +25,9 @@ import java.util.Optional;
 @RequiredArgsConstructor
 public class AuthenticationService {
 
+    private static final int MAX_RESET_ATTEMPTS = 5;
+    private static final String INVALID_RESET_CODE = "Invalid or expired reset code";
+
     private final UserRepository userRepository;
     private final BCryptPasswordEncoder passwordEncoder;
     private final AuthenticationManager authenticationManager;
@@ -131,8 +134,9 @@ public class AuthenticationService {
     public void forgotPassword(ForgotPasswordRequestDto dto) {
         userRepository.findByEmail(EmailNormalizer.normalize(dto.getEmail())).ifPresent(user -> {
             String code = String.format("%06d", new SecureRandom().nextInt(1_000_000));
-            user.setPasswordResetToken(code);
+            user.setPasswordResetToken(passwordEncoder.encode(code)); // only the hash is stored
             user.setPasswordResetExpiresAt(LocalDateTime.now().plusMinutes(15));
+            user.setPasswordResetAttempts(0);
             userRepository.save(user);
             // Best-effort reset email, dispatched AFTER_COMMIT — never blocks/rolls back the token write.
             applicationEventPublisher.publishEvent(new PasswordResetRequestedEvent(user.getEmail(), code));
@@ -140,16 +144,31 @@ public class AuthenticationService {
         });
     }
 
-    @Transactional
+    /**
+     * The code is checked only against the account named by the email, and burned after
+     * {@value #MAX_RESET_ATTEMPTS} wrong tries, so a 6-digit code cannot be brute-forced across
+     * IP addresses. Every failure gives the same answer, so it does not reveal which part was wrong.
+     * noRollbackFor keeps the attempt count written even though the request fails.
+     */
+    @Transactional(noRollbackFor = IllegalArgumentException.class)
     public void resetPassword(ResetPasswordDto dto) {
-        User user = userRepository.findByPasswordResetToken(dto.getToken())
-                .orElseThrow(() -> new IllegalArgumentException("Invalid or expired reset token"));
-        if (user.getPasswordResetExpiresAt().isBefore(LocalDateTime.now())) {
-            throw new IllegalStateException("Reset token has expired");
+        User user = userRepository.findByEmail(EmailNormalizer.normalize(dto.getEmail()))
+                .filter(u -> u.getPasswordResetToken() != null
+                        && u.getPasswordResetExpiresAt().isAfter(LocalDateTime.now()))
+                .orElseThrow(() -> new IllegalArgumentException(INVALID_RESET_CODE));
+        if (!passwordEncoder.matches(dto.getToken(), user.getPasswordResetToken())) {
+            user.setPasswordResetAttempts(user.getPasswordResetAttempts() + 1);
+            if (user.getPasswordResetAttempts() >= MAX_RESET_ATTEMPTS) {
+                user.setPasswordResetToken(null);
+                user.setPasswordResetExpiresAt(null);
+            }
+            userRepository.save(user);
+            throw new IllegalArgumentException(INVALID_RESET_CODE);
         }
         user.setPassword(passwordEncoder.encode(dto.getNewPassword()));
         user.setPasswordResetToken(null);
         user.setPasswordResetExpiresAt(null);
+        user.setPasswordResetAttempts(0);
         userRepository.save(user);
         log.info("Password reset successfully for user: {}", user.getEmail());
     }

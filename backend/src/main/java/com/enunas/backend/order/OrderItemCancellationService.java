@@ -10,6 +10,7 @@ import com.enunas.backend.order.dto.CancelOrderItemsDto;
 import com.enunas.backend.order.dto.ReconcileItemCancellationDto;
 import com.enunas.backend.payment.Payment;
 import com.enunas.backend.payment.PaymentProvider;
+import com.enunas.backend.payment.RefundVerifier;
 import com.enunas.backend.payment.PaymentRepository;
 import com.enunas.backend.payment.RefundCommand;
 import com.enunas.backend.product.productvariant.ProductVariantRepository;
@@ -98,7 +99,7 @@ public class OrderItemCancellationService {
         }
         if (record) {   // ask Mollie outside the transaction, then re-check the claim under the lock
             StuckClaim claim = transactionTemplate.execute(s -> stuckClaim(orderId, dto.getClaimKey()));
-            ReturnRefundService.verifyAtProvider(paymentProvider, claim.transactionId(), claim.refundAmount(),
+            RefundVerifier.verify(paymentProvider, claim.transactionId(), claim.refundAmount(),
                     dto.getRefundId());
         }
         transactionTemplate.executeWithoutResult(s -> {

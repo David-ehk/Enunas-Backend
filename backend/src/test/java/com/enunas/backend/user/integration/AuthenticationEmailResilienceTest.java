@@ -3,6 +3,8 @@ package com.enunas.backend.user.integration;
 import com.enunas.backend.discount.integration.AbstractDiscountIntegrationTest;
 import com.enunas.backend.user.EmailService;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
@@ -69,9 +71,11 @@ class AuthenticationEmailResilienceTest extends AbstractDiscountIntegrationTest 
         rest.exchange("/auth/forgot-password", HttpMethod.POST,
                 new HttpEntity<>(Map.of("email", "customer@it.local")), Void.class);
 
-        String persistedToken = userRepository.findByEmail("customer@it.local").orElseThrow().getPasswordResetToken();
-        assertThat(persistedToken).isNotNull();
-        verify(emailService).sendPasswordResetEmail(eq("customer@it.local"), eq(persistedToken));
+        // Only a hash is stored (ISS-0029): the emailed code must match it.
+        String persistedHash = userRepository.findByEmail("customer@it.local").orElseThrow().getPasswordResetToken();
+        ArgumentCaptor<String> code = ArgumentCaptor.forClass(String.class);
+        verify(emailService).sendPasswordResetEmail(eq("customer@it.local"), code.capture());
+        assertThat(new BCryptPasswordEncoder().matches(code.getValue(), persistedHash)).isTrue();
     }
 
     @Test

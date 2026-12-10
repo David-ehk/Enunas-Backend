@@ -1,5 +1,6 @@
 package com.enunas.backend.product;
 
+import com.enunas.backend.common.EuCountries;
 import com.enunas.backend.sizechart.Fit;
 import com.enunas.backend.sizechart.GarmentKind;
 import com.enunas.backend.sizechart.SizeChart;
@@ -99,6 +100,16 @@ public class Product {
     @Column(nullable = false)
     @Builder.Default
     private Fit fit = Fit.REGULAR;
+
+    // GPSR overrides; blank falls back to the brand (see resolvedOperators).
+    @Embedded
+    @Builder.Default
+    private EconomicOperators operators = new EconomicOperators();
+
+    @Column(columnDefinition = "TEXT")
+    private String safetyInformation;
+
+    private Integer producerGuaranteeYears;
 
     @Builder.Default
     private int returnPeriodDays = 14;
@@ -242,5 +253,21 @@ public class Product {
     @Override
     public int hashCode() {
         return getClass().hashCode();
+    }
+
+    /** Hibernate loads an all-null embedded as null; never hand that out. */
+    public EconomicOperators getOperators() {
+        if (operators == null) operators = new EconomicOperators();
+        return operators;
+    }
+
+    /** Product values over brand defaults. */
+    public EconomicOperators resolvedOperators() {
+        return getOperators().resolveOver(brand.getOperators());
+    }
+
+    /** GPSR fields still missing after the brand fallback; empty = complete (approval gate). */
+    public List<String> missingSafetyFields() {
+        return resolvedOperators().missingFields(EuCountries.isEu(brand.establishmentCountry()));
     }
 }

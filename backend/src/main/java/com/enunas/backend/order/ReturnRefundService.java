@@ -16,6 +16,7 @@ import com.enunas.backend.payment.PaymentProvider;
 import com.enunas.backend.payment.PaymentRepository;
 import com.enunas.backend.payment.PaymentStatus;
 import com.enunas.backend.payment.RefundCommand;
+import com.enunas.backend.payment.RefundVerifier;
 import com.enunas.backend.payment.RefundStatusResult;
 import com.enunas.backend.user.User;
 import lombok.RequiredArgsConstructor;
@@ -102,7 +103,7 @@ public class ReturnRefundService {
         }
         Claim claim = transactionTemplate.execute(s -> stuckClaim(returnNumber));
         if (record) {
-            verifyAtProvider(paymentProvider, claim.transactionId(), claim.total(), dto.refundId());
+            RefundVerifier.verify(paymentProvider, claim.transactionId(), claim.total(), dto.refundId());
             transactionTemplate.executeWithoutResult(s -> {
                 stuckClaim(returnNumber);   // re-check under the lock: nothing moved while we asked Mollie
                 finalizeRefund(claim, dto.refundId());
@@ -215,30 +216,6 @@ public class ReturnRefundService {
         }
         Payment payment = paymentRepository.findByOrderId(ret.getOrder().getId()).orElseThrow();
         return claimOf(ret, ret.getOrder(), payment, ret.getRefundResendCount() > 0);
-    }
-
-    /** Shared with item-cancellation reconcile: the refund must exist, belong to this payment, match the amount and not have failed. */
-    static void verifyAtProvider(PaymentProvider paymentProvider, String transactionId, BigDecimal total, String refundId) {
-        RefundStatusResult status;
-        try {
-            status = paymentProvider.getRefundStatus(transactionId, refundId);
-        } catch (PaymentRetryLaterException e) {
-            throw e;
-        } catch (PaymentRejectedException e) {
-            throw new IllegalStateException("Mollie has no refund " + refundId + " on this payment: " + e.getMessage());
-        }
-        if (!transactionId.equals(status.paymentId())) {
-            throw new IllegalStateException("Refund " + refundId + " belongs to payment " + status.paymentId()
-                    + ", not " + transactionId + ".");
-        }
-        if (status.amount() == null || status.amount().compareTo(total) != 0) {
-            throw new IllegalStateException("Refund " + refundId + " is for " + status.amount()
-                    + ", the claim is for " + total + ".");
-        }
-        if (status.isFinalFailure()) {
-            throw new IllegalStateException("Refund " + refundId + " has " + status.status()
-                    + " at Mollie — it moved no money, so it cannot be recorded. Use RELEASE instead.");
-        }
     }
 
     /**

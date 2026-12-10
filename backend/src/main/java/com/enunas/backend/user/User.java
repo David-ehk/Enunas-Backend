@@ -50,6 +50,9 @@ public class User implements UserDetails {
 
     private LocalDateTime passwordResetExpiresAt;
 
+    @Builder.Default
+    private int passwordResetAttempts = 0;
+
     @Column(updatable = false)
     private LocalDateTime createdAt;
 

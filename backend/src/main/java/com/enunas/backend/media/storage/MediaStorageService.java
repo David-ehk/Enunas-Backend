@@ -1,6 +1,8 @@
 package com.enunas.backend.media.storage;
 
+import com.enunas.backend.media.processing.ImageUploadedEvent;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -37,6 +39,7 @@ public class MediaStorageService {
     private final S3Client s3Client;
     private final S3Presigner s3Presigner;
     private final MediaStorageProperties properties;
+    private final ApplicationEventPublisher events;
 
     public PresignedUpload presignUpload(MediaPurpose purpose, long resourceId, String contentType,
                                           long contentLength) {
@@ -120,6 +123,10 @@ public class MediaStorageService {
         // what makes a later "why is this image wrong/missing" answerable.
         log.info("Media confirmed: key={} purpose={} resourceId={} contentType={} bytes={}",
                 key, purpose, resourceId, head.contentType(), head.contentLength());
+
+        if (purpose.isProcessableImage()) {
+            events.publishEvent(new ImageUploadedEvent(key, purpose));
+        }
     }
 
     /**

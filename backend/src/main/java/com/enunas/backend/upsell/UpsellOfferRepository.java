@@ -27,6 +27,10 @@ public interface UpsellOfferRepository extends JpaRepository<UpsellOffer, Long> 
     List<Long> findBoughtProductIds(@Param("buyerId") Long buyerId,
                                     @Param("paidStatuses") Collection<OrderStatus> paidStatuses);
 
+    /** Every product ever offered to the buyer, whatever happened to the offer: never offer one twice. */
+    @Query("SELECT DISTINCT o.productId FROM UpsellOffer o WHERE o.customerId = :buyerId AND o.productId IS NOT NULL")
+    List<Long> findOfferedProductIds(@Param("buyerId") Long buyerId);
+
     /**
      * Storefront-visible (so released, ACTIVE, in its window), not on sale, in stock, not excluded;
      * newest product first, then lowest listing id — deterministic.

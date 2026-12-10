@@ -13,6 +13,8 @@ import com.enunas.backend.media.dto.PresignUploadResponseDto;
 import com.enunas.backend.media.storage.MediaPurpose;
 import com.enunas.backend.media.storage.MediaStorageService;
 import com.enunas.backend.media.storage.MediaUrlResolver;
+import com.enunas.backend.shipping.FlatRateShippingCostService;
+import com.enunas.backend.tax.VatIdVerificationService;
 import org.springframework.context.ApplicationEventPublisher;
 import com.enunas.backend.user.EmailNormalizer;
 import com.enunas.backend.user.Role;
@@ -31,6 +33,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.security.SecureRandom;
+import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 @Slf4j
@@ -45,6 +49,8 @@ public class BrandPartnerService {
     private final ApplicationEventPublisher applicationEventPublisher;
     private final MediaStorageService mediaStorageService;
     private final MediaUrlResolver mediaUrlResolver;
+    private final FlatRateShippingCostService shippingCostService;
+    private final VatIdVerificationService vatIdVerificationService;
 
     @Value("${enunas.platform.commission-rate:0.18}")
     private BigDecimal platformCommissionRate;
@@ -58,6 +64,10 @@ public class BrandPartnerService {
      */
     @Value("${enunas.brand.vat-id-required:false}")
     private boolean vatIdRequired;
+
+    /** When true, onboarding and PATCH /brandpartner/me demand the PStTG seller identity data. */
+    @Value("${app.tax.seller-identity-required:false}")
+    private boolean sellerIdentityRequired;
 
     /**
      * Brand-partner application: creates the User account AND BrandPartner record
@@ -119,6 +129,10 @@ public class BrandPartnerService {
                 .tiktokHandle(dto.getTiktokHandle())
                 .country(dto.getCountry())
                 .contactEmail(dto.getContactEmail() != null ? dto.getContactEmail() : normalizedEmail)
+                .sellerType(dto.getSellerType())
+                .dateOfBirth(dto.getDateOfBirth())
+                .taxIdentificationNumber(dto.getTaxIdentificationNumber())
+                .businessRegistrationNumber(dto.getBusinessRegistrationNumber())
                 // Returns destination — optional; null here means returns fall back to the §22f
                 // address. Set outside applyMasterData on purpose: it must not touch `domestic`.
                 .returnRecipient(dto.getReturnRecipient())
@@ -133,6 +147,7 @@ public class BrandPartnerService {
         // §22f master data via the shared helper (identical to what the admin update writes).
         applyMasterData(brand, dto.getLegalName(), dto.getAddressStreet(), dto.getAddressPostalCode(),
                 dto.getAddressCity(), dto.getAddressCountry(), dto.getVatId(), dto.getTaxNumber());
+        requireSellerIdentity(brand);
         BrandPartner saved = brandPartnerRepository.save(brand);
 
         brandEconomicsRepository.save(BrandEconomics.builder()
@@ -216,6 +231,7 @@ public class BrandPartnerService {
     @PreAuthorize("hasRole('BRAND_PARTNER')")
     public BrandPartnerResponseDto updateMyProfile(UpdateBrandPartnerDto dto, User user) {
         BrandPartner brand = findByUser(user);
+        String oldVatId = brand.getVatId();
 
         if (dto.getDescription() != null) brand.setDescription(dto.getDescription());
         if (dto.getLogoStorageKey() != null) {
@@ -237,6 +253,10 @@ public class BrandPartnerService {
         if (dto.getContactEmail() != null) brand.setContactEmail(dto.getContactEmail());
         if (dto.getVatId() != null) brand.setVatId(dto.getVatId());
         if (dto.getTaxNumber() != null) brand.setTaxNumber(dto.getTaxNumber());
+        if (dto.getSellerType() != null) brand.setSellerType(dto.getSellerType());
+        if (dto.getTaxIdentificationNumber() != null) brand.setTaxIdentificationNumber(dto.getTaxIdentificationNumber());
+        if (dto.getDateOfBirth() != null) brand.setDateOfBirth(dto.getDateOfBirth());
+        if (dto.getBusinessRegistrationNumber() != null) brand.setBusinessRegistrationNumber(dto.getBusinessRegistrationNumber());
         if (dto.getLegalName() != null) brand.setLegalName(dto.getLegalName());
         if (dto.getAddressStreet() != null) brand.setAddressStreet(dto.getAddressStreet());
         if (dto.getAddressPostalCode() != null) brand.setAddressPostalCode(dto.getAddressPostalCode());
@@ -253,7 +273,10 @@ public class BrandPartnerService {
         if (dto.getReturnCountry() != null) brand.setReturnCountry(normalizeCountry(dto.getReturnCountry()));
         if (dto.getReturnInstructions() != null) brand.setReturnInstructions(dto.getReturnInstructions());
         if (dto.getNotifyNewOrders() != null) brand.setNotifyNewOrders(dto.getNotifyNewOrders());
+        brand.getOperators().merge(dto.getOperators().toValue());
 
+        requireSellerIdentity(brand);
+        reverifyIfVatIdChanged(brand, oldVatId);
         return BrandPartnerResponseDto.from(brandPartnerRepository.save(brand), mediaUrlResolver);
     }
 
@@ -279,9 +302,29 @@ public class BrandPartnerService {
     public BrandPartnerResponseDto updateBrandMasterData(Long brandId, AdminBrandMasterDataDto dto) {
         BrandPartner brand = brandPartnerRepository.findById(brandId)
                 .orElseThrow(() -> new BrandNotFoundException("Brand not found with id: " + brandId));
+        String oldVatId = brand.getVatId();
         applyMasterData(brand, dto.getLegalName(), dto.getAddressStreet(), dto.getAddressPostalCode(),
                 dto.getAddressCity(), dto.getAddressCountry(), dto.getVatId(), dto.getTaxNumber());
+        brand.getOperators().merge(dto.getOperators().toValue());
+        reverifyIfVatIdChanged(brand, oldVatId);
         return BrandPartnerResponseDto.from(brandPartnerRepository.save(brand), mediaUrlResolver);
+    }
+
+    /** A changed vatId invalidates the old confirmation; re-run it, never failing the edit. */
+    private void reverifyIfVatIdChanged(BrandPartner brand, String oldVatId) {
+        if (Objects.equals(oldVatId, brand.getVatId())) return;
+        brand.setVatIdVerifiedAt(null);
+        brand.setVatIdVerificationResult(null);
+        vatIdVerificationService.tryVerify(brand);
+    }
+
+    /** Seller-identity gate on the merged brand state; no-op unless app.tax.seller-identity-required. */
+    private void requireSellerIdentity(BrandPartner b) {
+        if (!sellerIdentityRequired) return;
+        List<String> missing = b.missingSellerIdentity();
+        if (!missing.isEmpty()) {
+            throw new IllegalArgumentException("Seller identity incomplete, missing: " + String.join(", ", missing));
+        }
     }
 
     /**
@@ -341,7 +384,7 @@ public class BrandPartnerService {
         BrandPartner brand = found
                 .filter(b -> b.getStatus() == BrandStatus.ACTIVE)
                 .orElseThrow(() -> new BrandNotFoundException("Brand not found with " + lookup));
-        return BrandPublicProfileDto.from(brand, mediaUrlResolver);
+        return BrandPublicProfileDto.from(brand, mediaUrlResolver, shippingCostService.publicTerms(brand.getId()));
     }
 
     public BrandPartner findByUser(User user) {

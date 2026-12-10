@@ -1,10 +1,13 @@
 package com.enunas.backend.brandpartner;
 
+import com.enunas.backend.product.EconomicOperators;
 import com.enunas.backend.product.Product;
 import com.enunas.backend.user.User;
 import jakarta.persistence.*;
 import lombok.*;
+import org.springframework.util.StringUtils;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -74,6 +77,27 @@ public class BrandPartner {
     /** Steuernummer (German tax number). Nullable; optional alongside {@link #vatId}. */
     private String taxNumber;
 
+    // ===== Seller identity (PStTG). Nullable; enforced only when app.tax.seller-identity-required. =====
+
+    @Enumerated(EnumType.STRING)
+    private SellerType sellerType;
+
+    /** Individuals only. */
+    private java.time.LocalDate dateOfBirth;
+
+    /** Steuer-IdNr (individuals) / Steuernummer-equivalent for the reporting platform. */
+    private String taxIdentificationNumber;
+
+    /** Handelsregisternummer or equivalent (entities only). */
+    private String businessRegistrationNumber;
+
+    /** When the BZSt eVatR confirmation last ran for {@link #vatId}; null = never / since changed. */
+    private Instant vatIdVerifiedAt;
+
+    /** Raw eVatR answer kept as proof of the qualified confirmation. */
+    @Column(columnDefinition = "TEXT")
+    private String vatIdVerificationResult;
+
     // ===== §22f UStG: supplier legal name + postal address (Pflichtangabe 1; also serves as the
     // shipment-origin / Versandursprung, Pflichtangabe 4, assuming the brand ships from its business
     // address). Nullable in DB; required at onboarding via the DTO. =====
@@ -116,6 +140,13 @@ public class BrandPartner {
 
     /** Public business contact email; distinct from the User login email. */
     private String contactEmail;
+
+    // GPSR defaults, overridden per product. Blank = not set.
+    @Embedded
+    @Builder.Default
+    private EconomicOperators operators = new EconomicOperators();
+
+    private Instant safetyReminderSentAt;
 
     /** Whether the brand wants an email for each new paid order with its items (self-serve toggle). */
     @Column(nullable = false)
@@ -180,5 +211,39 @@ public class BrandPartner {
     @Override
     public int hashCode() {
         return getClass().hashCode();
+    }
+
+    /** Hibernate loads an all-null embedded as null; never hand that out. */
+    public EconomicOperators getOperators() {
+        if (operators == null) operators = new EconomicOperators();
+        return operators;
+    }
+
+    /** Country that decides EU establishment: business address, else the legacy onboarding country. */
+    public String establishmentCountry() {
+        return addressCountry != null && !addressCountry.isBlank() ? addressCountry : country;
+    }
+
+    /**
+     * Required seller-identity fields (PStTG) that are still blank, in report order. Shared by the
+     * onboarding gate and the PStTG report so they cannot disagree: either tax id satisfies the
+     * tax-id requirement; dateOfBirth only for INDIVIDUAL, businessRegistrationNumber only for ENTITY.
+     */
+    public List<String> missingSellerIdentity() {
+        List<String> missing = new ArrayList<>();
+        if (sellerType == null) missing.add("sellerType");
+        if (!StringUtils.hasText(legalName)) missing.add("legalName");
+        if (!StringUtils.hasText(addressStreet)) missing.add("addressStreet");
+        if (!StringUtils.hasText(addressPostalCode)) missing.add("addressPostalCode");
+        if (!StringUtils.hasText(addressCity)) missing.add("addressCity");
+        if (!StringUtils.hasText(addressCountry)) missing.add("addressCountry");
+        if (!StringUtils.hasText(taxIdentificationNumber) && !StringUtils.hasText(taxNumber)) {
+            missing.add("taxIdentificationNumber");
+        }
+        if (sellerType == SellerType.INDIVIDUAL && dateOfBirth == null) missing.add("dateOfBirth");
+        if (sellerType == SellerType.ENTITY && !StringUtils.hasText(businessRegistrationNumber)) {
+            missing.add("businessRegistrationNumber");
+        }
+        return missing;
     }
 }

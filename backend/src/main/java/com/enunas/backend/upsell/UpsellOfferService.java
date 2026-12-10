@@ -25,8 +25,10 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.DoubleSupplier;
 
 /**
@@ -167,12 +169,14 @@ public class UpsellOfferService {
     }
 
     /**
-     * The newest offerable product the buyer has never bought; empty (no offer) when every
-     * candidate is one they already own. The place to plug in personalized ranking later.
+     * The newest offerable product the buyer has never bought nor been offered; empty (no offer)
+     * when every candidate is one they already own or were already shown. The place to plug in personalized ranking later.
      */
     private Optional<ProductListing> pickListing(Long buyerId) {
-        List<Long> bought = offerRepository.findBoughtProductIds(buyerId, OrderStatus.PAID_ORDER_STATUSES);
-        return offerRepository.findOfferableListings(bought, PageRequest.of(0, 1)).stream().findFirst();
+        Set<Long> excluded = new HashSet<>(
+                offerRepository.findBoughtProductIds(buyerId, OrderStatus.PAID_ORDER_STATUSES));
+        excluded.addAll(offerRepository.findOfferedProductIds(buyerId));
+        return offerRepository.findOfferableListings(excluded, PageRequest.of(0, 1)).stream().findFirst();
     }
 
     private UpsellOfferResponseDto respond(UpsellOffer offer) {
@@ -186,7 +190,8 @@ public class UpsellOfferService {
         if (!offer.isEligible()) {
             return dto.build();
         }
-        dto.expiresAt(offer.getExpiresAt().toInstant(ZoneOffset.UTC))
+        dto.offeredAt(offer.getCreatedAt().toInstant(ZoneOffset.UTC))
+                .expiresAt(offer.getExpiresAt().toInstant(ZoneOffset.UTC))
                 .listingId(offer.getListingId())
                 .product(product(offer.getProductId()));
         listingRepository.findById(offer.getListingId()).ifPresent(l -> {

@@ -2,9 +2,31 @@ package com.enunas.backend.order.integration;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.Map;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 class PartialReturnRequestIntegrationTest extends AbstractReturnRefundIntegrationTest {
+
+    @org.springframework.beans.factory.annotation.Autowired com.enunas.backend.order.OrderService orderService;
+    @org.springframework.beans.factory.annotation.Autowired com.enunas.backend.order.OrderRepository orderRepository;
+    @org.springframework.beans.factory.annotation.Autowired
+    org.springframework.transaction.support.TransactionTemplate tx;
+
+    @Test
+    void requestWithdrawalReturns_twoItemsSameBrand_oneRequestedReturnWithReasonWithdrawal() {
+        ReturnFixture f = deliveredOrder(null);
+
+        java.util.List<String> numbers = tx.execute(s -> orderService.requestWithdrawalReturns(
+                orderRepository.findById(f.orderId()).orElseThrow(), java.util.List.of(f.a1(), f.a2())));
+
+        assertThat(numbers).hasSize(1);
+        Map<String, Object> row = returnRow(numbers.get(0));
+        assertThat(row.get("status")).isEqualTo("REQUESTED");
+        assertThat(row.get("reason")).isEqualTo("WITHDRAWAL");
+        assertThat(quantityOnReturn(numbers.get(0), f.a1())).isEqualTo(2);
+        assertThat(quantityOnReturn(numbers.get(0), f.a2())).isEqualTo(1);
+    }
 
     @Test
     void returnsOneOfTwoUnits() {

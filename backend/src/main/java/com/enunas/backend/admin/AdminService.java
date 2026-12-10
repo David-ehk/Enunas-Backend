@@ -27,6 +27,12 @@ import com.enunas.backend.product.ProductRepository;
 import com.enunas.backend.product.ProductService;
 import com.enunas.backend.product.ProductStatus;
 import com.enunas.backend.product.dto.UpdateProductDto;
+import com.enunas.backend.admin.dto.SafetyIncompleteProductDto;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import com.enunas.backend.tax.VatIdVerificationService;
 import com.enunas.backend.user.Role;
 import com.enunas.backend.user.User;
 import com.enunas.backend.user.UserRepository;
@@ -62,6 +68,7 @@ public class AdminService {
     private final UserRepository userRepository;
     private final MediaUrlResolver mediaUrlResolver;
     private final ApplicationEventPublisher applicationEventPublisher;
+    private final VatIdVerificationService vatIdVerificationService;
 
     // ===== Brand management =====
 
@@ -84,6 +91,7 @@ public class AdminService {
         User user = brand.getUser();
 
         brand.setStatus(BrandStatus.ACTIVE);
+        vatIdVerificationService.tryVerify(brand); // never blocks approval
 
         user.setAdminApproved(true);
         if (user.getRole() != Role.BRAND_PARTNER) {
@@ -99,6 +107,14 @@ public class AdminService {
         log.info("Brand approved by admin: {} ({})", brand.getBrandName(), user.getEmail());
 
         return BrandPartnerResponseDto.from(saved, mediaUrlResolver);
+    }
+
+    /** Re-run the BZSt eVatR confirmation on demand; upstream failure surfaces as 502, nothing stored. */
+    @Transactional
+    public BrandPartnerResponseDto verifyVatId(Long brandId) {
+        BrandPartner brand = findBrand(brandId);
+        vatIdVerificationService.verify(brand);
+        return BrandPartnerResponseDto.from(brandPartnerRepository.save(brand), mediaUrlResolver);
     }
 
     /** Reject a brand application — sets status=REJECTED. User stays disabled (login already blocked). */
@@ -167,6 +183,11 @@ public class AdminService {
     @Transactional
     public AdminProductResponseDto approveProduct(Long productId, User admin) {
         Product product = findProduct(productId);
+        List<String> missing = product.missingSafetyFields();
+        if (!missing.isEmpty()) {
+            throw new IllegalStateException(
+                    "Produktsicherheitsangaben unvollständig: " + String.join(", ", missing));
+        }
         product.setStatus(ProductStatus.ACTIVE);
         product.setRejectionReason(null);
         product.setModeratedBy(admin);
@@ -200,6 +221,34 @@ public class AdminService {
 
         log.info("Product hidden by admin {}: id={}", admin.getEmail(), productId);
         return AdminProductResponseDto.from(productRepository.save(product), mediaUrlResolver);
+    }
+
+    // ===== Product safety (GPSR) =====
+
+    /** ACTIVE products whose resolved safety data is incomplete. */
+    @Transactional(readOnly = true)
+    public List<SafetyIncompleteProductDto> safetyIncompleteProducts() {
+        return productRepository.findByStatus(ProductStatus.ACTIVE).stream()
+                .map(SafetyIncompleteProductDto::of)
+                .filter(d -> !d.missingFields().isEmpty())
+                .toList();
+    }
+
+    /** One mail to the brand listing its incomplete products, 14-day deadline (Berlin). */
+    @Transactional
+    public void sendSafetyReminder(Long brandId) {
+        BrandPartner brand = findBrand(brandId);
+        List<SafetyIncompleteProductDto> incomplete = safetyIncompleteProducts().stream()
+                .filter(d -> brandId.equals(d.brandId())).toList();
+        if (incomplete.isEmpty()) {
+            throw new IllegalStateException("Marke hat keine Produkte mit unvollständigen Sicherheitsangaben");
+        }
+        String deadline = LocalDate.now(ZoneId.of("Europe/Berlin")).plusDays(14)
+                .format(DateTimeFormatter.ofPattern("dd.MM.yyyy"));
+        brand.setSafetyReminderSentAt(Instant.now());
+        brandPartnerRepository.save(brand);
+        applicationEventPublisher.publishEvent(new ProductSafetyReminderEvent(
+                brand.notificationEmail(), brand.getBrandName(), deadline, incomplete));
     }
 
     // ===== Payout Profile =====
@@ -260,6 +309,7 @@ public class AdminService {
                     // null-guarded setters without also giving the DTO presence-tracking, or
                     // clearing shippingCost back to "not configured" becomes impossible.
                     profile.setShippingCost(dto.getShippingCost());
+                    profile.setFreeShippingThreshold(dto.getFreeShippingThreshold());
                     profile.setOriginCountry(dto.getOriginCountry());
                     profile.setAvgShippingDays(dto.getAvgShippingDays());
                     brandShippingProfileRepository.save(profile);
@@ -268,6 +318,7 @@ public class AdminService {
                         BrandShippingProfile.builder()
                                 .brandPartner(brand)
                                 .shippingCost(dto.getShippingCost())
+                                .freeShippingThreshold(dto.getFreeShippingThreshold())
                                 .originCountry(dto.getOriginCountry())
                                 .avgShippingDays(dto.getAvgShippingDays())
                                 .currency("EUR")

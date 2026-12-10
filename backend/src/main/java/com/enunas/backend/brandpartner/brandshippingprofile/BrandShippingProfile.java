@@ -43,6 +43,10 @@ public class BrandShippingProfile {
     @Column(precision = 10, scale = 2)
     private BigDecimal shippingCost;
 
+    /** Brand subtotal (charged line totals after discounts) from which shipping is free; null = none. */
+    @Column(precision = 10, scale = 2)
+    private BigDecimal freeShippingThreshold;
+
     @Builder.Default
     @Column(nullable = false, length = 3)
     private String currency = "EUR";
