@@ -47,6 +47,10 @@ public class ProductListing {
     @Column(precision = 10, scale = 2)
     private BigDecimal discountPriceNet;
 
+    /** Lowest gross price of the 30 days before the running sale began; null = no reduction to show. */
+    @Column(precision = 10, scale = 2)
+    private BigDecimal referencePrice;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "price_input_mode")
     private PriceInputMode priceInputMode;

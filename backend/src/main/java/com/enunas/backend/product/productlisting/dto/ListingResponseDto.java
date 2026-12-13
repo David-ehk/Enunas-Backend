@@ -27,8 +27,9 @@ public class ListingResponseDto {
     /**
      * What a customer pays for THIS listing, and the price to strike through.
      *
-     * <p>Same contract as {@code ProductResponseDto.originalPrice}: {@code originalPrice} is null
-     * unless there is an actual reduction, so "on sale" is exactly "originalPrice is present".
+     * <p>Same contract as {@code ProductResponseDto.originalPrice}: {@code originalPrice} is the lowest
+     * price of the 30 days before the sale and null unless that is above the current price, so "show a
+     * sale" is exactly "originalPrice is present".
      * These exist so the rule for deciding that — {@code discountPrice} counts only when it is
      * non-null AND greater than zero, see {@link ProductListing#getCurrentPrice()} — lives here
      * rather than being reimplemented by every client reading the raw pair below.
@@ -78,7 +79,7 @@ public class ListingResponseDto {
                         ? productListing.getVariant().getProductColor().getId() : null)
                 .variantStockQuantity(productListing.getVariant().getStockQuantity())
                 .currentPrice(productListing.getCurrentPrice())
-                .originalPrice(isDiscounted(productListing) ? productListing.getPrice() : null)
+                .originalPrice(strikePrice(productListing))
                 .price(productListing.getPrice())
                 .discountPrice(productListing.getDiscountPrice())
                 .priceInputMode(productListing.getPriceInputMode())
@@ -100,15 +101,12 @@ public class ListingResponseDto {
     }
 
     /**
-     * True only when {@link ProductListing#getCurrentPrice()} is an actual reduction. Derived by
-     * comparing against the list price rather than by re-testing discountPrice, so this cannot
-     * drift from whatever getCurrentPrice() decides — including its {@code > 0} guard, which is
-     * what stops a zero discountPrice being advertised as a sale.
+     * The price to strike through: the lowest of the 30 days before the sale (PAngV §11), never the
+     * list price. Null unless it is above what is charged now.
      */
-    private static boolean isDiscounted(ProductListing listing) {
-        BigDecimal current = listing.getCurrentPrice();
-        return current != null && listing.getPrice() != null
-                && current.compareTo(listing.getPrice()) < 0;
+    private static BigDecimal strikePrice(ProductListing listing) {
+        BigDecimal reference = listing.getReferencePrice();
+        return reference != null && listing.getCurrentPrice().compareTo(reference) < 0 ? reference : null;
     }
 
     /** VAT = gross − net; null when either side is missing (legacy listings without a stored net). */

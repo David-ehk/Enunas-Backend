@@ -115,7 +115,7 @@ public interface ProductListingRepository extends JpaRepository<ProductListing, 
      * sellable listing contributes no rows, which the caller reads as "no price".
      */
     @Query("SELECT new com.enunas.backend.product.productlisting.ListingPriceRow("
-           + "l.product.id, l.price, l.discountPrice) "
+           + "l.product.id, l.price, l.discountPrice, l.referencePrice) "
            + "FROM ProductListing l WHERE l.product.id IN :productIds AND " + CURRENTLY_SELLABLE)
     List<ListingPriceRow> findSellableListingPricesByProductIds(@Param("productIds") Collection<Long> productIds);
 

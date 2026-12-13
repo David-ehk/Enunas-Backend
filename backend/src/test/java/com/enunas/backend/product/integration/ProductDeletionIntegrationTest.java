@@ -285,6 +285,10 @@ class ProductDeletionIntegrationTest extends AbstractDiscountIntegrationTest {
         long productId = seedProductWithVariants(brand.brand(), brand.user(), 1);
         jdbc.update("UPDATE products SET status = 'SUSPENDED' WHERE id = ?", productId);
 
+        // Activating needs complete GPSR data (brand has no country, so the EU contact too).
+        jdbc.update("UPDATE products SET manufacturer_name = 'M', manufacturer_address = 'A', " +
+                "manufacturer_email = 'm@x.de', eu_responsible_name = 'E', eu_responsible_address = 'A', " +
+                "eu_responsible_email = 'e@x.de' WHERE id = ?", productId);
         UpdateProductDto dto = new UpdateProductDto();
         dto.setStatus(ProductStatus.ACTIVE);
         asAdmin(admin, () -> adminService.updateProduct(productId, dto));

@@ -17,6 +17,7 @@ public class UpdateListingDto {
     @DecimalMin(value = "0.01")
     private BigDecimal price;
 
+    /** 0 removes the sale; null keeps it. */
     @DecimalMin(value = "0.0")
     private BigDecimal discountPrice;
 

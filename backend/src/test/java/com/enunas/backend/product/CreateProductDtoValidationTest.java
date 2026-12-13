@@ -190,6 +190,22 @@ class CreateProductDtoValidationTest {
         assertThat(violations).anyMatch(v -> v.getPropertyPath().toString().contains("color"));
     }
 
+    // ===== Required fields (mirrors the vendor form) =====
+
+    @Test
+    void missingOrBlankRequiredFields_areInvalid() {
+        for (String blank : new String[] {null, "  "}) {
+            CreateProductDto dto = validClothingDto();
+            dto.setDescription(blank);
+            dto.setMaterial(blank);
+            dto.setOriginCountry(blank);
+            dto.setCareInstructions(blank);
+
+            assertThat(validator.validate(dto)).extracting(v -> v.getPropertyPath().toString())
+                    .containsExactlyInAnyOrder("description", "material", "originCountry", "careInstructions");
+        }
+    }
+
     // ===== Helper =====
 
     private CreateProductDto validClothingDto() {
@@ -198,6 +214,10 @@ class CreateProductDtoValidationTest {
         dto.setCategory(ProductCategory.CLOTHING);
         dto.setProductType(ProductType.HOODIE);
         dto.setGender(Gender.UNISEX);
+        dto.setDescription("A hoodie");
+        dto.setMaterial("Cotton");
+        dto.setOriginCountry("PT");
+        dto.setCareInstructions("30 degrees");
         dto.setCatalogueCategory(List.of(ProductCatalogueCategory.STREETWEAR));
 
         ProductVariantDto variant = new ProductVariantDto();

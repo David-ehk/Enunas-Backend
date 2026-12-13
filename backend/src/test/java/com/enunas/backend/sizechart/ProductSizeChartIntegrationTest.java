@@ -113,6 +113,9 @@ class ProductSizeChartIntegrationTest extends AbstractDiscountIntegrationTest {
 
     @Test
     void createProduct_acceptsTheNewFields_andRejectsAForeignChart() {
+        jdbc.update("UPDATE brand_partners SET address_country = 'DE', manufacturer_name = 'BrandA GmbH', " +
+                "manufacturer_address = 'Musterweg 1', manufacturer_email = 'info@brand-a.example' " +
+                "WHERE slug = 'brand-a'");
         long own = chart(tokenA, "MEN", "TOP", false);
         Map<String, Object> body = new java.util.HashMap<>(Map.of(
                 "name", "Tee", "category", "CLOTHING", "catalogueCategory",
@@ -120,6 +123,8 @@ class ProductSizeChartIntegrationTest extends AbstractDiscountIntegrationTest {
                 "productType", "T_SHIRT", "gender", "MEN", "garmentKind", "TOP", "fit", "SLIM"));
         body.put("variants", List.of(Map.of("size", "M", "color", "Black", "colorFamily", "BLACK", "stockQuantity", 1)));
         body.put("sizeChartId", own);
+        body.putAll(Map.of("description", "A tee", "material", "Cotton", "originCountry", "PT",
+                "careInstructions", "30 degrees"));
 
         ResponseEntity<Map> created = rest.exchange("/products/create", HttpMethod.POST,
                 new HttpEntity<>(body, auth(tokenA)), Map.class);

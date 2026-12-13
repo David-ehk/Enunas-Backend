@@ -22,7 +22,7 @@ public class CreateListingDto {
     @DecimalMin(value = "0.01")
     private BigDecimal price;
 
-    @DecimalMin(value = "0.0")
+    @DecimalMin(value = "0.01")
     private BigDecimal discountPrice;
 
     @NotBlank

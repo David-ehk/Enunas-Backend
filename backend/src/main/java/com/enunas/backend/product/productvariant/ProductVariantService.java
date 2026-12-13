@@ -57,7 +57,7 @@ public class ProductVariantService {
     @Transactional
     public ProductVariantResponseDto updateVariant(Long productId, Long variantId, UpdateProductVariantDto dto, User creator) {
         Product product = findProductAndVerifyOwnership(productId, creator);
-        ProductVariant variant = findVariant(variantId);
+        ProductVariant variant = findInProduct(productId, variantId);
 
         String targetColor = dto.getColor() != null ? dto.getColor() : variant.getColor();
         String targetSize  = dto.getSize()  != null ? dto.getSize()  : variant.getSize();
@@ -94,7 +94,7 @@ public class ProductVariantService {
     @Transactional
     public void deleteVariant(Long productId, Long variantId, User creator) {
         findProductAndVerifyOwnership(productId, creator);
-        variantRepository.delete(findVariant(variantId));
+        variantRepository.delete(findInProduct(productId, variantId));
     }
 
     // ===== Internal =====
@@ -120,9 +120,14 @@ public class ProductVariantService {
         return product;
     }
 
-    private ProductVariant findVariant(Long variantId) {
-        return variantRepository.findById(variantId)
+    /** Owning {@code productId} says nothing about the variant id in the same URL — check both. */
+    private ProductVariant findInProduct(Long productId, Long variantId) {
+        ProductVariant variant = variantRepository.findById(variantId)
                 .orElseThrow(() -> new ProductNotFoundException("Variant not found with id: " + variantId));
+        if (!variant.getProduct().getId().equals(productId)) {
+            throw new SecurityException("Variant does not belong to this product");
+        }
+        return variant;
     }
 
     public String generateUniqueSku() {

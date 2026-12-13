@@ -1,5 +1,9 @@
 package com.enunas.backend.product.integration;
 
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import com.enunas.backend.brandpartner.BrandPartner;
 import com.enunas.backend.discount.integration.AbstractDiscountIntegrationTest;
 import com.enunas.backend.product.productlisting.ProductListing;
@@ -33,6 +37,8 @@ class SalePriceIntegrationTest extends AbstractDiscountIntegrationTest {
     private void putOnSale(long listingId, String discountedEuros) {
         ProductListing listing = productListingRepository.findById(listingId).orElseThrow();
         listing.setDiscountPrice(new BigDecimal(discountedEuros));
+        // As if the list price had been charged for the 30 days before the sale.
+        listing.setReferencePrice(listing.getPrice());
         productListingRepository.save(listing);
     }
 
@@ -142,6 +148,85 @@ class SalePriceIntegrationTest extends AbstractDiscountIntegrationTest {
         assertThat(new BigDecimal(listings.get(0).get("currentPrice").toString()))
                 .isEqualByComparingTo("89.95");
         assertThat(listings.get(0).get("originalPrice")).isNull();
+    }
+
+    // ===== 0 < discountPrice < price =====
+
+    @Test
+    void createListing_rejectsASalePriceThatIsNotBetweenZeroAndThePrice() {
+        BrandPartner brand = seedBrand("Alpha", "alpha", "0.15").brand();
+        long listing = seedListing(brand, brand.getUser(), "100.00", 5);
+        long productId = productIdOfListing(listing);
+        long variantId = jdbc.queryForObject("SELECT variant_id FROM listings WHERE id = ?", Long.class, listing);
+
+        for (String mode : new String[] {"GROSS", "NET"}) {
+            for (String sale : new String[] {"0", "100.00", "120.00"}) {
+                assertThat(send(HttpMethod.POST, "/products/" + productId + "/listings", Map.of(
+                        "variantId", variantId, "priceInputMode", mode, "currency", "EUR",
+                        "price", "100.00", "discountPrice", sale)).getStatusCode())
+                        .as("%s %s", mode, sale).isEqualTo(HttpStatus.BAD_REQUEST);
+            }
+        }
+        assertThat(productListingRepository.findByProductId(productId)).hasSize(1);
+    }
+
+    @Test
+    void updateListing_rejectsASaleAtOrAboveThePrice_fromEitherSide() {
+        BrandPartner brand = seedBrand("Alpha", "alpha", "0.15").brand();
+        long listing = seedListing(brand, brand.getUser(), "100.00", 5);
+        String path = "/products/" + productIdOfListing(listing) + "/listings/" + listing;
+
+        assertThat(send(HttpMethod.PUT, path, Map.of("discountPrice", "100.00")).getStatusCode())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(send(HttpMethod.PUT, path, Map.of("discountPrice", "70.00")).getStatusCode())
+                .isEqualTo(HttpStatus.OK);
+        // Lowering the price under the running sale is the same violation.
+        ResponseEntity<Map> res = send(HttpMethod.PUT, path, Map.of("price", "60.00"));
+
+        assertThat(res.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(res.getBody().get("message"))
+                .isEqualTo("discountPrice must be greater than 0 and lower than price");
+        assertThat(productListingRepository.findById(listing).orElseThrow().getPrice())
+                .isEqualByComparingTo("100.00");
+    }
+
+    @Test
+    void updateListing_zeroDiscountPriceRemovesTheSale() {
+        BrandPartner brand = seedBrand("Alpha", "alpha", "0.15").brand();
+        long listing = seedListing(brand, brand.getUser(), "100.00", 5);
+        putOnSale(listing, "70.00");
+        String path = "/products/" + productIdOfListing(listing) + "/listings/" + listing;
+
+        assertThat(send(HttpMethod.PUT, path, Map.of("discountPrice", 0)).getStatusCode()).isEqualTo(HttpStatus.OK);
+
+        ProductListing stored = productListingRepository.findById(listing).orElseThrow();
+        assertThat(stored.getDiscountPrice()).isNull();
+        assertThat(stored.getDiscountPriceNet()).isNull();
+    }
+
+    // ===== PAngV §11: strike through the lowest price of the last 30 days =====
+
+    @Test
+    void aSaleSetThroughTheApi_strikesThroughTheLowestPriceChargedBeforeIt() {
+        BrandPartner brand = seedBrand("Alpha", "alpha", "0.15").brand();
+        long listing = seedListing(brand, brand.getUser(), "100.00", 5);
+        long productId = productIdOfListing(listing);
+        String path = "/products/" + productId + "/listings/" + listing;
+
+        // 80 for a while, then raised to 120 just before "reducing" to 90: that is no reduction.
+        for (Map<String, Object> change : List.<Map<String, Object>>of(
+                Map.of("price", "80.00"), Map.of("price", "120.00"), Map.of("discountPrice", "90.00"))) {
+            assertThat(send(HttpMethod.PUT, path, change).getStatusCode()).isEqualTo(HttpStatus.OK);
+        }
+        assertThat(pdp(productId).get("originalPrice")).isNull();
+
+        // A sale below the 80 does count, and is measured against 80, not against the list price of 120.
+        assertThat(send(HttpMethod.PUT, path, Map.of("discountPrice", "70.00")).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(new BigDecimal(pdp(productId).get("originalPrice").toString())).isEqualByComparingTo("80.00");
+    }
+
+    private ResponseEntity<Map> send(HttpMethod method, String path, Map<String, Object> body) {
+        return rest.exchange(path, method, new HttpEntity<>(body, auth(login("alpha@it.local", "Brand123!"))), Map.class);
     }
 
     /** Complete-The-Look cards carry the same pair, so a sale is visible on the card too. */

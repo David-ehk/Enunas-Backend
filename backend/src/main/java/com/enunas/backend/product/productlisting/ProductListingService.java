@@ -19,6 +19,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 
 @Service
@@ -28,6 +29,7 @@ public class ProductListingService {
     private final ProductListingRepository productListingRepository;
     private final ProductRepository productRepository;
     private final ProductVariantRepository variantRepository;
+    private final ListingPricePointRepository pricePointRepository;
 
     @Value("${enunas.vat.product-rate:0.19}")
     private BigDecimal vatRateProduct;
@@ -57,9 +59,12 @@ public class ProductListingService {
         setPricePair(productListing, dto.getPrice(), dto.getPriceInputMode(), false);
         if (dto.getDiscountPrice() != null) {
             setPricePair(productListing, dto.getDiscountPrice(), dto.getPriceInputMode(), true);
+            requireSaleBelowPrice(productListing);
         }
 
-        return ListingResponseDto.from(productListingRepository.save(productListing));
+        ProductListing saved = productListingRepository.save(productListing);
+        recordPrice(saved);
+        return ListingResponseDto.from(saved);
     }
 
     /**
@@ -132,7 +137,7 @@ public class ProductListingService {
     @Transactional
     public ListingResponseDto updateListing(Long productId, Long listingId, UpdateListingDto dto, User creator) {
         findProductAndVerifyOwnership(productId, creator);
-        ProductListing productListing = findById(listingId);
+        ProductListing productListing = findInProduct(productId, listingId);
 
         // Recompute the gross/net pair whenever a price field OR the input mode changes, so a
         // partial update never leaves a stale net that disagrees with its gross.
@@ -155,21 +160,33 @@ public class ProductListingService {
             setPricePair(productListing, enteredValue(productListing, oldMode, true), effectiveMode, true);
         }
 
+        // Only when a price figure moved, so e.g. deactivating a legacy bad pair still works.
+        if (dto.getPrice() != null || dto.getDiscountPrice() != null || modeChanged) {
+            requireSaleBelowPrice(productListing);
+        }
+
         if (dto.getActive() != null) productListing.setActive(dto.getActive());
         if (dto.getRegion() != null) productListing.setRegion(dto.getRegion());
         if (dto.getDropDate() != null) productListing.setDropDate(dto.getDropDate());
         if (dto.getAvailableFrom() != null) productListing.setAvailableFrom(dto.getAvailableFrom());
         if (dto.getAvailableUntil() != null) productListing.setAvailableUntil(dto.getAvailableUntil());
 
+        recordPrice(productListing);
         return ListingResponseDto.from(productListingRepository.save(productListing));
     }
 
     /**
      * Sets the gross + net pair on the listing from a single entered figure interpreted under
      * {@code mode}. NET ⇒ gross is derived; GROSS ⇒ net is derived. Defaults to GROSS if the
-     * mode is somehow absent (legacy rows). {@code discount=true} targets the sale-price columns.
+     * mode is somehow absent (legacy rows). {@code discount=true} targets the sale-price columns,
+     * where 0 means "no sale" and is stored as null.
      */
     private void setPricePair(ProductListing listing, BigDecimal entered, PriceInputMode mode, boolean discount) {
+        if (discount && MoneyMath.round2(entered).signum() == 0) {
+            listing.setDiscountPrice(null);
+            listing.setDiscountPriceNet(null);
+            return;
+        }
         BigDecimal gross;
         BigDecimal net;
         if (mode == PriceInputMode.NET) {
@@ -188,6 +205,31 @@ public class ProductListingService {
         }
     }
 
+    /** Appends the price to the history when what the customer pays changed, and sets the sale reference. */
+    private void recordPrice(ProductListing listing) {
+        BigDecimal current = listing.getCurrentPrice();
+        boolean onSale = current.compareTo(listing.getPrice()) < 0;
+        List<PriceReference.Point> history = pricePointRepository
+                .findByListingIdOrderByValidFromAscIdAsc(listing.getId()).stream()
+                .map(p -> new PriceReference.Point(p.getPrice(), p.isOnSale(), p.getValidFrom()))
+                .toList();
+        PriceReference.Point last = history.isEmpty() ? null : history.get(history.size() - 1);
+        if (last != null && last.onSale() == onSale && last.price().compareTo(current) == 0) return;
+
+        LocalDateTime now = LocalDateTime.now();
+        listing.setReferencePrice(PriceReference.of(current, onSale, listing.getReferencePrice(), history, now));
+        pricePointRepository.save(new ListingPricePoint(null, listing.getId(), current, onSale, now));
+    }
+
+    /** 0 < sale < price, compared as entered (NET or GROSS). A stored legacy 0 means "no sale". */
+    private void requireSaleBelowPrice(ProductListing listing) {
+        PriceInputMode mode = listing.getPriceInputMode();
+        BigDecimal sale = enteredValue(listing, mode, true);
+        if (sale != null && sale.signum() > 0 && sale.compareTo(enteredValue(listing, mode, false)) >= 0) {
+            throw new IllegalArgumentException("discountPrice must be greater than 0 and lower than price");
+        }
+    }
+
     /** The figure the brand originally entered, recovered from the stored pair under {@code mode}. */
     private BigDecimal enteredValue(ProductListing listing, PriceInputMode mode, boolean discount) {
         if (mode == PriceInputMode.NET) {
@@ -199,12 +241,21 @@ public class ProductListingService {
     @Transactional
     public void deleteListing(Long productId, Long listingId, User creator) {
         findProductAndVerifyOwnership(productId, creator);
-        productListingRepository.delete(findById(listingId));
+        productListingRepository.delete(findInProduct(productId, listingId));
     }
 
     private ProductListing findById(Long listingId) {
         return productListingRepository.findById(listingId)
                 .orElseThrow(() -> new ProductNotFoundException("Listing not found with id: " + listingId));
+    }
+
+    /** Owning {@code productId} says nothing about the listing id in the same URL — check both. */
+    private ProductListing findInProduct(Long productId, Long listingId) {
+        ProductListing listing = findById(listingId);
+        if (!listing.getProduct().getId().equals(productId)) {
+            throw new SecurityException("Listing does not belong to this product");
+        }
+        return listing;
     }
 
     private Product findProductAndVerifyOwnership(Long productId, User creator) {

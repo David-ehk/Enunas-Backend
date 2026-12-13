@@ -79,6 +79,8 @@ public class ProductService {
                 .completeTheLookEnabled(Boolean.TRUE.equals(dto.getCompleteTheLookEnabled()))
                 .build();
 
+        product.requireCompleteSafety();
+
         if (dto.getCatalogueCategory() != null) {
             product.getCatalogueCategory().addAll(dto.getCatalogueCategory());
         }
@@ -220,6 +222,7 @@ public class ProductService {
     public ProductResponseDto updateProduct(Long id, UpdateProductDto dto, User creator) {
         Product product = findById(id);
         verifyOwnership(product, creator);
+        Runnable safetyGuard = product.safetyGuard();
 
         applyProductUpdates(product, dto);
 
@@ -228,6 +231,7 @@ public class ProductService {
         if (dto.getStatus() != null) {
             applyBrandStatusChange(product, dto.getStatus());
         }
+        safetyGuard.run();
 
         return toResponse(productRepository.save(product));
     }
@@ -542,7 +546,7 @@ public class ProductService {
 
         Map<Long, DisplayPrice> prices = new HashMap<>();
         cheapest.forEach((productId, row) -> prices.put(productId,
-                new DisplayPrice(row.current(), row.isDiscounted() ? row.price() : null)));
+                new DisplayPrice(row.current(), row.isDiscounted() ? row.referencePrice() : null)));
         return prices;
     }
 

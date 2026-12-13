@@ -26,6 +26,7 @@ public class CreateProductDto implements CatalogueCategoryAware {
     @NoHtml
     private String name;
 
+    @NotBlank(message = "must not be blank")
     @Size(max = 5000)
     @NoHtml
     private String description;
@@ -49,14 +50,17 @@ public class CreateProductDto implements CatalogueCategoryAware {
     @NotNull
     private Gender gender;
 
+    @NotBlank(message = "must not be blank")
     @Size(max = 255)
     @NoHtml
     private String material;
 
+    @NotBlank(message = "must not be blank")
     @Size(max = 100)
     @NoHtml
     private String originCountry;
 
+    @NotBlank(message = "must not be blank")
     @Size(max = 2000)
     @NoHtml
     private String careInstructions;

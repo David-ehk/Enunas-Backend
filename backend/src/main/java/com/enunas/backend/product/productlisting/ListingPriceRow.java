@@ -11,7 +11,8 @@ import java.math.BigDecimal;
  * list price can come from different rows, which would pair a sale price with an unrelated
  * "original" and can even show an original below the price being charged.
  */
-public record ListingPriceRow(Long productId, BigDecimal price, BigDecimal discountPrice) {
+public record ListingPriceRow(Long productId, BigDecimal price, BigDecimal discountPrice,
+                              BigDecimal referencePrice) {
 
     /**
      * What a customer actually pays for this listing. Mirrors {@link ProductListing#getCurrentPrice()}
@@ -21,8 +22,8 @@ public record ListingPriceRow(Long productId, BigDecimal price, BigDecimal disco
         return discountPrice != null && discountPrice.compareTo(BigDecimal.ZERO) > 0 ? discountPrice : price;
     }
 
-    /** True when {@link #current()} is a reduction from {@link #price()}. */
+    /** True when {@link #current()} is below the lowest price of the 30 days before the sale. */
     public boolean isDiscounted() {
-        return current().compareTo(price) < 0;
+        return referencePrice != null && current().compareTo(referencePrice) < 0;
     }
 }

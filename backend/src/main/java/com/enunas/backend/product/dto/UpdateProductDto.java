@@ -23,10 +23,14 @@ import java.util.Set;
 @Data
 public class UpdateProductDto {
 
+    /** Unlike {@code @NotBlank}, lets null through: absent means "keep", blank would erase. */
+    private static final String NOT_BLANK = "(?s).*\\S.*";
+
     @Size(max = 255)
     @NoHtml
     private String name;
 
+    @Pattern(regexp = NOT_BLANK, message = "must not be blank")
     @Size(max = 5000)
     @NoHtml
     private String description;
@@ -43,14 +47,17 @@ public class UpdateProductDto {
 
     private Gender gender;
 
+    @Pattern(regexp = NOT_BLANK, message = "must not be blank")
     @Size(max = 255)
     @NoHtml
     private String material;
 
+    @Pattern(regexp = NOT_BLANK, message = "must not be blank")
     @Size(max = 100)
     @NoHtml
     private String originCountry;
 
+    @Pattern(regexp = NOT_BLANK, message = "must not be blank")
     @Size(max = 2000)
     @NoHtml
     private String careInstructions;
