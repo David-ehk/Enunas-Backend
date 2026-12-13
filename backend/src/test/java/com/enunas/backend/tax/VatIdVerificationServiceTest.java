@@ -9,6 +9,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class VatIdVerificationServiceTest {
@@ -37,13 +38,37 @@ class VatIdVerificationServiceTest {
     }
 
     @Test
-    void blankOwnVatIdOrBrandVatIdSkips() {
+    void blankOwnVatIdThrows409AndSendsNothing() {
         BrandPartner b = brand();
-        new VatIdVerificationService(evatr.baseUrl(), "").verify(b);
-        b.setVatId(" ");
-        service.verify(b);
+        assertThatThrownBy(() -> new VatIdVerificationService(evatr.baseUrl(), "").verify(b))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        e -> {
+                            assertThat(e.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+                            assertThat(e.getReason()).isEqualTo("Enunas' eigene USt-IdNr. ist nicht hinterlegt (ENUNAS_VAT_ID) – Prüfung nicht möglich.");
+                        });
         assertThat(evatr.calls.get()).isZero();
         assertThat(b.getVatIdVerifiedAt()).isNull();
+    }
+
+    @Test
+    void blankBrandVatIdThrows409() {
+        BrandPartner b = brand();
+        b.setVatId(" ");
+        assertThatThrownBy(() -> service.verify(b))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        e -> {
+                            assertThat(e.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+                            assertThat(e.getReason()).isEqualTo("Brand hat keine USt-IdNr. hinterlegt.");
+                        });
+        assertThat(evatr.calls.get()).isZero();
+        assertThat(b.getVatIdVerifiedAt()).isNull();
+    }
+
+    @Test
+    void tryVerifyWithBlankOwnVatIdDoesNotThrow() {
+        BrandPartner b = brand();
+        assertThatCode(() -> new VatIdVerificationService(evatr.baseUrl(), "").tryVerify(b))
+                .doesNotThrowAnyException();
     }
 
     @Test

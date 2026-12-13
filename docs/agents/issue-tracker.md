@@ -1,49 +1,43 @@
-# Issue tracker: GitHub
+# Issue tracker: the Obsidian vault
 
-Issues and specs for this repo live as GitHub issues in
-`David-ehk/Enunas-Backend`. Use the `gh` CLI for all operations.
+Issues live as Markdown notes in the user's Obsidian vault, not on GitHub:
 
-> **Prerequisite:** the `gh` CLI is not yet installed on this machine.
-> `winget install GitHub.cli`, then `gh auth login`.
+`C:\Users\david\OneDrive\Dokumente\Obsidian\Business\Enunas AI Operating System\12_ISSUES\`
+
+The vault's `12_ISSUES/Issues.md`, section "How it works", is the source of
+truth for the format and the resolve steps. Read it before writing. In short:
 
 ## Conventions
 
-- **Create an issue**: `gh issue create --title "..." --body "..."`. Use a heredoc for multi-line bodies.
-- **Read an issue**: `gh issue view <number> --comments`, filtering comments by `jq` and also fetching labels.
-- **List issues**: `gh issue list --state open --json number,title,body,labels,comments --jq '[.[] | {number, title, body, labels: [.labels[].name], comments: [.comments[].body]}]'` with appropriate `--label` and `--state` filters.
-- **Comment on an issue**: `gh issue comment <number> --body "..."`
-- **Apply / remove labels**: `gh issue edit <number> --add-label "..."` / `--remove-label "..."`
-- **Close**: `gh issue close <number> --comment "..."`
+- **One note per issue**: `ISS-NNNN Short title.md`. The next number is the
+  highest `ISS-` number in `12_ISSUES/` **and** `12_ISSUES/Resolved/`, plus one.
+- **Front matter**: `type: issue`, `status: active`, `owner: user`,
+  `confidentiality: internal`, `entity_id: ISS-NNNN`, `priority`, `updated`.
+  Copy the shape of a recent note.
+- **Body**: `Back to [[Issues]].`, then the problem, where it is in the code
+  (file paths), and what would solve it. Write it so the user can follow it,
+  without code jargon where plain words work.
+- **Create**: write the note, add a row to the `## Open` table in `Issues.md`.
+- **Update**: edit the note; set `updated` to today.
+- **Resolve** (fix done and verified): set `status: completed`, add
+  `## How it was solved` (what, when, where in the code), move the note to
+  `12_ISSUES/Resolved/`, change its `Back to [[Issues]]` to
+  `Back to [[Resolved Issues]]`, remove its row from `Issues.md`, add it with
+  the date to `Resolved/Resolved Issues.md`, and append a `resolve` entry to
+  `Wiki/log.md` (format in `Wiki/CLAUDE.md`). If it still needs a deploy or a
+  user decision, leave it open and write the current state into the note.
 
-Infer the repo from `git remote -v`; `gh` does this automatically when run inside a clone.
-
-## Pull requests as a triage surface
-
-**PRs as a request surface: no.** _(Set to `yes` if this repo treats external PRs as feature requests; `/triage` reads this flag.)_
-
-When set to `yes`, PRs run through the same labels and states as issues, using the `gh pr` equivalents:
-
-- **Read a PR**: `gh pr view <number> --comments` and `gh pr diff <number>` for the diff.
-- **List external PRs for triage**: `gh pr list --state open --json number,title,body,labels,author,authorAssociation,comments` then keep only `authorAssociation` of `CONTRIBUTOR`, `FIRST_TIME_CONTRIBUTOR`, or `NONE` (drop `OWNER`/`MEMBER`/`COLLABORATOR`).
-- **Comment / label / close**: `gh pr comment`, `gh pr edit --add-label`/`--remove-label`, `gh pr close`.
-
-GitHub shares one number space across issues and PRs, so a bare `#42` may be either: resolve with `gh pr view 42` and fall back to `gh issue view 42`.
+Never touch the vault's `Raw/` folder.
 
 ## When a skill says "publish to the issue tracker"
 
-Create a GitHub issue.
+Create a vault issue as above. Labels such as `ready-for-agent` become a line
+`Ready for an agent.` at the top of the body.
 
 ## When a skill says "fetch the relevant ticket"
 
-Run `gh issue view <number> --comments`.
+Read `12_ISSUES/ISS-NNNN *.md` (or the `Resolved/` copy).
 
-## Wayfinding operations
+## Pull requests as a triage surface
 
-Used by `/wayfinder`. The **map** is a single issue with **child** issues as tickets.
-
-- **Map**: a single issue labelled `wayfinder:map`, holding the Notes / Decisions-so-far / Fog body. `gh issue create --label wayfinder:map`.
-- **Child ticket**: an issue linked to the map as a GitHub sub-issue (`gh api` on the sub-issues endpoint). Where sub-issues aren't enabled, add the child to a task list in the map body and put `Part of #<map>` at the top of the child body. Labels: `wayfinder:<type>` (`research`/`prototype`/`grilling`/`task`). Once claimed, the ticket is assigned to the driving dev.
-- **Blocking**: GitHub's **native issue dependencies**, the canonical, UI-visible representation. Add an edge with `gh api --method POST repos/<owner>/<repo>/issues/<child>/dependencies/blocked_by -F issue_id=<blocker-db-id>`, where `<blocker-db-id>` is the blocker's numeric **database id** (`gh api repos/<owner>/<repo>/issues/<n> --jq .id`, _not_ the `#number` or `node_id`). GitHub reports `issue_dependencies_summary.blocked_by` (open blockers only, the live gate). Where dependencies aren't available, fall back to a `Blocked by: #<n>, #<n>` line at the top of the child body. A ticket is unblocked when every blocker is closed.
-- **Frontier query**: list the map's open children (`gh issue list --state open`, scoped to the map's sub-issues / task list), drop any with an open blocker (`issue_dependencies_summary.blocked_by > 0`, or an open issue in the `Blocked by` line) or an assignee; first in map order wins.
-- **Claim**: `gh issue edit <n> --add-assignee @me`, the session's first write.
-- **Resolve**: `gh issue comment <n> --body "<answer>"`, then `gh issue close <n>`, then append a context pointer (gist + link) to the map's Decisions-so-far.
+**PRs as a request surface: no.**

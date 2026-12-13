@@ -19,6 +19,8 @@ public class SettlementRowDto {
     private final Long brandId;
     private final String brandName;
     private final Boolean domestic;
+    /** EU-established (Germany included). Null when the brand is gone. */
+    private final Boolean euBrand;
     private final String vatId;
     private final String taxNumber;
     private final BigDecimal commissionNet;
@@ -40,6 +42,7 @@ public class SettlementRowDto {
                 .brandId(a.getBrandId())
                 .brandName(brand != null ? brand.getBrandName() : null)
                 .domestic(brand != null ? brand.isDomestic() : null)
+                .euBrand(brand != null ? brand.isEuEstablished() : null)
                 .vatId(brand != null ? brand.getVatId() : null)
                 .taxNumber(brand != null ? brand.getTaxNumber() : null)
                 .commissionNet(commissionNet)

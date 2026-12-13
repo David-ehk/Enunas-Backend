@@ -13,10 +13,12 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -38,6 +40,7 @@ class LedgerServiceSnapshotTest {
 
     @BeforeEach
     void setUp() {
+        org.mockito.Mockito.lenient().when(ledgerRepository.save(org.mockito.ArgumentMatchers.any(LedgerEntry.class))).thenAnswer(i -> i.getArgument(0));
         ledgerService = new LedgerService(ledgerRepository, brandEconomicsRepository);
         ReflectionTestUtils.setField(ledgerService, "globalCommissionRate", new BigDecimal("0.18"));
         ReflectionTestUtils.setField(ledgerService, "holdDays", 7);
@@ -111,6 +114,9 @@ class LedgerServiceSnapshotTest {
         when(ledgerRepository.existsByExternalReferenceIdAndEntryType("ref1", LedgerEntryType.REFUND_REVERSAL))
                 .thenReturn(false);
         when(ledgerRepository.findActivePaymentEntriesByOrderAndBrand(1L, 5L)).thenReturn(List.of());
+
+        lenient().when(ledgerRepository.findHeldRevenueEligibleAt(anyLong(), anyLong()))
+                .thenReturn(Optional.of(LocalDateTime.now().plusDays(7))); // order still in the payout hold
 
         ledgerService.recordRefund(ord, new BigDecimal("101.15"), "ref1");
 

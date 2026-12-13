@@ -107,6 +107,7 @@ public class SettlementService {
                 .brandId(brandId)
                 .brandName(brand.getBrandName())
                 .domestic(brand.isDomestic())
+                .euBrand(brand.isEuEstablished())
                 .vatId(brand.getVatId())
                 .taxNumber(brand.getTaxNumber())
                 .commissionNet(BigDecimal.ZERO)

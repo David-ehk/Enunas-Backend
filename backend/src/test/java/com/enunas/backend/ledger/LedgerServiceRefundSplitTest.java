@@ -30,6 +30,7 @@ class LedgerServiceRefundSplitTest {
 
     @BeforeEach
     void setUp() {
+        org.mockito.Mockito.lenient().when(ledgerRepository.save(org.mockito.ArgumentMatchers.any(LedgerEntry.class))).thenAnswer(i -> i.getArgument(0));
         ledgerService = new LedgerService(ledgerRepository, brandEconomicsRepository);
         ReflectionTestUtils.setField(ledgerService, "globalCommissionRate", new BigDecimal("0.18"));
         ReflectionTestUtils.setField(ledgerService, "holdDays", 7);
@@ -82,6 +83,9 @@ class LedgerServiceRefundSplitTest {
         when(ledgerRepository.findActivePaymentEntriesByOrderAndBrand(1L, 5L)).thenReturn(List.of());
         when(ledgerRepository.findActiveShippingEntriesByOrderAndBrand(1L, 5L))
                 .thenReturn(List.of(shippingEntry(new BigDecimal("4.99"))));
+
+        lenient().when(ledgerRepository.findHeldRevenueEligibleAt(anyLong(), anyLong()))
+                .thenReturn(Optional.of(LocalDateTime.now().plusDays(7))); // order still in the payout hold
 
         ledgerService.recordRefund(ord, new BigDecimal("104.99"), "full-cancel");
 

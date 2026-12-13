@@ -100,6 +100,7 @@ jobs:
               -e S3_BUCKET_ARTICLES="${{ env.S3_BUCKET_ARTICLES }}" \
               -e AWS_REGION="${{ env.AWS_REGION }}" \
               -e MOLLIE_API_KEY="${{ secrets.MOLLIE_API_KEY }}" \
+              -e ENUNAS_VAT_ID="${{ secrets.ENUNAS_VAT_ID }}" \
               -e OPENAI_API_KEY="${{ secrets.OPENAI_API_KEY }}" \
               -e MOLLIE_WEBHOOK_URL="${{ secrets.MOLLIE_WEBHOOK_URL }}" \
               -e GOOGLE_OAUTH_CLIENT_ID="${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}" \

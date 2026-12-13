@@ -20,6 +20,13 @@ class LedgerRepositoryAccountingAggregateTest {
 
     private LedgerEntry entry(LedgerEntryType type, BigDecimal total, BigDecimal commissionNet,
                               BigDecimal commissionVat, BigDecimal brandPayout, String externalRef) {
+        return entry(type, total, commissionNet, commissionVat, brandPayout, externalRef,
+                LedgerEntryStatus.PENDING_RELEASE);
+    }
+
+    private LedgerEntry entry(LedgerEntryType type, BigDecimal total, BigDecimal commissionNet,
+                              BigDecimal commissionVat, BigDecimal brandPayout, String externalRef,
+                              LedgerEntryStatus status) {
         return LedgerEntry.builder()
                 .brandPartnerId(1L)
                 .totalAmount(total)
@@ -30,10 +37,30 @@ class LedgerRepositoryAccountingAggregateTest {
                 .commissionRate(new BigDecimal("0.1800"))
                 .currency("EUR")
                 .entryType(type)
-                .status(LedgerEntryStatus.PENDING_RELEASE)
+                .status(status)
                 .payoutEligibleAt(LocalDateTime.now())
                 .externalReferenceId(externalRef)
                 .build();
+    }
+
+    private void available(LedgerEntryType type, String payout, String ref) {
+        ledgerRepository.save(entry(type, new BigDecimal(payout), BigDecimal.ZERO, BigDecimal.ZERO,
+                new BigDecimal(payout), ref, LedgerEntryStatus.AVAILABLE));
+    }
+
+    @Test
+    void payoutSplitKeepsShippingReversalsOutOfTheProductSum() {
+        available(LedgerEntryType.ORDER_PAYMENT, "100.00", null);
+        available(LedgerEntryType.SHIPPING_REVENUE, "5.00", null);
+        available(LedgerEntryType.REFUND_REVERSAL, "-100.00", "re_1");
+        available(LedgerEntryType.REFUND_REVERSAL, "-5.00", "re_1:SHIPPING");
+        available(LedgerEntryType.ORDER_PAYMENT, "50.00", null);
+        available(LedgerEntryType.SHIPPING_REVENUE, "4.00", null);
+
+        assertThat(ledgerRepository.sumAvailableProductForBrand(1L).orElseThrow())
+                .isEqualByComparingTo("50.00");
+        assertThat(ledgerRepository.sumAvailableShippingForBrand(1L).orElseThrow())
+                .isEqualByComparingTo("4.00");
     }
 
     @Test

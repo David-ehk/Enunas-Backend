@@ -66,3 +66,16 @@ _Avoid_: Assets, files
 **Confirmed media**:
 Uploaded Media that the platform has accepted as belonging to its product, Brand or Article; unconfirmed uploads are discarded after a day.
 _Avoid_: Saved upload, finished upload
+
+### Money
+
+**Payout hold**:
+The 7 days a Brand's share of a paid order waits before it can be paid out; the nightly release moves what is left after refunds to the payable balance.
+_Avoid_: Escrow, delay
+
+**Reversal**:
+The ledger row that takes back a Brand's share when money is refunded. While the order is still in the Payout hold, the Reversal waits in the hold too and is released with it; after the release it is taken from the payable balance, then becomes debt.
+_Avoid_: Negative payment, chargeback (a chargeback is the bank's, not ours)
+
+**Shipping reversal**:
+A Reversal of shipping money. Today recognised by the `:SHIPPING` suffix of its reference (see ISS-0052).

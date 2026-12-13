@@ -35,6 +35,7 @@ public class VatIdVerificationService {
 
     private final RestClient client;
     private final String ownVatId;
+    private final boolean enabled;
 
     public VatIdVerificationService(@Value("${app.tax.evatr-base-url}") String baseUrl,
                                     @Value("${app.tax.own-vat-id:}") String ownVatId) {
@@ -43,18 +44,26 @@ public class VatIdVerificationService {
         factory.setReadTimeout(Duration.ofSeconds(10));
         this.client = RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();
         this.ownVatId = ownVatId;
+        this.enabled = ownVatId != null && !ownVatId.isBlank();
+        if (!enabled) {
+            log.warn("VAT-ID verification disabled: app.tax.own-vat-id (ENUNAS_VAT_ID) is blank");
+        }
     }
 
     /**
      * Checks the brand's VAT ID and stores timestamp + raw answer on the (managed) entity; the
-     * caller persists. Skips silently when either VAT ID is missing.
+     * caller persists.
      *
+     * @throws ResponseStatusException 409 when Enunas' own or the brand's VAT ID is blank (nothing sent or stored)
      * @throws ResponseStatusException 502 when the service cannot be reached or gives no business answer (nothing stored)
      */
     public void verify(BrandPartner brand) {
-        if (ownVatId == null || ownVatId.isBlank() || brand.getVatId() == null || brand.getVatId().isBlank()) {
-            log.info("VAT-ID verification skipped for brand {}: own or brand VAT ID blank", brand.getId());
-            return;
+        if (!enabled) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Enunas' eigene USt-IdNr. ist nicht hinterlegt (ENUNAS_VAT_ID) – Prüfung nicht möglich.");
+        }
+        if (brand.getVatId() == null || brand.getVatId().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Brand hat keine USt-IdNr. hinterlegt.");
         }
         Map<String, String> request = new LinkedHashMap<>();
         request.put("anfragendeUstid", ownVatId);
@@ -84,7 +93,7 @@ public class VatIdVerificationService {
         try {
             verify(brand);
         } catch (ResponseStatusException e) {
-            // already logged in verify(); the admin can re-run POST /admin/brands/{id}/verify-vat-id
+            // 409 (missing VAT ID) is expected and silent; 502 is logged in verify(). The admin can re-run POST /admin/brands/{id}/verify-vat-id
         }
     }
 

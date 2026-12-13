@@ -168,6 +168,19 @@ public interface LedgerRepository extends JpaRepository<LedgerEntry, Long> {
            """)
     void markAsAvailable(@Param("ids") List<Long> ids);
 
+    /** Latest release date of this order's revenue for the brand that is still in the payout hold (ISS-0040). */
+    @Query("""
+           SELECT MAX(le.payoutEligibleAt) FROM LedgerEntry le
+           WHERE le.orderId = :orderId
+             AND le.brandPartnerId = :brandPartnerId
+             AND le.entryType IN (com.enunas.backend.ledger.LedgerEntryType.ORDER_PAYMENT,
+                                  com.enunas.backend.ledger.LedgerEntryType.SHIPPING_REVENUE)
+             AND le.status = com.enunas.backend.ledger.LedgerEntryStatus.PENDING_RELEASE
+             AND le.movedToAvailable = false
+           """)
+    Optional<LocalDateTime> findHeldRevenueEligibleAt(@Param("orderId") Long orderId,
+                                                      @Param("brandPartnerId") Long brandPartnerId);
+
     List<LedgerEntry> findByOrderIdOrderByCreatedAtAsc(Long orderId);
 
     // ===== Reconciliation (all-brand aggregates) =====
@@ -220,11 +233,11 @@ public interface LedgerRepository extends JpaRepository<LedgerEntry, Long> {
      * amount rather than re-deriving debt handling here, so this never has to agree in isolation
      * with BrandEconomics.payoutBalance (which is already net of any debt absorbed on release).
      */
-    @Query("SELECT SUM(le.brandPayout) FROM LedgerEntry le WHERE le.brandPartnerId = :brandId AND le.status = com.enunas.backend.ledger.LedgerEntryStatus.AVAILABLE AND le.entryType = com.enunas.backend.ledger.LedgerEntryType.SHIPPING_REVENUE")
+    @Query("SELECT SUM(le.brandPayout) FROM LedgerEntry le WHERE le.brandPartnerId = :brandId AND le.status = com.enunas.backend.ledger.LedgerEntryStatus.AVAILABLE AND (le.entryType = com.enunas.backend.ledger.LedgerEntryType.SHIPPING_REVENUE OR (le.entryType = com.enunas.backend.ledger.LedgerEntryType.REFUND_REVERSAL AND le.externalReferenceId LIKE '%:SHIPPING'))")
     Optional<BigDecimal> sumAvailableShippingForBrand(@Param("brandId") Long brandId);
 
     /** AVAILABLE-status product money (order payments net of refunds) for a brand — see above. */
-    @Query("SELECT SUM(le.brandPayout) FROM LedgerEntry le WHERE le.brandPartnerId = :brandId AND le.status = com.enunas.backend.ledger.LedgerEntryStatus.AVAILABLE AND le.entryType IN (com.enunas.backend.ledger.LedgerEntryType.ORDER_PAYMENT, com.enunas.backend.ledger.LedgerEntryType.REFUND_REVERSAL)")
+    @Query("SELECT SUM(le.brandPayout) FROM LedgerEntry le WHERE le.brandPartnerId = :brandId AND le.status = com.enunas.backend.ledger.LedgerEntryStatus.AVAILABLE AND (le.entryType = com.enunas.backend.ledger.LedgerEntryType.ORDER_PAYMENT OR (le.entryType = com.enunas.backend.ledger.LedgerEntryType.REFUND_REVERSAL AND (le.externalReferenceId IS NULL OR le.externalReferenceId NOT LIKE '%:SHIPPING')))")
     Optional<BigDecimal> sumAvailableProductForBrand(@Param("brandId") Long brandId);
 
     @Query("SELECT COUNT(le) > 0 FROM LedgerEntry le WHERE le.orderId = :orderId AND le.brandPartnerId = :brandId "

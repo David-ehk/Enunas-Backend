@@ -277,12 +277,16 @@ class SettlementAccountingReportIntegrationTest extends AbstractDiscountIntegrat
         String period = closedPeriod();
 
         // Deliberately inconsistent row: components sum to 119.00 but total_amount says 119.01.
+        // V57 forbids writing such a row today, so lift the rule for this one insert (as for old data).
+        jdbc.execute("ALTER TABLE ledger_entries DROP CONSTRAINT chk_ledger_amounts_add_up");
         jdbc.update(
                 "INSERT INTO ledger_entries (brand_partner_id, total_amount, platform_fee, brand_payout, " +
                 "commission_net, commission_vat, commission_rate, currency, entry_type, status, " +
                 "payout_eligible_at, moved_to_available, created_at) " +
                 "VALUES (?, 119.01, 18.00, 97.58, 18.00, 3.42, 0.18, 'EUR', 'ORDER_PAYMENT', 'PENDING_RELEASE', ?, false, ?)",
                 a.brand().getId(), LocalDateTime.now(), YearMonth.parse(period).atDay(10).atTime(12, 0));
+        jdbc.execute("ALTER TABLE ledger_entries ADD CONSTRAINT chk_ledger_amounts_add_up CHECK (commission_net IS NULL "
+                + "OR total_amount = commission_net + COALESCE(commission_vat, 0) + brand_payout) NOT VALID");
 
         Map<String, Object> report = getReport(admin, period);
 

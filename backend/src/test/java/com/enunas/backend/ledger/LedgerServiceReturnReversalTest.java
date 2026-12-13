@@ -31,6 +31,7 @@ class LedgerServiceReturnReversalTest {
 
     @BeforeEach
     void setUp() {
+        org.mockito.Mockito.lenient().when(ledgerRepository.save(org.mockito.ArgumentMatchers.any(LedgerEntry.class))).thenAnswer(i -> i.getArgument(0));
         ledgerService = new LedgerService(ledgerRepository, brandEconomicsRepository);
         ReflectionTestUtils.setField(ledgerService, "globalCommissionRate", new BigDecimal("0.18"));
         ReflectionTestUtils.setField(ledgerService, "holdDays", 7);
@@ -68,6 +69,9 @@ class LedgerServiceReturnReversalTest {
         when(ledgerRepository.findActiveShippingEntriesByOrderAndBrand(1L, 7L))
                 .thenReturn(List.of(shippingEntry(new BigDecimal("4.99"))));
 
+        lenient().when(ledgerRepository.findHeldRevenueEligibleAt(anyLong(), anyLong()))
+                .thenReturn(Optional.of(LocalDateTime.now().plusDays(7))); // order still in the payout hold
+
         ledgerService.recordReturnReversal(order(), 7L, quote("4.99"), "re_1");
 
         ArgumentCaptor<LedgerEntry> cap = ArgumentCaptor.forClass(LedgerEntry.class);
@@ -104,5 +108,40 @@ class LedgerServiceReturnReversalTest {
         ledgerService.recordReturnReversal(order(), 7L, quote("4.99"), "re_1");
 
         verify(ledgerRepository, never()).save(any(LedgerEntry.class));
+    }
+
+    @Test
+    void notHeld_debitsPayoutThenDebt_neverPending() {
+        BrandEconomics eco = BrandEconomics.builder().pendingBalance(new BigDecimal("50.00"))
+                .payoutBalance(new BigDecimal("100.00")).outstandingDebt(BigDecimal.ZERO).build();
+        when(brandEconomicsRepository.findByBrandPartner_Id(7L)).thenReturn(Optional.of(eco));
+        when(ledgerRepository.findActivePaymentEntriesByOrderAndBrand(1L, 7L)).thenReturn(List.of());
+        when(ledgerRepository.findHeldRevenueEligibleAt(1L, 7L)).thenReturn(Optional.empty());
+
+        ledgerService.recordReturnReversal(order(), 7L, quote("0"), "re_1");
+
+        assertThat(eco.getPendingBalance()).isEqualByComparingTo("50.00");
+        assertThat(eco.getPayoutBalance()).isEqualByComparingTo("0");
+        assertThat(eco.getOutstandingDebt()).isEqualByComparingTo("4.33");
+        ArgumentCaptor<LedgerEntry> cap = ArgumentCaptor.forClass(LedgerEntry.class);
+        verify(ledgerRepository).save(cap.capture());
+        assertThat(cap.getValue().getStatus()).isEqualTo(LedgerEntryStatus.REVERSED);
+    }
+
+    @Test
+    void held_reversalJoinsTheHold() {
+        LocalDateTime t = LocalDateTime.now().plusDays(3);
+        BrandEconomics eco = BrandEconomics.builder().pendingBalance(new BigDecimal("200.00")).build();
+        when(brandEconomicsRepository.findByBrandPartner_Id(7L)).thenReturn(Optional.of(eco));
+        when(ledgerRepository.findActivePaymentEntriesByOrderAndBrand(1L, 7L)).thenReturn(List.of());
+        when(ledgerRepository.findHeldRevenueEligibleAt(1L, 7L)).thenReturn(Optional.of(t));
+
+        ledgerService.recordReturnReversal(order(), 7L, quote("0"), "re_1");
+
+        ArgumentCaptor<LedgerEntry> cap = ArgumentCaptor.forClass(LedgerEntry.class);
+        verify(ledgerRepository).save(cap.capture());
+        assertThat(cap.getValue().getStatus()).isEqualTo(LedgerEntryStatus.PENDING_RELEASE);
+        assertThat(cap.getValue().getPayoutEligibleAt()).isEqualTo(t);
+        assertThat(eco.getPendingBalance()).isEqualByComparingTo("95.67");
     }
 }

@@ -9,10 +9,24 @@ covers repo-wide agent workflow only.
 
 ## Agent skills
 
-### Issue tracker
+### Company brain and issue tracker
 
-Issues live as GitHub issues in `David-ehk/Enunas-Backend`, managed with the
-`gh` CLI. See `docs/agents/issue-tracker.md`.
+Two brains, split by kind of knowledge:
+
+- **This repo + Claude's project memory:** how the code works — architecture,
+  money model, gotchas, test infrastructure.
+- **The Obsidian vault** at `C:\Users\david\OneDrive\Dokumente\Obsidian`:
+  what is decided, open or next for Enunas — decisions, legal/tax policies,
+  and **all issues** (`Business/Enunas AI Operating System/12_ISSUES/`). Don't
+  keep business state (open problems, pending decisions) in project memory;
+  put it in the vault.
+
+Issues live in the vault, not on GitHub. See `docs/agents/issue-tracker.md`.
+**When work in this session fixes an issue `ISS-xxxx`, update the vault in
+the same step, before reporting done** — resolve it if the fix is verified,
+or note the new state if it still needs a deploy or a user decision. New
+problems found in the code are filed there too. The vault's own rule "code is
+read only" applies to sessions started in the vault, not to this one.
 
 ### Domain docs
 
@@ -136,8 +150,8 @@ before shipping.
 
 `superpowers:finishing-a-development-branch` — decide how to integrate.
 
-`/to-spec` — file follow-up work as a GitHub issue with `ready-for-agent`.
-Needs the `gh` CLI (see Prerequisite below).
+`/to-spec` — file follow-up work as an issue in the vault (see
+`docs/agents/issue-tracker.md`). Resolve the vault issues this branch fixed.
 
 ## Bug workflow
 
@@ -169,7 +183,7 @@ environment — don't assume one does.
 | `/improve-codebase-architecture` | **Opus** (Sonnet if economizing) | Judgment-heavy but runs rarely, only on branches that touched architecture — cost is bounded by frequency, not by downgrading the model |
 | `verification-before-completion` | Sonnet/Haiku | Run commands, check output |
 | `finishing-a-development-branch` | Haiku/Sonnet | Mechanical decision tree |
-| `/to-spec` | Sonnet | Writes to `gh` |
+| `/to-spec` | Sonnet | Writes a vault issue |
 
 Two Opus picks in the review stack, not zero and not four: three same-tier
 passes miss the same things three ways. The heterogeneous mix (two bounded
@@ -205,9 +219,3 @@ vocabulary: module, interface, depth, seam, adapter, leverage, locality),
 Skills live in `.agents/skills/`, symlinked into `.claude/skills/`. See
 `.agents/skills/ATTRIBUTION.md` for upstream licensing and the one recorded
 modification (disabling `tdd`'s auto-invocation).
-
-## Prerequisite: gh CLI
-
-The issue-tracker workflow above assumes the `gh` CLI. It is **not currently
-installed** on this machine. Install with `winget install GitHub.cli`, then
-`gh auth login`, before using `/to-spec` or any issue operation.

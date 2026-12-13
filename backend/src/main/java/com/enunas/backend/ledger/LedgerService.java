@@ -20,6 +20,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -221,25 +222,16 @@ public class LedgerService {
         }
         List<LedgerEntry> originals = ledgerRepository.findActivePaymentEntriesByOrderAndBrand(order.getId(), brandId);
         BigDecimal net = quote.commissionNet(), vat = quote.commissionVat(), payout = quote.brandPayout();
-        ledgerRepository.save(LedgerEntry.builder()
-                .orderId(order.getId())
+        saveReversal(order, brandId, LedgerEntry.builder()
                 .orderItemId(quote.lines().get(0).orderItemId())
-                .brandPartnerId(brandId)
                 .totalAmount(net.add(vat).add(payout).negate())
                 .platformFee(net.negate())
                 .brandPayout(payout.negate())
                 .commissionNet(net.negate())
                 .commissionVat(vat.negate())
                 .commissionRate(originals.isEmpty() ? resolveBrandRate(brandId) : originals.get(0).getCommissionRate())
-                .currency(order.getCurrency())
-                .entryType(LedgerEntryType.REFUND_REVERSAL)
-                .status(LedgerEntryStatus.REVERSED)
-                .payoutEligibleAt(LocalDateTime.now())
-                .movedToAvailable(false)
                 .reversalOfEntryId(originals.isEmpty() ? null : originals.get(0).getId())
-                .externalReferenceId(refundId)
-                .build());
-        applyBrandDebit(brandId, payout);
+                .externalReferenceId(refundId));
         if (quote.shippingAmount().signum() > 0) {
             reverseShippingEntries(order, brandId, BigDecimal.ONE, refundId);
         }
@@ -271,25 +263,16 @@ public class LedgerService {
         }
         List<LedgerEntry> originals = ledgerRepository.findActivePaymentEntriesByOrderAndBrand(order.getId(), brandId);
 
-        ledgerRepository.save(LedgerEntry.builder()
-                .orderId(order.getId())
+        saveReversal(order, brandId, LedgerEntry.builder()
                 .orderItemId(items.get(0).getId())
-                .brandPartnerId(brandId)
                 .totalAmount(fee.add(vat).add(payout).negate())
                 .platformFee(fee.negate())
                 .brandPayout(payout.negate())
                 .commissionNet(fee.negate())
                 .commissionVat(vat.negate())
                 .commissionRate(items.get(0).getCommissionRate())
-                .currency(order.getCurrency())
-                .entryType(LedgerEntryType.REFUND_REVERSAL)
-                .status(LedgerEntryStatus.REVERSED)
-                .payoutEligibleAt(LocalDateTime.now())
-                .movedToAvailable(false)
                 .reversalOfEntryId(originals.isEmpty() ? null : originals.get(0).getId())
-                .externalReferenceId(refundId)
-                .build());
-        applyBrandDebit(brandId, payout);
+                .externalReferenceId(refundId));
         log.info("LedgerService: reversed {} cancelled item(s) exactly for orderId={} brandId={} payout={}",
                 items.size(), order.getId(), brandId, payout);
     }
@@ -357,27 +340,18 @@ public class LedgerService {
         List<LedgerEntry> originals = ledgerRepository
                 .findActivePaymentEntriesByOrderAndBrand(order.getId(), brandId);
 
-        LedgerEntry reversal = LedgerEntry.builder()
-                .orderId(order.getId())
+        LedgerEntry.LedgerEntryBuilder reversal = LedgerEntry.builder()
                 .orderItemId(originals.isEmpty() ? null : originals.get(0).getOrderItemId())
-                .brandPartnerId(brandId)
                 .totalAmount(platformPortion.add(vatPortion).add(brandPortion).negate())
                 .platformFee(platformPortion.negate())
                 .brandPayout(brandPortion.negate())
                 .commissionNet(platformPortion.negate())
                 .commissionVat(vatPortion.negate())
                 .commissionRate(rate)
-                .currency(order.getCurrency())
-                .entryType(LedgerEntryType.REFUND_REVERSAL)
-                .status(LedgerEntryStatus.REVERSED)
-                .payoutEligibleAt(LocalDateTime.now())
-                .movedToAvailable(false)
                 .reversalOfEntryId(originals.isEmpty() ? null : originals.get(0).getId())
-                .externalReferenceId(externalRefundId)
-                .build();
+                .externalReferenceId(externalRefundId);
 
-        ledgerRepository.save(reversal);
-        applyBrandDebit(brandId, brandPortion);
+        saveReversal(order, brandId, reversal);
         log.info("LedgerService: reversed product entry for orderId={} brandId={} amount={}",
                 order.getId(), brandId, brandPortion);
     }
@@ -397,42 +371,56 @@ public class LedgerService {
         BigDecimal reversedPortion = shippingAmount.multiply(fraction).setScale(2, RoundingMode.HALF_UP);
         if (reversedPortion.signum() == 0) return;
 
-        LedgerEntry reversal = LedgerEntry.builder()
-                .orderId(order.getId())
-                .brandPartnerId(brandId)
+        LedgerEntry.LedgerEntryBuilder reversal = LedgerEntry.builder()
                 .totalAmount(reversedPortion.negate())
                 .platformFee(BigDecimal.ZERO)
                 .brandPayout(reversedPortion.negate())
                 .commissionNet(BigDecimal.ZERO)
                 .commissionVat(BigDecimal.ZERO)
                 .commissionRate(BigDecimal.ZERO)
-                .currency(order.getCurrency())
-                .entryType(LedgerEntryType.REFUND_REVERSAL)
-                .status(LedgerEntryStatus.REVERSED)
-                .payoutEligibleAt(LocalDateTime.now())
-                .movedToAvailable(false)
                 .reversalOfEntryId(originals.get(0).getId())
-                .externalReferenceId(shippingRef(externalRefundId))
-                .build();
+                .externalReferenceId(shippingRef(externalRefundId));
 
-        ledgerRepository.save(reversal);
-        applyBrandDebit(brandId, reversedPortion);
+        saveReversal(order, brandId, reversal);
         log.info("LedgerService: reversed shipping entry for orderId={} brandId={} amount={}",
                 order.getId(), brandId, reversedPortion);
     }
 
+    // The ":SHIPPING" suffix is load-bearing: LedgerRepository.existsShippingReversal,
+    // sumAvailableShippingForBrand and sumAvailableProductForBrand match on it; changing it breaks
+    // the payout split. Replacing it with an explicit type is ISS-0052.
     private static String shippingRef(String externalRefundId) {
         return externalRefundId + ":SHIPPING";
     }
 
-    /** Debits {@code amount} from a brand's balances: pendingBalance → payoutBalance → outstandingDebt. */
-    private void applyBrandDebit(Long brandId, BigDecimal amount) {
+    /**
+     * Completes the builder with the invariant REFUND_REVERSAL fields (order, brand, currency, type),
+     * saves it and debits the brand where the order's money sits (ISS-0040).
+     * Revenue still held: the reversal joins the hold (PENDING_RELEASE, same date) so the release
+     * job nets it, and the debit comes from pendingBalance. Otherwise it is REVERSED and the debit
+     * skips pendingBalance, which holds other orders' money.
+     */
+    private void saveReversal(Order order, Long brandId, LedgerEntry.LedgerEntryBuilder builder) {
+        Optional<LocalDateTime> heldUntil = ledgerRepository.findHeldRevenueEligibleAt(order.getId(), brandId);
+        builder.orderId(order.getId()).brandPartnerId(brandId).currency(order.getCurrency())
+                .entryType(LedgerEntryType.REFUND_REVERSAL).movedToAvailable(false);
+        if (heldUntil.isPresent()) {
+            builder.status(LedgerEntryStatus.PENDING_RELEASE).payoutEligibleAt(heldUntil.get());
+        } else {
+            builder.status(LedgerEntryStatus.REVERSED).payoutEligibleAt(LocalDateTime.now());
+        }
+        LedgerEntry saved = ledgerRepository.save(builder.build());
+        applyBrandDebit(brandId, saved.getBrandPayout().negate(), heldUntil.isPresent());
+    }
+
+    /** Debits {@code amount}: pendingBalance (only if {@code held}) → payoutBalance → outstandingDebt. */
+    private void applyBrandDebit(Long brandId, BigDecimal amount, boolean held) {
         BrandEconomics eco = brandEconomicsRepository.findByBrandPartner_Id(brandId)
                 .orElseThrow(() -> new IllegalStateException(
                         "BrandEconomics missing for brand " + brandId + " — cannot record REFUND_REVERSAL"));
         BigDecimal remaining = amount;
 
-        if (eco.getPendingBalance().compareTo(BigDecimal.ZERO) > 0) {
+        if (held && eco.getPendingBalance().compareTo(BigDecimal.ZERO) > 0) {
             BigDecimal fromPending = remaining.min(eco.getPendingBalance());
             eco.setPendingBalance(eco.getPendingBalance().subtract(fromPending));
             remaining = remaining.subtract(fromPending);
@@ -556,7 +544,12 @@ public class LedgerService {
             }
 
             // Safety floor: pendingBalance may have been partially consumed by a concurrent refund
-            eco.setPendingBalance(eco.getPendingBalance().subtract(e.getValue()).max(BigDecimal.ZERO));
+            BigDecimal newPending = eco.getPendingBalance().subtract(e.getValue());
+            if (newPending.signum() < 0) {
+                log.warn("PayoutRelease: pendingBalance for brand {} would go below zero by {}; clipped",
+                        relBrandId, newPending.negate());
+            }
+            eco.setPendingBalance(newPending.max(BigDecimal.ZERO));
             eco.setPayoutBalance(eco.getPayoutBalance().add(amount));
             brandEconomicsRepository.save(eco);
         }

@@ -44,6 +44,7 @@ public class BrandPartnerResponseDto {
     private String vatIdVerificationResult;
     /** Derived from addressCountry (DE ⇒ true). Drives the Inland/Ausland badge + reverse charge. */
     private boolean domestic;
+    private boolean euBrand;
     private String legalName;
     private String addressStreet;
     private String addressPostalCode;
@@ -112,6 +113,7 @@ public class BrandPartnerResponseDto {
                 .vatIdVerifiedAt(brand.getVatIdVerifiedAt())
                 .vatIdVerificationResult(brand.getVatIdVerificationResult())
                 .domestic(brand.isDomestic())
+                .euBrand(brand.isEuEstablished())
                 .legalName(brand.getLegalName())
                 .addressStreet(brand.getAddressStreet())
                 .addressPostalCode(brand.getAddressPostalCode())
