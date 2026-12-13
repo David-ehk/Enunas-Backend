@@ -6,6 +6,9 @@ import com.enunas.backend.discount.integration.AbstractDiscountIntegrationTest;
 import com.enunas.backend.user.Role;
 import com.enunas.backend.user.User;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
@@ -126,6 +129,40 @@ class BrandPublicProfileIntegrationTest extends AbstractDiscountIntegrationTest 
                 "/brands/slug/{slug}/public-profile", String.class, "does-not-exist");
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+    }
+
+    /** The delivery days a brand sets drive the expected arrival date on its product pages. */
+    @SuppressWarnings("unchecked")
+    @Test
+    void deliveryDaysSetByTheBrand_reachItsOwnProfileAndThePublicOne() {
+        BrandPartner brand = seedActiveBrand();
+        HttpHeaders headers = auth(login(brand.getUser().getEmail(), "Brand123!"));
+        assertThat(publicShipping(brand).get("deliveryDays")).isNull();
+
+        ResponseEntity<Map> saved = rest.exchange("/brandpartner/me", HttpMethod.PATCH,
+                new HttpEntity<>(Map.of("avgShippingDays", 5), headers), Map.class);
+
+        assertThat(saved.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(deliveryDays(saved.getBody())).isEqualTo(5);
+        assertThat(deliveryDays(rest.exchange("/brandpartner/me", HttpMethod.GET,
+                new HttpEntity<>(headers), Map.class).getBody())).isEqualTo(5);
+        assertThat(publicShipping(brand).get("deliveryDays")).isEqualTo(5);
+
+        for (int days : new int[] {0, 61}) {
+            assertThat(rest.exchange("/brandpartner/me", HttpMethod.PATCH,
+                    new HttpEntity<>(Map.of("avgShippingDays", days), headers), String.class).getStatusCode())
+                    .as("days=%s", days).isEqualTo(HttpStatus.BAD_REQUEST);
+        }
+    }
+
+    private static Object deliveryDays(Map<?, ?> ownProfile) {
+        return ((Map<?, ?>) ownProfile.get("shippingProfile")).get("avgShippingDays");
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> publicShipping(BrandPartner brand) {
+        return (Map<String, Object>) rest.getForObject("/brands/{id}/public-profile", Map.class, brand.getId())
+                .get("shipping");
     }
 
     /** Regression guard: the original bug report — the authenticated-only lookup is untouched. */

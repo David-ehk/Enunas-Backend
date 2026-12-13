@@ -2,6 +2,8 @@ package com.enunas.backend.brandpartner;
 
 import com.enunas.backend.brandpartner.brandeconomics.BrandEconomics;
 import com.enunas.backend.brandpartner.brandeconomics.BrandEconomicsRepository;
+import com.enunas.backend.brandpartner.brandshippingprofile.BrandShippingProfile;
+import com.enunas.backend.brandpartner.brandshippingprofile.BrandShippingProfileRepository;
 import com.enunas.backend.brandpartner.dto.AdminBrandMasterDataDto;
 import com.enunas.backend.brandpartner.dto.BrandPartnerResponseDto;
 import com.enunas.backend.brandpartner.dto.BrandPublicProfileDto;
@@ -48,6 +50,7 @@ public class BrandPartnerService {
     private final BrandPartnerRepository brandPartnerRepository;
     private final BrandEconomicsRepository brandEconomicsRepository;
     private final ProductRepository productRepository;
+    private final BrandShippingProfileRepository brandShippingProfileRepository;
     private final UserRepository userRepository;
     private final BCryptPasswordEncoder passwordEncoder;
     private final ApplicationEventPublisher applicationEventPublisher;
@@ -228,7 +231,12 @@ public class BrandPartnerService {
     @Transactional(readOnly = true)
     @PreAuthorize("hasRole('BRAND_PARTNER')")
     public BrandPartnerResponseDto getMyProfile(User user) {
-        return BrandPartnerResponseDto.from(findByUser(user), mediaUrlResolver);
+        return ownProfile(findByUser(user));
+    }
+
+    private BrandPartnerResponseDto ownProfile(BrandPartner brand) {
+        return BrandPartnerResponseDto.from(brand, mediaUrlResolver,
+                brandShippingProfileRepository.findByBrandPartner_Id(brand.getId()).orElse(null));
     }
 
     @Transactional
@@ -283,7 +291,16 @@ public class BrandPartnerService {
         requireSellerIdentity(brand);
         safetyGuards.forEach(Runnable::run);
         reverifyIfVatIdChanged(brand, oldVatId);
-        return BrandPartnerResponseDto.from(brandPartnerRepository.save(brand), mediaUrlResolver);
+        if (dto.getAvgShippingDays() != null) saveDeliveryDays(brand, dto.getAvgShippingDays());
+        return ownProfile(brandPartnerRepository.save(brand));
+    }
+
+    /** Creating a profile here leaves shippingCost null, i.e. still the platform's default rate. */
+    private void saveDeliveryDays(BrandPartner brand, int days) {
+        BrandShippingProfile profile = brandShippingProfileRepository.findByBrandPartner_Id(brand.getId())
+                .orElseGet(() -> BrandShippingProfile.builder().brandPartner(brand).build());
+        profile.setAvgShippingDays(days);
+        brandShippingProfileRepository.save(profile);
     }
 
     @PreAuthorize("hasRole('BRAND_PARTNER')")

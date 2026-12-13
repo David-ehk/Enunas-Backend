@@ -7,6 +7,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
 
 import java.math.BigDecimal;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -69,7 +70,7 @@ class AdminShippingProfileIntegrationTest extends AbstractDiscountIntegrationTes
      * <p>Despite the PATCH verb this endpoint is not a partial update: {@code SetShippingProfileDto}
      * cannot distinguish "field absent from JSON" from "field explicitly null", so an omitted field
      * arrives as {@code null} and CLEARS the stored value. A second PATCH carrying only
-     * {@code avgShippingDays} therefore wipes a previously configured {@code shippingCost}, and the
+     * {@code originCountry} therefore wipes a previously configured {@code shippingCost}, and the
      * brand falls back to the platform GLOBAL_DEFAULT rate.
      *
      * <p>This test exists so that behaviour is an intentional, visible contract rather than a silent
@@ -89,26 +90,24 @@ class AdminShippingProfileIntegrationTest extends AbstractDiscountIntegrationTes
         // 1. Configure a real flat rate.
         ResponseEntity<Map> first = rest.exchange(
                 "/admin/brands/" + a.brand().getId() + "/shipping-profile", HttpMethod.PATCH,
-                new HttpEntity<>(Map.of("shippingCost", 9.99, "originCountry", "DE",
-                        "avgShippingDays", 2), auth(adminToken)), Map.class);
+                new HttpEntity<>(Map.of("shippingCost", 9.99, "originCountry", "DE"), auth(adminToken)), Map.class);
         assertThat(first.getStatusCode().value()).isEqualTo(200);
         assertThat(jdbc.queryForObject(
                 "SELECT shipping_cost FROM brand_shipping_profiles WHERE brand_id = ?",
                 BigDecimal.class, a.brand().getId())).isEqualByComparingTo("9.99");
 
-        // 2. Second PATCH sends ONLY avgShippingDays — shippingCost and originCountry are omitted.
+        // 2. Second PATCH sends ONLY originCountry — shippingCost is omitted.
         ResponseEntity<Map> second = rest.exchange(
                 "/admin/brands/" + a.brand().getId() + "/shipping-profile", HttpMethod.PATCH,
-                new HttpEntity<>(Map.of("avgShippingDays", 5), auth(adminToken)), Map.class);
+                new HttpEntity<>(Map.of("originCountry", "AT"), auth(adminToken)), Map.class);
         assertThat(second.getStatusCode().value()).isEqualTo(200);
 
         // 3. Full-replace: the omitted fields are now NULL, the sent one took effect.
         Map<String, Object> row = jdbc.queryForMap(
-                "SELECT shipping_cost, origin_country, avg_shipping_days " +
-                "FROM brand_shipping_profiles WHERE brand_id = ?", a.brand().getId());
+                "SELECT shipping_cost, origin_country FROM brand_shipping_profiles WHERE brand_id = ?",
+                a.brand().getId());
         assertThat(row.get("shipping_cost")).as("omitted field is cleared, not preserved").isNull();
-        assertThat(row.get("origin_country")).isNull();
-        assertThat(row.get("avg_shipping_days")).isEqualTo(5);
+        assertThat(row.get("origin_country")).isEqualTo("AT");
 
         // 4. Consequence: the brand now bills the platform GLOBAL_DEFAULT rate, not its own 9.99.
         long oid = orderId(postOrder(custToken, null, List.of(item(listingA, 1))));
@@ -141,5 +140,57 @@ class AdminShippingProfileIntegrationTest extends AbstractDiscountIntegrationTes
                 "SELECT count(*) FROM brand_shipping_profiles WHERE brand_id = ?",
                 Integer.class, a.brand().getId());
         assertThat(count).isEqualTo(0);
+    }
+
+    @Test
+    void adminBrandList_carriesTheStoredShippingProfile_othersDoNot() {
+        seedAdmin();
+        BrandFixture a = seedBrand("BrandA", "brand-a", "0.18");
+        seedBrand("BrandB", "brand-b", "0.18");
+        String adminToken = login("admin@it.local", "Admin123!");
+        rest.exchange("/admin/brands/" + a.brand().getId() + "/shipping-profile", HttpMethod.PATCH,
+                new HttpEntity<>(Map.of("shippingCost", 0, "freeShippingThreshold", 80, "originCountry", "AT"),
+                        auth(adminToken)), Map.class);
+
+        Map<?, ?> page = rest.exchange("/admin/brands", HttpMethod.GET,
+                new HttpEntity<>(auth(adminToken)), Map.class).getBody();
+        Map<String, Map<?, ?>> profiles = new HashMap<>();
+        for (Object o : (List<?>) page.get("content")) {
+            Map<?, ?> brand = (Map<?, ?>) o;
+            profiles.put((String) brand.get("brandName"), (Map<?, ?>) brand.get("shippingProfile"));
+        }
+
+        Map<?, ?> stored = profiles.get("BrandA");
+        assertThat(stored).isNotNull();
+        assertThat(((Number) stored.get("shippingCost")).doubleValue()).isZero();
+        assertThat(((Number) stored.get("freeShippingThreshold")).doubleValue()).isEqualTo(80.0);
+        assertThat(stored.get("originCountry")).isEqualTo("AT");
+        // No profile row: the object is there, so "not set" differs from "not sent".
+        assertThat(profiles.get("BrandB")).isNotNull();
+        assertThat(profiles.get("BrandB").get("shippingCost")).isNull();
+
+        Map<?, ?> seenByOtherBrand = rest.exchange("/brandpartner/" + a.brand().getId(), HttpMethod.GET,
+                new HttpEntity<>(auth(login("brand-b@it.local", "Brand123!"))), Map.class).getBody();
+        assertThat(seenByOtherBrand.get("brandName")).isEqualTo("BrandA");
+        assertThat(seenByOtherBrand.containsKey("shippingProfile")).isFalse();
+    }
+
+    /** Delivery days belong to the brand: the admin's full-replace save neither clears nor sets them. */
+    @Test
+    void adminSave_keepsTheDeliveryDaysTheBrandSet() {
+        seedAdmin();
+        BrandFixture a = seedBrand("BrandA", "brand-a", "0.18");
+        String adminToken = login("admin@it.local", "Admin123!");
+        rest.exchange("/brandpartner/me", HttpMethod.PATCH,
+                new HttpEntity<>(Map.of("avgShippingDays", 5), auth(login("brand-a@it.local", "Brand123!"))), Map.class);
+
+        ResponseEntity<Map> resp = rest.exchange("/admin/brands/" + a.brand().getId() + "/shipping-profile",
+                HttpMethod.PATCH, new HttpEntity<>(Map.of("shippingCost", 3.50, "avgShippingDays", 9),
+                        auth(adminToken)), Map.class);
+
+        assertThat(resp.getStatusCode().value()).isEqualTo(200);
+        assertThat(jdbc.queryForObject("SELECT avg_shipping_days FROM brand_shipping_profiles WHERE brand_id = ?",
+                Integer.class, a.brand().getId())).isEqualTo(5);
+        assertThat(((Map<?, ?>) resp.getBody().get("shippingProfile")).get("avgShippingDays")).isEqualTo(5);
     }
 }

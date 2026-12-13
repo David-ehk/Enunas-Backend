@@ -95,11 +95,9 @@ public class ProductListing {
     public int hashCode() {
         return getClass().hashCode();
     }
+    /** The sale price if set, else the list price. "No sale" is null only: the database forbids 0 (V56). */
     public BigDecimal getCurrentPrice() {
-        if (discountPrice != null && discountPrice.compareTo(BigDecimal.ZERO) > 0) {
-            return discountPrice;
-        }
-        return price;
+        return discountPrice != null ? discountPrice : price;
     }
 
     /** Customer-facing gross used to build an order line: the sale gross if on sale, else the regular gross. */
@@ -109,10 +107,7 @@ public class ProductListing {
 
     /** Net counterpart of {@link #getEffectiveGross()} — the discount net if on sale, else the regular net. */
     public BigDecimal getEffectiveNet() {
-        if (discountPrice != null && discountPrice.compareTo(BigDecimal.ZERO) > 0) {
-            return discountPriceNet;
-        }
-        return priceNet;
+        return discountPrice != null ? discountPriceNet : priceNet;
     }
 
     // Convenience: Ist das Listing aktuell aktiv?

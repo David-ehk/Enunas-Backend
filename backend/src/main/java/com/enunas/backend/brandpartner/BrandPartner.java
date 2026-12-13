@@ -1,5 +1,6 @@
 package com.enunas.backend.brandpartner;
 
+import com.enunas.backend.common.EuCountries;
 import com.enunas.backend.product.EconomicOperators;
 import com.enunas.backend.product.Product;
 import com.enunas.backend.user.User;
@@ -222,6 +223,15 @@ public class BrandPartner {
     /** Country that decides EU establishment: business address, else the legacy onboarding country. */
     public String establishmentCountry() {
         return addressCountry != null && !addressCountry.isBlank() ? addressCountry : country;
+    }
+
+    public boolean isEuEstablished() {
+        return EuCountries.isEu(establishmentCountry());
+    }
+
+    /** GPSR fields a product without its own data would still lack; empty = the brand can create products. */
+    public List<String> missingSafetyDefaults() {
+        return getOperators().normalized().missingFields(isEuEstablished());
     }
 
     /**

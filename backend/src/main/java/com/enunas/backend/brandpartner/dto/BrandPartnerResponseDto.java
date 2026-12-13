@@ -3,13 +3,16 @@ package com.enunas.backend.brandpartner.dto;
 import com.enunas.backend.brandpartner.BrandPartner;
 import com.enunas.backend.brandpartner.BrandReturnAddress;
 import com.enunas.backend.brandpartner.BrandStatus;
+import com.enunas.backend.brandpartner.brandshippingprofile.BrandShippingProfile;
 import com.enunas.backend.media.storage.MediaUrlResolver;
 import com.enunas.backend.product.EconomicOperators;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import lombok.Builder;
 import lombok.Getter;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Getter
 @Builder
@@ -61,8 +64,13 @@ public class BrandPartnerResponseDto {
     /** GPSR defaults, overridable per product. */
     @JsonUnwrapped
     private EconomicOperators operators;
+    /** GPSR defaults still missing, same rule as the create gate; empty = the brand can create products. */
+    private List<String> missingSafetyDefaults;
     /** Whether the brand is emailed about each new paid order with its items. */
     private boolean notifyNewOrders;
+    /** Sent to the brand itself and to admins (see the three-argument {@code from}); omitted elsewhere. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private ShippingProfileDto shippingProfile;
     private BrandStatus status;
     private boolean approved;
     private Long userId;
@@ -71,6 +79,16 @@ public class BrandPartnerResponseDto {
     private LocalDateTime updatedAt;
 
     public static BrandPartnerResponseDto from(BrandPartner brand, MediaUrlResolver mediaUrlResolver) {
+        return builderFrom(brand, mediaUrlResolver).build();
+    }
+
+    /** With the stored shipping profile ({@code null} = none yet): for the brand itself and admins only. */
+    public static BrandPartnerResponseDto from(BrandPartner brand, MediaUrlResolver mediaUrlResolver,
+                                               BrandShippingProfile shippingProfile) {
+        return builderFrom(brand, mediaUrlResolver).shippingProfile(ShippingProfileDto.of(shippingProfile)).build();
+    }
+
+    private static BrandPartnerResponseDtoBuilder builderFrom(BrandPartner brand, MediaUrlResolver mediaUrlResolver) {
         return BrandPartnerResponseDto.builder()
                 .id(brand.getId())
                 .brandName(brand.getBrandName())
@@ -107,13 +125,13 @@ public class BrandPartnerResponseDto {
                 .returnInstructions(brand.getReturnInstructions())
                 .effectiveReturnAddress(BrandReturnAddress.of(brand).formatted())
                 .operators(brand.getOperators())
+                .missingSafetyDefaults(brand.missingSafetyDefaults())
                 .notifyNewOrders(brand.isNotifyNewOrders())
                 .status(brand.getStatus())
                 .approved(brand.isApproved())
                 .userId(brand.getUser() != null ? brand.getUser().getId() : null)
                 .userEmail(brand.getUser() != null ? brand.getUser().getEmail() : null)
                 .createdAt(brand.getCreatedAt())
-                .updatedAt(brand.getUpdatedAt())
-                .build();
+                .updatedAt(brand.getUpdatedAt());
     }
 }

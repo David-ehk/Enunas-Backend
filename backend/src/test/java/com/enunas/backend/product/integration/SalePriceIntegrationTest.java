@@ -10,6 +10,7 @@ import com.enunas.backend.product.productlisting.ProductListing;
 import com.enunas.backend.product.productlisting.ProductListingRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.ResponseEntity;
 
 import java.math.BigDecimal;
@@ -17,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * The storefront needs two numbers to render a sale: what the customer pays, and the price it was
@@ -134,20 +136,18 @@ class SalePriceIntegrationTest extends AbstractDiscountIntegrationTest {
         assertThat(new BigDecimal(dear.get("originalPrice").toString())).isEqualByComparingTo("120.00");
     }
 
-    /** A zero discountPrice is not a sale — the guard in ProductListing.getCurrentPrice(). */
-    @SuppressWarnings("unchecked")
+    /** "No sale" is null only: a stored 0 would be copied into new listings and rejected there (V56). */
     @Test
-    void zeroDiscountPrice_isNotTreatedAsASale() {
+    void theDatabaseRefusesAZeroSalePrice() {
         BrandPartner brand = seedBrand("Alpha", "alpha", "0.15").brand();
         long listing = seedListing(brand, brand.getUser(), "89.95", 5);
-        putOnSale(listing, "0.00");
 
-        List<Map<String, Object>> listings = rest.getForObject(
-                "/products/" + productIdOfListing(listing) + "/listings", List.class);
-
-        assertThat(new BigDecimal(listings.get(0).get("currentPrice").toString()))
-                .isEqualByComparingTo("89.95");
-        assertThat(listings.get(0).get("originalPrice")).isNull();
+        for (String column : List.of("discount_price", "discount_price_net")) {
+            assertThatThrownBy(() ->
+                            jdbc.update("UPDATE listings SET " + column + " = 0 WHERE id = ?", listing))
+                    .as(column)
+                    .isInstanceOf(DataIntegrityViolationException.class);
+        }
     }
 
     // ===== 0 < discountPrice < price =====

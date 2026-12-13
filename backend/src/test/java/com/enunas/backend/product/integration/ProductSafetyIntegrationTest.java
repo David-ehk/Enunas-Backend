@@ -221,6 +221,33 @@ class ProductSafetyIntegrationTest extends AbstractDiscountIntegrationTest {
         }
     }
 
+    /** The dashboard reads this instead of re-deriving the rule; it must match the create gate. */
+    @Test
+    @SuppressWarnings("unchecked")
+    void ownProfileListsMissingDefaults_withTheSameCountryFallbackAsTheCreateGate() {
+        BrandFixture brand = seedBrand("Acme", "acme", "0.15");
+        long id = brand.brand().getId();
+        String token = login("acme@it.local", "Brand123!");
+        java.util.function.Supplier<List<String>> missing = () -> (List<String>) rest.exchange(
+                "/brandpartner/me", HttpMethod.GET, new HttpEntity<>(auth(token)), Map.class)
+                .getBody().get("missingSafetyDefaults");
+
+        // No address country: the registration country decides, as in Product#missingSafetyFields.
+        jdbc.update("UPDATE brand_partners SET address_country = NULL, country = 'US' WHERE id = ?", id);
+        assertThat(missing.get()).containsExactly("manufacturerName", "manufacturerAddress", "manufacturerEmail",
+                "euResponsibleName", "euResponsibleAddress", "euResponsibleEmail");
+
+        jdbc.update("UPDATE brand_partners SET country = 'DE' WHERE id = ?", id);
+        assertThat(missing.get()).containsExactly("manufacturerName", "manufacturerAddress", "manufacturerEmail");
+
+        jdbc.update("UPDATE brand_partners SET manufacturer_name = 'Acme GmbH', manufacturer_address = ' ', " +
+                "manufacturer_email = 'info@acme.example' WHERE id = ?", id);
+        assertThat(missing.get()).as("blank counts as missing").containsExactly("manufacturerAddress");
+
+        jdbc.update("UPDATE brand_partners SET manufacturer_address = 'Musterweg 1' WHERE id = ?", id);
+        assertThat(missing.get()).isEmpty();
+    }
+
     private void asUser(User user, Runnable action) {
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities()));

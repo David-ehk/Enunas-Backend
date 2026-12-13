@@ -55,6 +55,11 @@ public class EconomicOperators {
                 pick(euResponsibleEmail, defaults.euResponsibleEmail));
     }
 
+    /** A copy with blank fields as null, the form {@link #missingFields} checks. */
+    public EconomicOperators normalized() {
+        return resolveOver(new EconomicOperators());
+    }
+
     /** JSON names of required-but-null fields; EU-responsible only required outside the EU. */
     public List<String> missingFields(boolean euEstablished) {
         List<String> missing = new ArrayList<>();

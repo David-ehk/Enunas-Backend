@@ -30,8 +30,11 @@ public class BrandPublicProfileDto {
     private String country;
     private Shipping shipping;
 
-    /** What the storefront shows next to the brand: flat rate and the free-shipping threshold (null = none). */
-    public record Shipping(BigDecimal cost, BigDecimal freeShippingThreshold) {}
+    /**
+     * What the storefront shows next to the brand: flat rate, the free-shipping threshold (null = none)
+     * and the delivery time in working days (null = the brand has not set one).
+     */
+    public record Shipping(BigDecimal cost, BigDecimal freeShippingThreshold, Integer deliveryDays) {}
 
     public static BrandPublicProfileDto from(BrandPartner brand, MediaUrlResolver mediaUrlResolver, Shipping shipping) {
         return BrandPublicProfileDto.builder()

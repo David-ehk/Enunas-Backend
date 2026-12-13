@@ -14,12 +14,9 @@ import java.math.BigDecimal;
 public record ListingPriceRow(Long productId, BigDecimal price, BigDecimal discountPrice,
                               BigDecimal referencePrice) {
 
-    /**
-     * What a customer actually pays for this listing. Mirrors {@link ProductListing#getCurrentPrice()}
-     * exactly, including its {@code > 0} test — a zero or negative discountPrice is not a sale.
-     */
+    /** What a customer actually pays for this listing; mirrors {@link ProductListing#getCurrentPrice()}. */
     public BigDecimal current() {
-        return discountPrice != null && discountPrice.compareTo(BigDecimal.ZERO) > 0 ? discountPrice : price;
+        return discountPrice != null ? discountPrice : price;
     }
 
     /** True when {@link #current()} is below the lowest price of the 30 days before the sale. */

@@ -33,6 +33,7 @@ class BrandPartnerMediaServiceTest {
     @Mock private BrandEconomicsRepository brandEconomicsRepository;
     @Mock private com.enunas.backend.product.ProductRepository productRepository;
     @Mock private UserRepository userRepository;
+    @Mock private com.enunas.backend.brandpartner.brandshippingprofile.BrandShippingProfileRepository brandShippingProfileRepository;
     @Mock private BCryptPasswordEncoder passwordEncoder;
     @Mock private EmailService emailService;
     @Mock private MediaStorageService mediaStorageService;

@@ -55,10 +55,11 @@ public class FlatRateShippingCostService implements ShippingCostService {
         return hasOwnRate(p) ? p.getShippingCost() : defaultRate;
     }
 
-    /** What the storefront shows next to a brand: its flat rate and free-shipping threshold (null = none). */
+    /** What the storefront shows next to a brand: flat rate, free-shipping threshold and delivery days (null = none). */
     public BrandPublicProfileDto.Shipping publicTerms(Long brandId) {
         BrandShippingProfile p = brandShippingProfileRepository.findByBrandPartner_Id(brandId).orElse(null);
-        return new BrandPublicProfileDto.Shipping(flatRateFor(p), p != null ? p.getFreeShippingThreshold() : null);
+        if (p == null) return new BrandPublicProfileDto.Shipping(defaultRate, null, null);
+        return new BrandPublicProfileDto.Shipping(flatRateFor(p), p.getFreeShippingThreshold(), p.getAvgShippingDays());
     }
 
     @Override

@@ -1,6 +1,5 @@
 package com.enunas.backend.product;
 
-import com.enunas.backend.common.EuCountries;
 import com.enunas.backend.sizechart.Fit;
 import com.enunas.backend.sizechart.GarmentKind;
 import com.enunas.backend.sizechart.SizeChart;
@@ -268,7 +267,7 @@ public class Product {
 
     /** GPSR fields still missing after the brand fallback; empty = complete (approval gate). */
     public List<String> missingSafetyFields() {
-        return resolvedOperators().missingFields(EuCountries.isEu(brand.establishmentCountry()));
+        return resolvedOperators().missingFields(brand.isEuEstablished());
     }
 
     /** GPSR Art. 19: no offer without manufacturer data. */

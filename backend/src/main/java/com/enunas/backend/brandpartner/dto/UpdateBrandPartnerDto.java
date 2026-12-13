@@ -5,6 +5,8 @@ import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import jakarta.validation.Valid;
 import com.enunas.backend.validation.NoHtml;
 import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
@@ -105,6 +107,11 @@ public class UpdateBrandPartnerDto {
 
     // Email on every new paid order with this brand's items; null = keep current.
     private Boolean notifyNewOrders;
+
+    /** Delivery time in working days, shown as the expected arrival date; null = keep current. */
+    @Min(1)
+    @Max(60)
+    private Integer avgShippingDays;
 
     @JsonUnwrapped
     @Valid
