@@ -64,7 +64,7 @@ class MediaPurposeTest {
     @Test
     void maxBytes_matchSpecTable() {
         assertThat(MediaPurpose.PRODUCT_IMAGE.maxBytes()).isEqualTo(10L * 1024 * 1024);
-        assertThat(MediaPurpose.PRODUCT_VIDEO.maxBytes()).isEqualTo(200L * 1024 * 1024);
+        assertThat(MediaPurpose.PRODUCT_VIDEO.maxBytes()).isEqualTo(30L * 1024 * 1024);
         assertThat(MediaPurpose.VIDEO_THUMB.maxBytes()).isEqualTo(2L * 1024 * 1024);
         assertThat(MediaPurpose.BRAND_LOGO.maxBytes()).isEqualTo(5L * 1024 * 1024);
         assertThat(MediaPurpose.BRAND_HERO.maxBytes()).isEqualTo(10L * 1024 * 1024);

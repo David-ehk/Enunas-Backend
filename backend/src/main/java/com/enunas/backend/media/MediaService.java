@@ -186,6 +186,10 @@ public class MediaService {
     @Transactional
     public ProductVideoResponseDto addVideo(Long productId, ProductVideoDto dto, User owner) {
         Product product = findProductAndVerifyOwnership(productId, owner);
+        // ponytail: check-then-insert, two parallel requests could both pass; unique index on product_id if it happens.
+        if (videoRepository.existsByProductId(productId)) {
+            throw new IllegalStateException("Dieses Produkt hat bereits ein Video. Bitte zuerst das alte löschen.");
+        }
         mediaStorageService.verifyUploaded(dto.getStorageKey(), MediaPurpose.PRODUCT_VIDEO, productId);
         if (dto.getThumbnailStorageKey() != null) {
             mediaStorageService.verifyUploaded(dto.getThumbnailStorageKey(), MediaPurpose.VIDEO_THUMB, productId);
@@ -212,6 +216,19 @@ public class MediaService {
         ProductVideo video = videoRepository.findById(videoId)
                 .orElseThrow(() -> new ProductNotFoundException("Video not found with id: " + videoId));
         verifyProductOwnership(video.getProduct(), owner);
+        removeVideo(video);
+    }
+
+    /** Moderation: no ownership check, the caller is restricted to admins. */
+    @Transactional
+    public void deleteVideoAsAdmin(Long productId, Long videoId) {
+        ProductVideo video = videoRepository.findById(videoId)
+                .filter(v -> v.getProduct().getId().equals(productId))
+                .orElseThrow(() -> new ProductNotFoundException("Video not found with id: " + videoId));
+        removeVideo(video);
+    }
+
+    private void removeVideo(ProductVideo video) {
         mediaStorageService.deleteAfterCommit(video.getStorageKey());
         mediaStorageService.deleteAfterCommit(video.getThumbnailStorageKey());
         videoRepository.delete(video);

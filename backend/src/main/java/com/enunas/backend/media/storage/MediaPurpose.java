@@ -13,7 +13,7 @@ public enum MediaPurpose {
     PRODUCT_IMAGE(Scope.PRODUCT, "products/%d/images/", "",
             imageTypes(), 10L * 1024 * 1024),
     PRODUCT_VIDEO(Scope.PRODUCT, "products/%d/videos/", "",
-            Set.of("video/mp4", "video/webm"), 200L * 1024 * 1024),
+            Set.of("video/mp4", "video/webm"), 30L * 1024 * 1024),
     VIDEO_THUMB(Scope.PRODUCT, "products/%d/videos/", "-t",
             imageTypes(), 2L * 1024 * 1024),
     BRAND_LOGO(Scope.BRAND, "brands/%d/logo/", "",

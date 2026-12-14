@@ -58,6 +58,7 @@ public class AdminController {
     private final OrderService orderService;
     private final BrandPartnerService brandPartnerService;
     private final OrderItemCancellationService orderItemCancellationService;
+    private final com.enunas.backend.media.MediaService mediaService;
 
     // ===== Brand-partner moderation =====
 
@@ -188,6 +189,12 @@ public class AdminController {
     @DeleteMapping("/products/{productId}")
     public ResponseEntity<Void> deleteProduct(@PathVariable Long productId) {
         adminService.deleteProduct(productId);
+        return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/products/{productId}/videos/{videoId}")
+    public ResponseEntity<Void> deleteProductVideo(@PathVariable Long productId, @PathVariable Long videoId) {
+        mediaService.deleteVideoAsAdmin(productId, videoId);
         return ResponseEntity.noContent().build();
     }
 

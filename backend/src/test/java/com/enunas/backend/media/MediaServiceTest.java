@@ -97,6 +97,44 @@ class MediaServiceTest {
     }
 
     @Test
+    void addVideo_secondVideo_isRefused() {
+        when(productRepository.findById(42L)).thenReturn(Optional.of(product));
+        when(videoRepository.existsByProductId(42L)).thenReturn(true);
+
+        ProductVideoDto dto = new ProductVideoDto();
+        dto.setStorageKey("products/42/videos/abc.mp4");
+
+        assertThatThrownBy(() -> mediaService.addVideo(42L, dto, owner))
+                .isInstanceOf(IllegalStateException.class);
+        verify(videoRepository, never()).save(any(ProductVideo.class));
+    }
+
+    @Test
+    void deleteVideoAsAdmin_removesRowAndBothObjects() {
+        ProductVideo video = ProductVideo.builder().id(8L).product(product)
+                .storageKey("products/42/videos/abc.mp4")
+                .thumbnailStorageKey("products/42/videos/abc-t.jpg").build();
+        when(videoRepository.findById(8L)).thenReturn(Optional.of(video));
+
+        mediaService.deleteVideoAsAdmin(42L, 8L);
+
+        verify(mediaStorageService).deleteAfterCommit("products/42/videos/abc.mp4");
+        verify(mediaStorageService).deleteAfterCommit("products/42/videos/abc-t.jpg");
+        verify(videoRepository).delete(video);
+    }
+
+    @Test
+    void deleteVideoAsAdmin_videoOfAnotherProduct_isNotFound() {
+        ProductVideo video = ProductVideo.builder().id(8L).product(Product.builder().id(77L).build())
+                .storageKey("products/77/videos/abc.mp4").build();
+        when(videoRepository.findById(8L)).thenReturn(Optional.of(video));
+
+        assertThatThrownBy(() -> mediaService.deleteVideoAsAdmin(42L, 8L))
+                .isInstanceOf(com.enunas.backend.exception.ProductNotFoundException.class);
+        verify(videoRepository, never()).delete(any(ProductVideo.class));
+    }
+
+    @Test
     void deleteImage_deletesFromStorageAndRepository() {
         ProductImage image = ProductImage.builder().id(5L).product(product)
                 .storageKey("products/42/images/abc.jpg").build();

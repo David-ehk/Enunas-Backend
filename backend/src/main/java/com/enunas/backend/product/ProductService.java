@@ -48,6 +48,8 @@ public class ProductService {
     private final ProductVariantService variantService;
     private final BrandPartnerRepository brandPartnerRepository;
     private final MediaUrlResolver mediaUrlResolver;
+    private final com.enunas.backend.media.storage.MediaStorageService mediaStorageService;
+    private final com.enunas.backend.media.ProductVideoRepository productVideoRepository;
     private final OrderItemRepository orderItemRepository;
     private final SizeChartService sizeChartService;
 
@@ -315,6 +317,13 @@ public class ProductService {
     @Transactional
     public void purgeProduct(Product product) {
         Long id = product.getId();
+
+        // The video rows go with the product by cascade; their files do not.
+        // Queried, not product.getVideos(): callers may pass a detached product.
+        productVideoRepository.findByProductId(id).forEach(video -> {
+            mediaStorageService.deleteAfterCommit(video.getStorageKey());
+            mediaStorageService.deleteAfterCommit(video.getThumbnailStorageKey());
+        });
 
         for (Product referrer : productRepository.findReferencingCompleteTheLook(id)) {
             referrer.getCompleteTheLookProducts().remove(product);

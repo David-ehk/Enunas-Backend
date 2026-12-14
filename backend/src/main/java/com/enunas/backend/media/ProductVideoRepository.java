@@ -10,5 +10,7 @@ public interface ProductVideoRepository extends JpaRepository<ProductVideo, Long
 
     List<ProductVideo> findByProductId(Long productId);
 
+    boolean existsByProductId(Long productId);
+
     void deleteByProductId(Long productId);
 }

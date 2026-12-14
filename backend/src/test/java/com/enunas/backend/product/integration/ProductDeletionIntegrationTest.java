@@ -4,6 +4,7 @@ import com.enunas.backend.admin.AdminService;
 import com.enunas.backend.brandpartner.BrandPartner;
 import com.enunas.backend.discount.integration.AbstractDiscountIntegrationTest;
 import com.enunas.backend.exception.ErrorCode;
+import com.enunas.backend.media.storage.MediaStorageService;
 import com.enunas.backend.product.Product;
 import com.enunas.backend.product.ProductStatus;
 import com.enunas.backend.product.dto.UpdateProductDto;
@@ -19,12 +20,14 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.verify;
 
 /**
  * Deleting and archiving a product, end to end.
@@ -40,6 +43,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ProductDeletionIntegrationTest extends AbstractDiscountIntegrationTest {
 
     @Autowired private AdminService adminService;
+    @MockitoSpyBean private MediaStorageService mediaStorageService;
 
     // ===== The delete route =====
 
@@ -141,6 +145,21 @@ class ProductDeletionIntegrationTest extends AbstractDiscountIntegrationTest {
         assertThat(productCount(productId)).isZero();
         assertThat(colourCount(productId)).isZero();
         assertThat(imageCount(productId)).isZero();
+    }
+
+    @Test
+    void deletingAProductRemovesItsVideoFromStorage() {
+        BrandFixture brand = seedBrand("Acme", "acme", "0.18");
+        long productId = seedProductWithVariants(brand.brand(), brand.user(), 1);
+        jdbc.update("INSERT INTO product_videos (product_id, storage_key, thumbnail_storage_key, created_at) "
+                + "VALUES (?, 'products/v.mp4', 'products/v-t.jpg', now())", productId);
+        String token = login("acme@it.local", "Brand123!");
+
+        ResponseEntity<Map> resp = delete("/products/delete/" + productId, token);
+
+        assertThat(resp.getStatusCode()).as("body: %s", resp.getBody()).isEqualTo(HttpStatus.NO_CONTENT);
+        verify(mediaStorageService).deleteAfterCommit("products/v.mp4");
+        verify(mediaStorageService).deleteAfterCommit("products/v-t.jpg");
     }
 
     @Test
