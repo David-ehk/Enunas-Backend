@@ -4,6 +4,7 @@ import jakarta.persistence.*;
 import lombok.*;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Entity
@@ -86,6 +87,10 @@ public class LedgerEntry {
     // Mollie refund ID (re_xxx) for REFUND_REVERSAL; bank transfer reference for PAYOUT_TRANSFER.
     @Column(name = "external_reference_id")
     private String externalReferenceId;
+
+    // Accounting day in Europe/Berlin, set by LedgerService from the injected Clock.
+    @Column(name = "booking_date", nullable = false)
+    private LocalDate bookingDate;
 
     @Column(updatable = false, nullable = false)
     private LocalDateTime createdAt;

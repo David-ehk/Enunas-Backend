@@ -22,7 +22,7 @@ class LedgerRepositoryPaidOrderCountTest {
         return LedgerEntry.builder().orderId(orderId).brandPartnerId(1L)
                 .totalAmount(BigDecimal.TEN).platformFee(BigDecimal.ONE).brandPayout(BigDecimal.TEN)
                 .commissionRate(new BigDecimal("0.1800")).currency("EUR").entryType(type)
-                .status(LedgerEntryStatus.PENDING_RELEASE).payoutEligibleAt(LocalDateTime.now()).build();
+                .status(LedgerEntryStatus.PENDING_RELEASE).payoutEligibleAt(LocalDateTime.now()).bookingDate(LocalDate.of(2026, 12, 18)).build();
     }
 
     @Test

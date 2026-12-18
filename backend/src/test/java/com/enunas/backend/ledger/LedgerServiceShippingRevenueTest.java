@@ -30,7 +30,7 @@ class LedgerServiceShippingRevenueTest {
 
     @BeforeEach
     void setUp() {
-        ledgerService = new LedgerService(ledgerRepository, brandEconomicsRepository);
+        ledgerService = new LedgerService(ledgerRepository, brandEconomicsRepository, java.time.Clock.systemUTC());
         ReflectionTestUtils.setField(ledgerService, "globalCommissionRate", new BigDecimal("0.18"));
         ReflectionTestUtils.setField(ledgerService, "holdDays", 7);
     }

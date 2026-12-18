@@ -98,11 +98,7 @@ public class ReconciliationService {
                 brandId, revenueEntries, payoutsSent, pendingLedger, availableLedger, outstandingDebt);
 
         // Includes shipping revenue by design — lifetimeRevenue tracks all money credited to the brand.
-        eco.setLifetimeRevenue(revenueEntries);
-        eco.setPaidOutTotal(payoutsSent);
-        eco.setPendingBalance(pendingLedger);
-        eco.setPayoutBalance(availableLedger);
-        eco.setOutstandingDebt(outstandingDebt);
+        eco.resetTo(revenueEntries, payoutsSent, pendingLedger, availableLedger, outstandingDebt);
         brandEconomicsRepository.save(eco);
 
         return buildReport(brandId, eco);

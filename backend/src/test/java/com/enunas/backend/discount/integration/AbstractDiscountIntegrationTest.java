@@ -214,10 +214,21 @@ public abstract class AbstractDiscountIntegrationTest {
         orderService.confirmPaymentByWebhook(orderId);
     }
 
+    /** UPDATE on ledger_entries with the append-only trigger (V59) switched off: tests that backdate or
+     *  corrupt rows need it; production code may only change status and moved_to_available. */
+    protected int updateLedger(String sql, Object... args) {
+        jdbc.execute("ALTER TABLE ledger_entries DISABLE TRIGGER ledger_entries_append_only");
+        try {
+            return jdbc.update(sql, args);
+        } finally {
+            jdbc.execute("ALTER TABLE ledger_entries ENABLE TRIGGER ledger_entries_append_only");
+        }
+    }
+
     /** Backdates every PENDING_RELEASE entry for an order into the past, then runs the release job
      *  synchronously — used instead of waiting out the real hold-days window in tests. */
     protected void releaseAllPending(long orderId) {
-        jdbc.update("UPDATE ledger_entries SET payout_eligible_at = ? WHERE order_id = ?",
+        updateLedger("UPDATE ledger_entries SET payout_eligible_at = ? WHERE order_id = ?",
                 java.time.LocalDateTime.now().minusDays(1), orderId);
         ledgerService.releasePendingBalances();
     }

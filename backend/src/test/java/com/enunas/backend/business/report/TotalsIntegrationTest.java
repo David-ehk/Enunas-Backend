@@ -140,7 +140,7 @@ class TotalsIntegrationTest extends AbstractBusinessIntegrationTest {
         BigDecimal rowCommission = jdbc.queryForObject("SELECT commission_net FROM ledger_entries "
                 + "WHERE id = (SELECT min(id) FROM ledger_entries WHERE order_id = ? AND entry_type = 'ORDER_PAYMENT')",
                 BigDecimal.class, o);
-        jdbc.update("UPDATE ledger_entries SET commission_net = NULL, platform_fee = 18.00 "
+        updateLedger("UPDATE ledger_entries SET commission_net = NULL, platform_fee = 18.00 "
                 + "WHERE id = (SELECT min(id) FROM ledger_entries WHERE order_id = ? AND entry_type = 'ORDER_PAYMENT')", o);
         TotalsResponse t = totals.totals();
         assertThat(t.legacyCommissionGross()).isEqualByComparingTo("18.00");

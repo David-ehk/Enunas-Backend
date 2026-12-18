@@ -1,5 +1,8 @@
 package com.enunas.backend.payment.alert;
 
+import com.enunas.backend.ledger.LedgerService;
+import com.enunas.backend.ledger.NegativeBalanceAlert;
+import com.enunas.backend.order.Order;
 import com.enunas.backend.payment.Payment;
 import com.enunas.backend.payment.PaymentProvider;
 import com.enunas.backend.payment.ProviderReversal;
@@ -13,8 +16,9 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 /**
- * Flags chargebacks and refunds made outside the app. Detection only — it never books to the ledger
- * or touches brand balances, because who bears a chargeback is a business decision.
+ * Flags chargebacks and refunds made outside the app. A new chargeback on an order without earlier
+ * refunds is booked against the brand (Enunas bears Mollie's fee, not booked); external refunds stay
+ * flag-only.
  */
 @Slf4j
 @Service
@@ -23,6 +27,8 @@ public class PaymentAlertService {
 
     private final PaymentAlertRepository alertRepository;
     private final PaymentProvider paymentProvider;
+    private final LedgerService ledgerService;
+    private final NegativeBalanceAlert negativeBalanceAlert;
 
     /**
      * Not {@code @Transactional}: the provider call must not hold a DB connection, and each alert
@@ -36,17 +42,45 @@ public class PaymentAlertService {
             if (!chargeback && alertRepository.isRefundKnownToApp(reversal.reference())) continue;
             if (alertRepository.existsByProviderReference(reversal.reference())) continue;
 
+            Booking booking = chargeback ? bookChargeback(payment.getOrder(), reversal) : null;
             alertRepository.save(PaymentAlert.builder()
                     .order(payment.getOrder())
                     .type(chargeback ? PaymentAlert.Type.CHARGEBACK : PaymentAlert.Type.EXTERNAL_REFUND)
                     .providerReference(reversal.reference())
                     .amount(reversal.amount())
                     .detectedAt(LocalDateTime.now())
+                    .bookingStatus(booking == null ? null : booking.status())
+                    .bookingNote(booking == null ? null : booking.note())
                     .build());
-            log.error("EXTERNAL_REVERSAL: {} {} of {} on payment {} — not booked, brand balance unchanged;"
-                    + " an admin has to handle it", reversal.type(), reversal.reference(), reversal.amount(),
-                    payment.getTransactionId());
+            log.error("EXTERNAL_REVERSAL: {} {} of {} on payment {} — {}; an admin has to handle it",
+                    reversal.type(), reversal.reference(), reversal.amount(), payment.getTransactionId(),
+                    booking == null ? "not booked, brand balance unchanged" : booking.describe());
         }
+    }
+
+    /** Outcome of booking a chargeback; {@code note} is only set for FAILED. */
+    private record Booking(PaymentAlert.BookingStatus status, String note) {
+        String describe() {
+            return note == null ? status.name() : status + ": " + note;
+        }
+    }
+
+    /** Books the chargeback against the brand(s), capped at the order total. */
+    private Booking bookChargeback(Order order, ProviderReversal chargeback) {
+        if (!ledgerService.isRefundAlreadyRecorded(chargeback.reference())) {   // else: booked earlier, alert never saved
+            if (ledgerService.hasRefunds(order.getId())) {
+                return new Booking(PaymentAlert.BookingStatus.SKIPPED_PRIOR_REFUNDS, null);
+            }
+            try {
+                ledgerService.recordRefund(order, chargeback.amount().min(order.getTotal()), chargeback.reference());
+            } catch (RuntimeException e) {
+                String note = String.valueOf(e.getMessage());
+                return new Booking(PaymentAlert.BookingStatus.FAILED, note.length() > 500 ? note.substring(0, 500) : note);
+            }
+        }
+        negativeBalanceAlert.check(ledgerService.brandIdsOf(order),
+                "dem Chargeback %s (Bestellung %s)".formatted(chargeback.reference(), order.getOrderNumber()));
+        return new Booking(PaymentAlert.BookingStatus.BOOKED, null);
     }
 
     /**

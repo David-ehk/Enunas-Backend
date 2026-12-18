@@ -41,7 +41,7 @@ class LedgerServiceSnapshotTest {
     @BeforeEach
     void setUp() {
         org.mockito.Mockito.lenient().when(ledgerRepository.save(org.mockito.ArgumentMatchers.any(LedgerEntry.class))).thenAnswer(i -> i.getArgument(0));
-        ledgerService = new LedgerService(ledgerRepository, brandEconomicsRepository);
+        ledgerService = new LedgerService(ledgerRepository, brandEconomicsRepository, java.time.Clock.systemUTC());
         ReflectionTestUtils.setField(ledgerService, "globalCommissionRate", new BigDecimal("0.18"));
         ReflectionTestUtils.setField(ledgerService, "holdDays", 7);
     }

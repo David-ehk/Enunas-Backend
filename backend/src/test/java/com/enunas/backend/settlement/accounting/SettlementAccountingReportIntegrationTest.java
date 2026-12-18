@@ -282,9 +282,9 @@ class SettlementAccountingReportIntegrationTest extends AbstractDiscountIntegrat
         jdbc.update(
                 "INSERT INTO ledger_entries (brand_partner_id, total_amount, platform_fee, brand_payout, " +
                 "commission_net, commission_vat, commission_rate, currency, entry_type, status, " +
-                "payout_eligible_at, moved_to_available, created_at) " +
-                "VALUES (?, 119.01, 18.00, 97.58, 18.00, 3.42, 0.18, 'EUR', 'ORDER_PAYMENT', 'PENDING_RELEASE', ?, false, ?)",
-                a.brand().getId(), LocalDateTime.now(), YearMonth.parse(period).atDay(10).atTime(12, 0));
+                "payout_eligible_at, moved_to_available, created_at, booking_date) " +
+                "VALUES (?, 119.01, 18.00, 97.58, 18.00, 3.42, 0.18, 'EUR', 'ORDER_PAYMENT', 'PENDING_RELEASE', ?, false, ?, ?)",
+                a.brand().getId(), LocalDateTime.now(), YearMonth.parse(period).atDay(10).atTime(12, 0), YearMonth.parse(period).atDay(10));
         jdbc.execute("ALTER TABLE ledger_entries ADD CONSTRAINT chk_ledger_amounts_add_up CHECK (commission_net IS NULL "
                 + "OR total_amount = commission_net + COALESCE(commission_vat, 0) + brand_payout) NOT VALID");
 
@@ -375,7 +375,7 @@ class SettlementAccountingReportIntegrationTest extends AbstractDiscountIntegrat
      *  row for the order into the last CLOSED month so the report's closed-period guard accepts it. */
     protected void backdateOrderIntoPeriod(long orderId) {
         LocalDateTime target = YearMonth.parse(closedPeriod()).atDay(10).atTime(12, 0);
-        jdbc.update("UPDATE ledger_entries SET created_at = ? WHERE order_id = ?", target, orderId);
+        updateLedger("UPDATE ledger_entries SET created_at = ? WHERE order_id = ?", target, orderId);
     }
 
     protected Map<String, Object> getReport(String adminToken, String period) {

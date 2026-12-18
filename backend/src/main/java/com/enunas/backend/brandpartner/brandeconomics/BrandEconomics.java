@@ -31,20 +31,79 @@ public class BrandEconomics {
     private BigDecimal defaultCommissionRate = BigDecimal.ZERO;
 
     @Builder.Default
+    @Setter(AccessLevel.NONE)
     private BigDecimal payoutBalance = BigDecimal.ZERO;
 
     @Builder.Default
+    @Setter(AccessLevel.NONE)
     private BigDecimal lifetimeRevenue = BigDecimal.ZERO;
 
     // Earned but within hold window — not yet eligible for payout.
     @Builder.Default
+    @Setter(AccessLevel.NONE)
     private BigDecimal pendingBalance = BigDecimal.ZERO;
 
     // Cumulative amount transferred out to the brand.
     @Builder.Default
+    @Setter(AccessLevel.NONE)
     private BigDecimal paidOutTotal = BigDecimal.ZERO;
 
     // Refund amount that exceeded pendingBalance + payoutBalance (brand owes platform).
     @Builder.Default
+    @Setter(AccessLevel.NONE)
     private BigDecimal outstandingDebt = BigDecimal.ZERO;
+
+    /** New sale inside the hold window. */
+    public void creditHeld(BigDecimal amount) {
+        pendingBalance = pendingBalance.add(amount);
+        lifetimeRevenue = lifetimeRevenue.add(amount);
+    }
+
+    /** Debits {@code amount}: pendingBalance (only if {@code held}) → payoutBalance → outstandingDebt. Returns the part that became debt. */
+    public BigDecimal debit(BigDecimal amount, boolean held) {
+        BigDecimal remaining = amount;
+        if (held && pendingBalance.signum() > 0) {
+            BigDecimal fromPending = remaining.min(pendingBalance);
+            pendingBalance = pendingBalance.subtract(fromPending);
+            remaining = remaining.subtract(fromPending);
+        }
+        if (remaining.signum() > 0 && payoutBalance.signum() > 0) {
+            BigDecimal fromAvailable = remaining.min(payoutBalance);
+            payoutBalance = payoutBalance.subtract(fromAvailable);
+            remaining = remaining.subtract(fromAvailable);
+        }
+        if (remaining.signum() > 0) {
+            outstandingDebt = outstandingDebt.add(remaining);
+            return remaining;
+        }
+        return BigDecimal.ZERO;
+    }
+
+    /** Hold ended for {@code amount}: debt is absorbed first, the rest becomes payable; pending is clipped at 0. Returns the debt absorbed. */
+    public BigDecimal releaseHeld(BigDecimal amount) {
+        BigDecimal absorbed = outstandingDebt.signum() > 0 ? amount.min(outstandingDebt) : BigDecimal.ZERO;
+        outstandingDebt = outstandingDebt.subtract(absorbed);
+        pendingBalance = pendingBalance.subtract(amount).max(BigDecimal.ZERO);
+        payoutBalance = payoutBalance.add(amount.subtract(absorbed));
+        return absorbed;
+    }
+
+    /** Money sent to the brand ({@code net}) plus debt settled from it ({@code debtAbsorbed}); clipped at 0. */
+    public void recordTransfer(BigDecimal net, BigDecimal debtAbsorbed) {
+        payoutBalance = payoutBalance.subtract(net.add(debtAbsorbed)).max(BigDecimal.ZERO);
+        paidOutTotal = paidOutTotal.add(net);
+        if (debtAbsorbed.signum() > 0) {
+            outstandingDebt = outstandingDebt.subtract(debtAbsorbed).max(BigDecimal.ZERO);
+        }
+    }
+
+    /** Overwrites all five figures with values recomputed from the ledger. */
+    public void resetTo(BigDecimal lifetimeRevenue, BigDecimal paidOutTotal, BigDecimal pendingBalance,
+                        BigDecimal payoutBalance, BigDecimal outstandingDebt) {
+        this.lifetimeRevenue = lifetimeRevenue;
+        this.paidOutTotal = paidOutTotal;
+        this.pendingBalance = pendingBalance;
+        this.payoutBalance = payoutBalance;
+        this.outstandingDebt = outstandingDebt;
+    }
 }

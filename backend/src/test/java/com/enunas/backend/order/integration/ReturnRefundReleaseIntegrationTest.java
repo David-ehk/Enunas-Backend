@@ -191,8 +191,8 @@ class ReturnRefundReleaseIntegrationTest extends AbstractReturnRefundIntegration
         ReturnFixture f = deliveredOrder(null);
         jdbc.update("INSERT INTO ledger_entries (order_id, brand_partner_id, total_amount, platform_fee, "
                 + "brand_payout, commission_rate, currency, entry_type, status, payout_eligible_at, "
-                + "moved_to_available, external_reference_id, created_at) VALUES (?, ?, -4.99, 0, -4.99, 0, 'EUR', "
-                + "'REFUND_REVERSAL', 'REVERSED', now(), false, 'prior:SHIPPING', now())", f.orderId(), f.brandBId());
+                + "moved_to_available, external_reference_id, created_at, booking_date) VALUES (?, ?, -4.99, 0, -4.99, 0, 'EUR', "
+                + "'REFUND_REVERSAL', 'REVERSED', now(), false, 'prior:SHIPPING', now(), CURRENT_DATE)", f.orderId(), f.brandBId());
         String rn = receivedReturn(f, f.b1(), 1);
         releaseRefund(f.adminToken(), rn, null);
         assertThat((BigDecimal) returnRow(rn).get("refund_shipping_amount")).isEqualByComparingTo("0.00");

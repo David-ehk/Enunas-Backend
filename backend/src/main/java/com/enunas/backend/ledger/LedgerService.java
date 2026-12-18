@@ -2,6 +2,7 @@ package com.enunas.backend.ledger;
 
 import com.enunas.backend.brandpartner.brandeconomics.BrandEconomics;
 import com.enunas.backend.brandpartner.brandeconomics.BrandEconomicsRepository;
+import com.enunas.backend.business.shared.BerlinMonths;
 import com.enunas.backend.order.Order;
 import com.enunas.backend.order.OrderItem;
 import com.enunas.backend.order.OrderShippingSnapshot;
@@ -14,6 +15,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Clock;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -31,6 +34,7 @@ public class LedgerService {
 
     private final LedgerRepository ledgerRepository;
     private final BrandEconomicsRepository brandEconomicsRepository;
+    private final Clock clock;
 
     @Value("${enunas.platform.commission-rate:0.18}")
     private BigDecimal globalCommissionRate;
@@ -51,7 +55,6 @@ public class LedgerService {
 
         LocalDateTime eligibleAt = LocalDateTime.now().plusDays(holdDays);
         Map<Long, BigDecimal> pendingIncrement  = new HashMap<>();
-        Map<Long, BigDecimal> lifetimeIncrement = new HashMap<>();
         List<LedgerEntry> entries = new ArrayList<>();
 
         for (OrderItem item : order.getItems()) {
@@ -100,23 +103,20 @@ public class LedgerService {
                     .commissionRate(rate)
                     .currency(order.getCurrency())
                     .entryType(LedgerEntryType.ORDER_PAYMENT)
+                    .bookingDate(bookingDate())
                     .status(LedgerEntryStatus.PENDING_RELEASE)
                     .payoutEligibleAt(eligibleAt)
                     .movedToAvailable(false)
                     .build());
 
             pendingIncrement.merge(brandId, payout, BigDecimal::add);
-            lifetimeIncrement.merge(brandId, payout, BigDecimal::add);
         }
 
         ledgerRepository.saveAll(entries);
 
         for (Long brandId : pendingIncrement.keySet()) {
-            BrandEconomics eco = brandEconomicsRepository.findByBrandPartner_Id(brandId)
-                    .orElseThrow(() -> new IllegalStateException(
-                            "BrandEconomics missing for brand " + brandId + " — cannot record ORDER_PAYMENT"));
-            eco.setPendingBalance(eco.getPendingBalance().add(pendingIncrement.get(brandId)));
-            eco.setLifetimeRevenue(eco.getLifetimeRevenue().add(lifetimeIncrement.get(brandId)));
+            BrandEconomics eco = economicsOf(brandId, "record ORDER_PAYMENT");
+            eco.creditHeld(pendingIncrement.get(brandId));
             brandEconomicsRepository.save(eco);
         }
 
@@ -140,7 +140,6 @@ public class LedgerService {
 
         LocalDateTime eligibleAt = LocalDateTime.now().plusDays(holdDays);
         Map<Long, BigDecimal> pendingIncrement  = new HashMap<>();
-        Map<Long, BigDecimal> lifetimeIncrement = new HashMap<>();
         List<LedgerEntry> entries = new ArrayList<>();
 
         for (OrderShippingSnapshot snapshot : snapshots) {
@@ -155,23 +154,20 @@ public class LedgerService {
                     .commissionRate(BigDecimal.ZERO)
                     .currency(snapshot.getCurrency())
                     .entryType(LedgerEntryType.SHIPPING_REVENUE)
+                    .bookingDate(bookingDate())
                     .status(LedgerEntryStatus.PENDING_RELEASE)
                     .payoutEligibleAt(eligibleAt)
                     .movedToAvailable(false)
                     .build());
 
             pendingIncrement.merge(snapshot.getBrandPartnerId(), snapshot.getAmount(), BigDecimal::add);
-            lifetimeIncrement.merge(snapshot.getBrandPartnerId(), snapshot.getAmount(), BigDecimal::add);
         }
 
         ledgerRepository.saveAll(entries);
 
         for (Long brandId : pendingIncrement.keySet()) {
-            BrandEconomics eco = brandEconomicsRepository.findByBrandPartner_Id(brandId)
-                    .orElseThrow(() -> new IllegalStateException(
-                            "BrandEconomics missing for brand " + brandId + " — cannot record SHIPPING_REVENUE"));
-            eco.setPendingBalance(eco.getPendingBalance().add(pendingIncrement.get(brandId)));
-            eco.setLifetimeRevenue(eco.getLifetimeRevenue().add(lifetimeIncrement.get(brandId)));
+            BrandEconomics eco = economicsOf(brandId, "record SHIPPING_REVENUE");
+            eco.creditHeld(pendingIncrement.get(brandId));
             brandEconomicsRepository.save(eco);
         }
 
@@ -201,16 +197,25 @@ public class LedgerService {
             return;
         }
 
+        BigDecimal fraction = fractionOf(refundAmount, order.getTotal());
+        for (Long brandId : brandIdsOf(order)) {
+            if (!productAlreadyDone) reverseProductEntries(order, brandId, fraction, externalRefundId);
+            if (!shippingAlreadyDone) reverseShippingEntries(order, brandId, fraction, externalRefundId);
+        }
+    }
+
+    /** The brands that have items in the order. */
+    public Set<Long> brandIdsOf(Order order) {
         Set<Long> brandIds = new HashSet<>();
         for (OrderItem item : order.getItems()) {
             if (item.getBrandId() != null) brandIds.add(item.getBrandId());
         }
+        return brandIds;
+    }
 
-        BigDecimal fraction = fractionOf(refundAmount, order.getTotal());
-        for (Long brandId : brandIds) {
-            if (!productAlreadyDone) reverseProductEntries(order, brandId, fraction, externalRefundId);
-            if (!shippingAlreadyDone) reverseShippingEntries(order, brandId, fraction, externalRefundId);
-        }
+    /** True when the order already has a REFUND_REVERSAL, from any refund. */
+    public boolean hasRefunds(Long orderId) {
+        return ledgerRepository.existsByOrderIdAndEntryType(orderId, LedgerEntryType.REFUND_REVERSAL);
     }
 
     /** Exactly the quote: one product REFUND_REVERSAL (+ one shipping reversal when quote.shippingAmount() > 0). Idempotent on refundId. */
@@ -221,22 +226,17 @@ public class LedgerService {
             return;
         }
         List<LedgerEntry> originals = ledgerRepository.findActivePaymentEntriesByOrderAndBrand(order.getId(), brandId);
-        BigDecimal net = quote.commissionNet(), vat = quote.commissionVat(), payout = quote.brandPayout();
-        saveReversal(order, brandId, LedgerEntry.builder()
-                .orderItemId(quote.lines().get(0).orderItemId())
-                .totalAmount(net.add(vat).add(payout).negate())
-                .platformFee(net.negate())
-                .brandPayout(payout.negate())
-                .commissionNet(net.negate())
-                .commissionVat(vat.negate())
-                .commissionRate(originals.isEmpty() ? resolveBrandRate(brandId) : originals.get(0).getCommissionRate())
-                .reversalOfEntryId(originals.isEmpty() ? null : originals.get(0).getId())
-                .externalReferenceId(refundId));
+        for (RefundQuote.Line line : quote.lines()) {
+            LedgerEntry original = originalOf(originals, line.orderItemId());
+            Split split = new Split(line.commissionNet(), line.commissionVat(), line.brandPayout());
+            BigDecimal rate = original == null ? resolveBrandRate(brandId) : original.getCommissionRate();
+            saveReversal(order, brandId, reversalRow(line.orderItemId(), split, rate, original, refundId));
+        }
         if (quote.shippingAmount().signum() > 0) {
             reverseShippingEntries(order, brandId, BigDecimal.ONE, refundId);
         }
         log.info("LedgerService: reversed return exactly for orderId={} brandId={} payout={} shipping={}",
-                order.getId(), brandId, payout, quote.shippingAmount());
+                order.getId(), brandId, quote.brandPayout(), quote.shippingAmount());
     }
 
     /** True once any shipping REFUND_REVERSAL exists for this brand on this order (any claim, cancellation or return). */
@@ -255,24 +255,17 @@ public class LedgerService {
             return;
         }
         Long brandId = items.get(0).getBrandId();
-        BigDecimal fee = BigDecimal.ZERO, vat = BigDecimal.ZERO, payout = BigDecimal.ZERO;
-        for (OrderItem item : items) {
-            fee = fee.add(nz(item.getCommissionNet()));
-            vat = vat.add(nz(item.getCommissionVat()));
-            payout = payout.add(nz(item.getBrandPayoutAmount()));
-        }
         List<LedgerEntry> originals = ledgerRepository.findActivePaymentEntriesByOrderAndBrand(order.getId(), brandId);
-
-        saveReversal(order, brandId, LedgerEntry.builder()
-                .orderItemId(items.get(0).getId())
-                .totalAmount(fee.add(vat).add(payout).negate())
-                .platformFee(fee.negate())
-                .brandPayout(payout.negate())
-                .commissionNet(fee.negate())
-                .commissionVat(vat.negate())
-                .commissionRate(items.get(0).getCommissionRate())
-                .reversalOfEntryId(originals.isEmpty() ? null : originals.get(0).getId())
-                .externalReferenceId(refundId));
+        BigDecimal payout = BigDecimal.ZERO;
+        for (OrderItem item : items) {
+            BigDecimal fee = nz(item.getCommissionNet()), vat = nz(item.getCommissionVat());
+            BigDecimal itemPayout = nz(item.getBrandPayoutAmount());
+            LedgerEntry original = originalOf(originals, item.getId());
+            Split split = new Split(fee, vat, itemPayout);
+            saveReversal(order, brandId,
+                    reversalRow(item.getId(), split, item.getCommissionRate(), original, refundId));
+            payout = payout.add(itemPayout);
+        }
         log.info("LedgerService: reversed {} cancelled item(s) exactly for orderId={} brandId={} payout={}",
                 items.size(), order.getId(), brandId, payout);
     }
@@ -303,57 +296,41 @@ public class LedgerService {
      * side of a refund. Never touches SHIPPING_REVENUE entries; see {@link #reverseShippingEntries}.
      */
     private void reverseProductEntries(Order order, Long brandId, BigDecimal fraction, String externalRefundId) {
-        BigDecimal fee = BigDecimal.ZERO, vat = BigDecimal.ZERO, payout = BigDecimal.ZERO;
-        BigDecimal rate = null;
-        for (OrderItem item : unreversedItemsOf(order, brandId)) {
-            BigDecimal itemRate = item.getCommissionRate() != null
-                    ? item.getCommissionRate() : resolveBrandRate(brandId);
-            BigDecimal itemFee = item.getCommissionNet() != null
-                    ? item.getCommissionNet()
-                    : (item.getPlatformFeeAmount() != null
-                        ? item.getPlatformFeeAmount()
-                        : item.getLineTotal().multiply(itemRate).setScale(2, RoundingMode.HALF_UP));
-            BigDecimal itemVat = item.getCommissionVat() != null ? item.getCommissionVat() : BigDecimal.ZERO;
-            BigDecimal itemPayout = item.getBrandPayoutAmount() != null
-                    ? item.getBrandPayoutAmount()
-                    : item.getLineTotal().subtract(itemFee);
-            fee = fee.add(itemFee);
-            vat = vat.add(itemVat);
-            payout = payout.add(itemPayout);
-            if (rate != null && rate.compareTo(itemRate) != 0) {
-                log.warn("LedgerService: brand {} order {} has items with differing commission rates ({} vs {}); "
-                        + "reversal entry will record the last one seen (audit field only, not used in amount math)",
-                        brandId, order.getId(), rate, itemRate);
-            }
-            rate = itemRate;
-        }
-        if (rate == null) {
+        List<OrderItem> items = unreversedItemsOf(order, brandId);
+        if (items.isEmpty()) {
             log.warn("LedgerService: no order items for brand {} on order {} — nothing to reverse (product)",
                     brandId, order.getId());
             return;
         }
-
-        BigDecimal platformPortion = fee.multiply(fraction).setScale(2, RoundingMode.HALF_UP);
-        BigDecimal vatPortion      = vat.multiply(fraction).setScale(2, RoundingMode.HALF_UP);
-        BigDecimal brandPortion    = payout.multiply(fraction).setScale(2, RoundingMode.HALF_UP);
-
         List<LedgerEntry> originals = ledgerRepository
                 .findActivePaymentEntriesByOrderAndBrand(order.getId(), brandId);
 
-        LedgerEntry.LedgerEntryBuilder reversal = LedgerEntry.builder()
-                .orderItemId(originals.isEmpty() ? null : originals.get(0).getOrderItemId())
-                .totalAmount(platformPortion.add(vatPortion).add(brandPortion).negate())
-                .platformFee(platformPortion.negate())
-                .brandPayout(brandPortion.negate())
-                .commissionNet(platformPortion.negate())
-                .commissionVat(vatPortion.negate())
-                .commissionRate(rate)
-                .reversalOfEntryId(originals.isEmpty() ? null : originals.get(0).getId())
-                .externalReferenceId(externalRefundId);
+        List<Split> amounts = new ArrayList<>();
+        List<BigDecimal> rates = new ArrayList<>();
+        for (OrderItem item : items) {
+            BigDecimal rate = item.getCommissionRate() != null ? item.getCommissionRate() : resolveBrandRate(brandId);
+            BigDecimal fee = item.getCommissionNet() != null
+                    ? item.getCommissionNet()
+                    : (item.getPlatformFeeAmount() != null
+                        ? item.getPlatformFeeAmount()
+                        : item.getLineTotal().multiply(rate).setScale(2, RoundingMode.HALF_UP));
+            BigDecimal payout = item.getBrandPayoutAmount() != null
+                    ? item.getBrandPayoutAmount()
+                    : item.getLineTotal().subtract(fee);
+            amounts.add(new Split(fee, nz(item.getCommissionVat()), payout));
+            rates.add(rate);
+        }
 
-        saveReversal(order, brandId, reversal);
-        log.info("LedgerService: reversed product entry for orderId={} brandId={} amount={}",
-                order.getId(), brandId, brandPortion);
+        List<Split> portions = allocate(amounts, fraction);
+        Split reversed = Split.ZERO;
+        for (int i = 0; i < items.size(); i++) {
+            LedgerEntry original = originalOf(originals, items.get(i).getId());
+            saveReversal(order, brandId,
+                    reversalRow(items.get(i).getId(), portions.get(i), rates.get(i), original, externalRefundId));
+            reversed = reversed.plus(portions.get(i));
+        }
+        log.info("LedgerService: reversed {} product entries for orderId={} brandId={} amount={}",
+                items.size(), order.getId(), brandId, reversed.payout());
     }
 
     /**
@@ -365,25 +342,52 @@ public class LedgerService {
         List<LedgerEntry> originals = ledgerRepository.findActiveShippingEntriesByOrderAndBrand(order.getId(), brandId);
         if (originals.isEmpty()) return;
 
-        BigDecimal shippingAmount = originals.stream()
-                .map(LedgerEntry::getBrandPayout)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-        BigDecimal reversedPortion = shippingAmount.multiply(fraction).setScale(2, RoundingMode.HALF_UP);
-        if (reversedPortion.signum() == 0) return;
+        List<Split> amounts = originals.stream()
+                .map(o -> new Split(BigDecimal.ZERO, BigDecimal.ZERO, o.getBrandPayout()))
+                .toList();
+        List<Split> portions = allocate(amounts, fraction);
+        for (int i = 0; i < originals.size(); i++) {
+            Split portion = portions.get(i);
+            if (portion.payout().signum() == 0) continue;
 
-        LedgerEntry.LedgerEntryBuilder reversal = LedgerEntry.builder()
-                .totalAmount(reversedPortion.negate())
-                .platformFee(BigDecimal.ZERO)
-                .brandPayout(reversedPortion.negate())
-                .commissionNet(BigDecimal.ZERO)
-                .commissionVat(BigDecimal.ZERO)
-                .commissionRate(BigDecimal.ZERO)
-                .reversalOfEntryId(originals.get(0).getId())
-                .externalReferenceId(shippingRef(externalRefundId));
+            saveReversal(order, brandId,
+                    reversalRow(null, portion, BigDecimal.ZERO, originals.get(i), shippingRef(externalRefundId)));
+            log.info("LedgerService: reversed shipping entry for orderId={} brandId={} amount={}",
+                    order.getId(), brandId, portion.payout());
+        }
+    }
 
-        saveReversal(order, brandId, reversal);
-        log.info("LedgerService: reversed shipping entry for orderId={} brandId={} amount={}",
-                order.getId(), brandId, reversedPortion);
+    /**
+     * Running-sum rounding: row i = round(cumsum[0..i] x f) - round(cumsum[0..i-1] x f), per component.
+     * The rows sum exactly to round(total x f) and, for non-negative inputs, no row flips sign.
+     */
+    static List<Split> allocate(List<Split> amounts, BigDecimal fraction) {
+        List<Split> rows = new ArrayList<>();
+        Split cumulative = Split.ZERO;
+        Split roundedBefore = Split.ZERO;
+        for (Split amount : amounts) {
+            cumulative = cumulative.plus(amount);
+            Split rounded = cumulative.times(fraction);
+            rows.add(new Split(rounded.net().subtract(roundedBefore.net()),
+                    rounded.vat().subtract(roundedBefore.vat()),
+                    rounded.payout().subtract(roundedBefore.payout())));
+            roundedBefore = rounded;
+        }
+        return rows;
+    }
+
+    private LedgerEntry.LedgerEntryBuilder reversalRow(Long orderItemId, Split s, BigDecimal rate,
+                                                       LedgerEntry original, String externalRefId) {
+        return LedgerEntry.builder()
+                .orderItemId(orderItemId)
+                .totalAmount(s.total().negate())
+                .platformFee(s.net().negate())
+                .brandPayout(s.payout().negate())
+                .commissionNet(s.net().negate())
+                .commissionVat(s.vat().negate())
+                .commissionRate(rate)
+                .reversalOfEntryId(original == null ? null : original.getId())
+                .externalReferenceId(externalRefId);
     }
 
     // The ":SHIPPING" suffix is load-bearing: LedgerRepository.existsShippingReversal,
@@ -403,7 +407,7 @@ public class LedgerService {
     private void saveReversal(Order order, Long brandId, LedgerEntry.LedgerEntryBuilder builder) {
         Optional<LocalDateTime> heldUntil = ledgerRepository.findHeldRevenueEligibleAt(order.getId(), brandId);
         builder.orderId(order.getId()).brandPartnerId(brandId).currency(order.getCurrency())
-                .entryType(LedgerEntryType.REFUND_REVERSAL).movedToAvailable(false);
+                .entryType(LedgerEntryType.REFUND_REVERSAL).movedToAvailable(false).bookingDate(bookingDate());
         if (heldUntil.isPresent()) {
             builder.status(LedgerEntryStatus.PENDING_RELEASE).payoutEligibleAt(heldUntil.get());
         } else {
@@ -415,26 +419,18 @@ public class LedgerService {
 
     /** Debits {@code amount}: pendingBalance (only if {@code held}) → payoutBalance → outstandingDebt. */
     private void applyBrandDebit(Long brandId, BigDecimal amount, boolean held) {
-        BrandEconomics eco = brandEconomicsRepository.findByBrandPartner_Id(brandId)
-                .orElseThrow(() -> new IllegalStateException(
-                        "BrandEconomics missing for brand " + brandId + " — cannot record REFUND_REVERSAL"));
-        BigDecimal remaining = amount;
-
-        if (held && eco.getPendingBalance().compareTo(BigDecimal.ZERO) > 0) {
-            BigDecimal fromPending = remaining.min(eco.getPendingBalance());
-            eco.setPendingBalance(eco.getPendingBalance().subtract(fromPending));
-            remaining = remaining.subtract(fromPending);
-        }
-        if (remaining.compareTo(BigDecimal.ZERO) > 0 && eco.getPayoutBalance().compareTo(BigDecimal.ZERO) > 0) {
-            BigDecimal fromAvailable = remaining.min(eco.getPayoutBalance());
-            eco.setPayoutBalance(eco.getPayoutBalance().subtract(fromAvailable));
-            remaining = remaining.subtract(fromAvailable);
-        }
-        if (remaining.compareTo(BigDecimal.ZERO) > 0) {
-            eco.setOutstandingDebt(eco.getOutstandingDebt().add(remaining));
-            log.warn("LedgerService: brand {} incurred debt of {}", brandId, remaining);
+        BrandEconomics eco = economicsOf(brandId, "record REFUND_REVERSAL");
+        BigDecimal debt = eco.debit(amount, held);
+        if (debt.signum() > 0) {
+            log.warn("LedgerService: brand {} incurred debt of {}", brandId, debt);
         }
         brandEconomicsRepository.save(eco);
+    }
+
+    private BrandEconomics economicsOf(Long brandId, String action) {
+        return brandEconomicsRepository.findByBrandPartner_Id(brandId)
+                .orElseThrow(() -> new IllegalStateException(
+                        "BrandEconomics missing for brand " + brandId + " — cannot " + action));
     }
 
     private BigDecimal fractionOf(BigDecimal amount, BigDecimal basis) {
@@ -456,6 +452,13 @@ public class LedgerService {
         return order.getItems().stream()
                 .filter(i -> brandId.equals(i.getBrandId()) && !i.isCancellationSettled())
                 .toList();
+    }
+
+    /** The original row of this order item, or null (legacy rows without an item link). */
+    private static LedgerEntry originalOf(List<LedgerEntry> originals, Long orderItemId) {
+        return originals.stream()
+                .filter(o -> orderItemId != null && orderItemId.equals(o.getOrderItemId()))
+                .findFirst().orElse(null);
     }
 
     private static BigDecimal nz(BigDecimal v) {
@@ -488,6 +491,7 @@ public class LedgerService {
                 .commissionRate(BigDecimal.ZERO)
                 .currency("EUR")
                 .entryType(LedgerEntryType.PAYOUT_TRANSFER)
+                .bookingDate(bookingDate())
                 .status(LedgerEntryStatus.PAID_OUT)
                 .payoutEligibleAt(LocalDateTime.now())
                 .movedToAvailable(true)
@@ -496,14 +500,9 @@ public class LedgerService {
 
         ledgerRepository.save(entry);
 
-        BrandEconomics ecoP = brandEconomicsRepository.findByBrandPartner_Id(brandPartnerId)
-                .orElseThrow(() -> new IllegalStateException(
-                        "BrandEconomics missing for brand " + brandPartnerId + " — cannot record PAYOUT_TRANSFER"));
-        BigDecimal totalCleared = netAmount.add(debtAbsorbed);
-        ecoP.setPayoutBalance(ecoP.getPayoutBalance().subtract(totalCleared).max(BigDecimal.ZERO));
-        ecoP.setPaidOutTotal(ecoP.getPaidOutTotal().add(netAmount));
+        BrandEconomics ecoP = economicsOf(brandPartnerId, "record PAYOUT_TRANSFER");
+        ecoP.recordTransfer(netAmount, debtAbsorbed);
         if (debtAbsorbed.compareTo(BigDecimal.ZERO) > 0) {
-            ecoP.setOutstandingDebt(ecoP.getOutstandingDebt().subtract(debtAbsorbed).max(BigDecimal.ZERO));
             log.info("LedgerService: absorbed debt={} for brand {} on payout {}", debtAbsorbed, brandPartnerId, externalPayoutId);
         }
         brandEconomicsRepository.save(ecoP);
@@ -531,26 +530,16 @@ public class LedgerService {
 
         for (Map.Entry<Long, BigDecimal> e : brandReleaseAmount.entrySet()) {
             Long relBrandId = e.getKey();
-            BrandEconomics eco = brandEconomicsRepository.findByBrandPartner_Id(relBrandId)
-                    .orElseThrow(() -> new IllegalStateException(
-                            "BrandEconomics missing for brand " + relBrandId + " — cannot release pending balance"));
-            BigDecimal amount = e.getValue();
-
-            if (eco.getOutstandingDebt().compareTo(BigDecimal.ZERO) > 0) {
-                BigDecimal absorbed = amount.min(eco.getOutstandingDebt());
-                eco.setOutstandingDebt(eco.getOutstandingDebt().subtract(absorbed));
-                amount = amount.subtract(absorbed);
-                log.info("PayoutRelease: absorbed {} of debt for brand {}", absorbed, relBrandId);
-            }
-
-            // Safety floor: pendingBalance may have been partially consumed by a concurrent refund
+            BrandEconomics eco = economicsOf(relBrandId, "release pending balance");
             BigDecimal newPending = eco.getPendingBalance().subtract(e.getValue());
             if (newPending.signum() < 0) {
                 log.warn("PayoutRelease: pendingBalance for brand {} would go below zero by {}; clipped",
                         relBrandId, newPending.negate());
             }
-            eco.setPendingBalance(newPending.max(BigDecimal.ZERO));
-            eco.setPayoutBalance(eco.getPayoutBalance().add(amount));
+            BigDecimal absorbed = eco.releaseHeld(e.getValue());
+            if (absorbed.signum() > 0) {
+                log.info("PayoutRelease: absorbed {} of debt for brand {}", absorbed, relBrandId);
+            }
             brandEconomicsRepository.save(eco);
         }
 
@@ -565,5 +554,9 @@ public class LedgerService {
                 .map(BrandEconomics::getDefaultCommissionRate)
                 .filter(r -> r != null && r.compareTo(BigDecimal.ZERO) > 0)
                 .orElse(globalCommissionRate);
+    }
+
+    private LocalDate bookingDate() {
+        return LocalDate.now(clock.withZone(BerlinMonths.BERLIN));
     }
 }
