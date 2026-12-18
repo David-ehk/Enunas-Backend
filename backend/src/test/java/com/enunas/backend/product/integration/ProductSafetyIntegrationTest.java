@@ -27,7 +27,6 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ProductSafetyIntegrationTest extends AbstractDiscountIntegrationTest {
 
@@ -58,15 +57,11 @@ class ProductSafetyIntegrationTest extends AbstractDiscountIntegrationTest {
     }
 
     @Test
-    void createWithoutManufacturerData_isRejectedAndStoresNothing() {
+    void brandCreatesProductWithoutManufacturerData_succeeds() {
         String token = euBrandToken();
 
-        ResponseEntity<Map> res = create(token, newProduct());
-
-        assertThat(res.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
-        assertThat((String) res.getBody().get("message")).isEqualTo(
-                "Produktsicherheitsangaben unvollständig: manufacturerName, manufacturerAddress, manufacturerEmail");
-        assertThat(productRepository.count()).isZero();
+        assertThat(create(token, newProduct()).getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(productRepository.count()).isEqualTo(1);
     }
 
     @Test
@@ -82,23 +77,19 @@ class ProductSafetyIntegrationTest extends AbstractDiscountIntegrationTest {
 
     // ===== Bypasses: an ACTIVE product must not become or stay incomplete =====
 
-    private static final String INCOMPLETE = "Produktsicherheitsangaben unvollständig: ";
-
     @Autowired private AdminService adminService;
     @Autowired private BrandPartnerService brandPartnerService;
 
     @Test
-    void brandCannotReactivateAnIncompleteProduct() {
+    void brandActivatesProductWithoutManufacturerData_succeeds() {
         BrandFixture brand = euBrand();
         long id = seedProduct(brand);
         jdbc.update("UPDATE products SET status = 'INACTIVE' WHERE id = ?", id);
 
         ResponseEntity<Map> res = update(id, Map.of("status", "ACTIVE"));
 
-        assertThat(res.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
-        assertThat((String) res.getBody().get("message"))
-                .isEqualTo(INCOMPLETE + "manufacturerName, manufacturerAddress, manufacturerEmail");
-        assertThat(column(id, "status")).isEqualTo("INACTIVE");
+        assertThat(res.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(column(id, "status")).isEqualTo("ACTIVE");
     }
 
     @Test
@@ -115,29 +106,27 @@ class ProductSafetyIntegrationTest extends AbstractDiscountIntegrationTest {
     }
 
     @Test
-    void adminUpdateCannotActivateAnIncompleteProduct() {
+    void adminUpdateActivatesProductWithoutManufacturerData_succeeds() {
         BrandFixture brand = euBrand();
         long id = seedProduct(brand);
         jdbc.update("UPDATE products SET status = 'SUSPENDED' WHERE id = ?", id);
         UpdateProductDto dto = new UpdateProductDto();
         dto.setStatus(ProductStatus.ACTIVE);
 
-        assertThatThrownBy(() -> asUser(seedAdmin(), () -> adminService.updateProduct(id, dto)))
-                .isInstanceOf(IllegalStateException.class).hasMessageStartingWith(INCOMPLETE);
-        assertThat(column(id, "status")).isEqualTo("SUSPENDED");
+        asUser(seedAdmin(), () -> adminService.updateProduct(id, dto));
+
+        assertThat(column(id, "status")).isEqualTo("ACTIVE");
     }
 
     @Test
-    void blankingASafetyFieldOnAnActiveProductIsRejected() {
+    void blankingASafetyFieldOnAnActiveProduct_isAllowed() {
         BrandFixture brand = euBrand();
         long id = seedProduct(brand);
         completeProduct(id);
 
         ResponseEntity<Map> res = update(id, Map.of("manufacturerName", ""));
 
-        assertThat(res.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
-        assertThat((String) res.getBody().get("message")).isEqualTo(INCOMPLETE + "manufacturerName");
-        assertThat(column(id, "manufacturer_name")).isEqualTo("Acme GmbH");
+        assertThat(res.getStatusCode()).isEqualTo(HttpStatus.OK);
     }
 
     @Test
@@ -153,19 +142,19 @@ class ProductSafetyIntegrationTest extends AbstractDiscountIntegrationTest {
     }
 
     @Test
-    void brandDefaultsCannotBeBlankedWhileActiveProductsRelyOnThem() {
+    void brandDefaultsMayBeBlankedWhileActiveProductsRelyOnThem() {
         BrandFixture brand = euBrandWithDefaults();
         seedProduct(brand);
         UpdateBrandPartnerDto dto = new UpdateBrandPartnerDto();
         dto.setOperators(manufacturerName(""));
 
-        assertThatThrownBy(() -> asUser(brand.user(), () -> brandPartnerService.updateMyProfile(dto, brand.user())))
-                .isInstanceOf(IllegalStateException.class).hasMessage(INCOMPLETE + "manufacturerName");
-        assertThat(brandName(brand)).isEqualTo("Acme GmbH");
+        asUser(brand.user(), () -> brandPartnerService.updateMyProfile(dto, brand.user()));
+
+        assertThat(brandName(brand)).isEmpty();
     }
 
     @Test
-    void adminMasterDataCannotBlankDefaultsThatActiveProductsRelyOn() {
+    void adminMasterDataMayBlankDefaultsThatActiveProductsRelyOn() {
         BrandFixture brand = euBrandWithDefaults();
         seedProduct(brand);
         AdminBrandMasterDataDto dto = new AdminBrandMasterDataDto();
@@ -176,9 +165,9 @@ class ProductSafetyIntegrationTest extends AbstractDiscountIntegrationTest {
         dto.setAddressCountry("DE");
         dto.setOperators(manufacturerName(""));
 
-        assertThatThrownBy(() -> brandPartnerService.updateBrandMasterData(brand.brand().getId(), dto))
-                .isInstanceOf(IllegalStateException.class).hasMessage(INCOMPLETE + "manufacturerName");
-        assertThat(brandName(brand)).isEqualTo("Acme GmbH");
+        brandPartnerService.updateBrandMasterData(brand.brand().getId(), dto);
+
+        assertThat(brandName(brand)).isEmpty();
     }
 
     @Test

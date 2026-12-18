@@ -265,34 +265,8 @@ public class Product {
         return getOperators().resolveOver(brand.getOperators());
     }
 
-    /** GPSR fields still missing after the brand fallback; empty = complete (approval gate). */
+    /** GPSR fields still missing after the brand fallback; empty = complete (shown on the product page; no longer blocks approval). */
     public List<String> missingSafetyFields() {
         return resolvedOperators().missingFields(brand.isEuEstablished());
-    }
-
-    /** GPSR Art. 19: no offer without manufacturer data. */
-    public void requireCompleteSafety() {
-        rejectIfMissing(missingSafetyFields());
-    }
-
-    /**
-     * Call before mutating the product or its brand, run the result afterwards: rejects a change that
-     * makes the product ACTIVE while incomplete, or takes a field away from an ACTIVE one. Edits of an
-     * already incomplete product that take nothing away pass.
-     */
-    public Runnable safetyGuard() {
-        List<String> before = status == ProductStatus.ACTIVE ? missingSafetyFields() : List.of();
-        return () -> {
-            if (status != ProductStatus.ACTIVE) return;
-            List<String> after = missingSafetyFields();
-            if (!before.containsAll(after)) rejectIfMissing(after);
-        };
-    }
-
-    private static void rejectIfMissing(List<String> missing) {
-        if (!missing.isEmpty()) {
-            throw new IllegalStateException(
-                    "Produktsicherheitsangaben unvollständig: " + String.join(", ", missing));
-        }
     }
 }

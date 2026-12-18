@@ -46,16 +46,14 @@ class AdminProductSafetyIntegrationTest extends AbstractDiscountIntegrationTest 
     }
 
     @Test
-    void approveIncompleteProduct_409ListsMissingFields() {
+    void adminActivatesProductWithoutManufacturerData_succeeds() {
         String token = adminToken();
         Product p = seedProduct(seedBrand("B1", "b1", "0.15"), "Shirt", false);
 
         ResponseEntity<Map> resp = rest.exchange("/admin/products/" + p.getId() + "/approve",
                 HttpMethod.POST, new HttpEntity<>(null, auth(token)), Map.class);
 
-        assertThat(resp.getStatusCode().value()).isEqualTo(409);
-        String msg = (String) resp.getBody().get("message");
-        assertThat(msg).contains("Produktsicherheitsangaben unvollständig").contains("manufacturerName");
+        assertThat(resp.getStatusCode().value()).isEqualTo(200);
     }
 
     @Test
