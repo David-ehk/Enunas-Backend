@@ -32,8 +32,9 @@ public class MollieWebhookController {
     public ResponseEntity<Void> handleWebhook(@RequestParam String id) {
         Payment payment = paymentRepository.findByTransactionId(id).orElse(null);
         if (payment == null) {
-            log.warn("Mollie webhook: no payment record for id={} — ignoring", id);
-            return ResponseEntity.ok().build();
+            // Apple Pay is paid during create, so this can beat attachProviderPayment: 404 = Mollie retries.
+            log.warn("Mollie webhook: no payment record for id={} — answering 404 so Mollie retries", id);
+            return ResponseEntity.notFound().build();
         }
 
         // Refund status changes arrive on the payment webhook too — handle them before the PAID no-op.

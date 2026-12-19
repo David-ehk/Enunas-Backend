@@ -113,7 +113,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     public ResponseEntity<Map<String, Object>> handlePayment(
             PaymentException ex, HttpServletRequest request) {
         log.warn("PaymentException: {}", ex.getMessage());
-        return buildResponse(HttpStatus.BAD_REQUEST, ex.getMessage(), request);
+        return buildResponse(HttpStatus.BAD_REQUEST, ex.getMessage(), codeOf(ex), request);
     }
 
     @ExceptionHandler(SecurityException.class)

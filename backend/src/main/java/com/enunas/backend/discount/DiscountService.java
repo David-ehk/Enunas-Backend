@@ -116,7 +116,7 @@ public class DiscountService {
     /**
      * Pure validation + per-item share computation, with NO side effects — identical to
      * {@link #validateAndApply} except that it never reserves a usage. This is what
-     * {@code OrderService#previewOrder} calls, so the checkout preview quotes the SAME
+     * {@code CheckoutService#previewOrder} calls, so the checkout preview quotes the SAME
      * discount-adjusted total the real charge will use without incrementing {@code usedCount}.
      *
      * <p>The {@code maxUses} check here is advisory-only for a preview: a code sitting at its

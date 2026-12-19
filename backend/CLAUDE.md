@@ -52,6 +52,7 @@ All secrets are externalized. Copy `.env` and fill in values before running loca
 | `JWT_EXPIRATION` | `86400000` | Token TTL in milliseconds (default 24 h) |
 | `MOLLIE_API_KEY` | — | Mollie API key (test: `test_xxx`, live: `live_xxx`) |
 | `MOLLIE_WEBHOOK_URL` | — | Full public URL Mollie posts to, e.g. `https://api.enunas.com/webhooks/mollie` |
+| `MOLLIE_APPLE_PAY_DOMAIN` | empty | Domain registered with Mollie for Apple Pay (e.g. `enunas.com`); used for merchant validation |
 | `FRONTEND_BASE_URL` | `http://localhost:3000` | Frontend origin for post-payment redirect |
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:3000,https://enunas.com,https://www.enunas.com` | Comma-separated, exact origins (scheme+host, no path) allowed by Spring Security CORS — apex and `www` are different origins to the browser, list both if both are live |
 | `ADMIN_EMAIL` | `admin@enunas.com` | Email for the seeded admin account |

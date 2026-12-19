@@ -6,5 +6,7 @@ public record CreatePaymentCommand(
         BigDecimal amount,
         String currency,
         String description,
-        String redirectUrl
+        String redirectUrl,
+        CheckoutPaymentMethod method,
+        String applePayPaymentToken
 ) {}

@@ -22,6 +22,7 @@ import org.springframework.web.bind.annotation.*;
 @RequiredArgsConstructor
 public class OrderController {
 
+    private final CheckoutService checkoutService;
     private final OrderService orderService;
 
     @PostMapping
@@ -29,7 +30,7 @@ public class OrderController {
     public ResponseEntity<OrderResponseDto> createOrder(
             @Valid @RequestBody CreateOrderDto dto,
             @AuthenticationPrincipal User buyer) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(orderService.createOrder(dto, buyer));
+        return ResponseEntity.status(HttpStatus.CREATED).body(checkoutService.createOrder(dto, buyer));
     }
 
     @PostMapping("/preview")
@@ -37,7 +38,7 @@ public class OrderController {
     public ResponseEntity<OrderPreviewResponseDto> previewOrder(
             @Valid @RequestBody CreateOrderDto dto,
             @AuthenticationPrincipal User buyer) {
-        return ResponseEntity.ok(orderService.previewOrder(dto, buyer));
+        return ResponseEntity.ok(checkoutService.previewOrder(dto, buyer));
     }
 
     @GetMapping("/me")

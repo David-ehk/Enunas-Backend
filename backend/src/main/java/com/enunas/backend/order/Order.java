@@ -19,6 +19,8 @@ import java.util.List;
 @AllArgsConstructor
 public class Order {
 
+    private static final int CANCELLATION_NOTE_MAX = 500;
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -71,7 +73,7 @@ public class Order {
 
     // ===== Discount snapshot (immutable; null/zero when no code was applied) =====
     // total = subtotal − discountAmount + shippingTotal — see computeTotal() below, which is the
-    // single source of truth OrderService.createOrder() calls; do not duplicate this arithmetic
+    // single source of truth CheckoutService.createOrder() calls; do not duplicate this arithmetic
     // elsewhere.
 
     private String discountCode;
@@ -103,7 +105,7 @@ public class Order {
     @Enumerated(EnumType.STRING)
     private CancelReason cancellationReason;
 
-    @Column(length = 500)
+    @Column(length = CANCELLATION_NOTE_MAX)
     private String cancellationNote;
 
     private String cancelledByAdminEmail;
@@ -213,12 +215,25 @@ public class Order {
     /**
      * total = subtotal − discountAmount + shippingTotal. Null-safe on discountAmount/shippingTotal
      * so it can be called on an order that hasn't gone through the discount branch (both stay null
-     * on the no-discount path) — see {@link OrderService#createOrder}, the only caller.
+     * on the no-discount path) — see {@link CheckoutService#createOrder}, the only caller.
      */
     public BigDecimal computeTotal() {
         BigDecimal discount = discountAmount != null ? discountAmount : BigDecimal.ZERO;
         BigDecimal shipping = shippingTotal != null ? shippingTotal : BigDecimal.ZERO;
         return subtotal.subtract(discount).add(shipping);
+    }
+
+    // ===== Cancellation note =====
+
+    /** Puts {@code text} first so a marker like {@link OrderService#REFUND_REQUIRED} survives truncation of a long note. */
+    public void prependCancellationNote(String text) {
+        String existing = cancellationNote;
+        cancellationNote = truncateCancellationNote(
+                existing == null || existing.isBlank() ? text : text + " | " + existing);
+    }
+
+    static String truncateCancellationNote(String note) {
+        return note.length() > CANCELLATION_NOTE_MAX ? note.substring(0, CANCELLATION_NOTE_MAX) : note;
     }
 
     // ===== equals / hashCode =====

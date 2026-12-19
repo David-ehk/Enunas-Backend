@@ -45,7 +45,7 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
     // AND an active listing (active=true) that is EITHER currently within its availability window
     // (live) OR on a product whose releaseDate is still in the future (a "Coming Soon" preview:
     // returned, flagged preview=true, priced null, and rejected by the checkout guard
-    // OrderService.resolveAndValidateListings). A product whose only listing(s) a brand deactivated
+    // CheckoutPricing.resolveAndValidateListings). A product whose only listing(s) a brand deactivated
     // must disappear from every one of these. See ProductService.assertBrowsable for the identical
     // PDP-side (single-product) gate, and ProductListingRepository.CURRENTLY_SELLABLE for the
     // listing-side sibling. =====

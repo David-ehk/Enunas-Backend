@@ -49,7 +49,7 @@ public class ProductResponseDto {
      * "Coming Soon": the product's {@link #releaseDate} is still in the future, so it is shown on the
      * storefront but is not purchasable and carries no {@link #price}. Derived from {@code releaseDate}
      * at mapping time — {@code releaseDate} is the single switch, overriding the listing's own
-     * availability window (see the checkout guard in {@code OrderService.resolveAndValidateListings}).
+     * availability window (see the checkout guard in {@code CheckoutPricing.resolveAndValidateListings}).
      */
     private boolean preview;
     private int returnPeriodDays;
