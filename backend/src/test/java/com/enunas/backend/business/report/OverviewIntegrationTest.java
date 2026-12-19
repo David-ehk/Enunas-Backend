@@ -242,7 +242,7 @@ class OverviewIntegrationTest extends AbstractBusinessIntegrationTest {
     void refundOnlyMonth_negativeSalesRatiosDefined() {
         long o = paidOrder(LocalDateTime.parse("2026-01-10T12:00"), acmeListing);
         cancelThroughRealPath(o);
-        jdbc.update("UPDATE ledger_entries SET created_at = ? WHERE entry_type = 'REFUND_REVERSAL' AND order_id = ?",
+        updateLedger("UPDATE ledger_entries SET created_at = ? WHERE entry_type = 'REFUND_REVERSAL' AND order_id = ?",
                 LocalDateTime.parse("2026-02-03T12:00"), o);
 
         MonthOverview feb = one(FEB);
@@ -261,10 +261,10 @@ class OverviewIntegrationTest extends AbstractBusinessIntegrationTest {
         long o = paidOrder(LocalDateTime.parse("2026-01-10T12:00"), acmeListing);
         cancelThroughRealPath(o);
         // a partial refund of 25 %; the payout takes the rest so the row still adds up (V57)
-        jdbc.update("UPDATE ledger_entries SET total_amount = total_amount * 0.25, "
+        updateLedger("UPDATE ledger_entries SET total_amount = total_amount * 0.25, "
                 + "brand_payout = total_amount * 0.25 - commission_net - COALESCE(commission_vat, 0) "
                 + "WHERE entry_type = 'REFUND_REVERSAL' AND order_id = ?", o);
-        jdbc.update("UPDATE ledger_entries SET created_at = ? WHERE order_id = ?", LocalDateTime.parse("2026-01-12T12:00"), o);
+        updateLedger("UPDATE ledger_entries SET created_at = ? WHERE order_id = ?", LocalDateTime.parse("2026-01-12T12:00"), o);
 
         MonthOverview m = one(JAN);
         assertThat(m.returnRate()).isEqualByComparingTo("0.2500");

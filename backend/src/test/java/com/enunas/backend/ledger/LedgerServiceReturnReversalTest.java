@@ -32,7 +32,7 @@ class LedgerServiceReturnReversalTest {
     @BeforeEach
     void setUp() {
         org.mockito.Mockito.lenient().when(ledgerRepository.save(org.mockito.ArgumentMatchers.any(LedgerEntry.class))).thenAnswer(i -> i.getArgument(0));
-        ledgerService = new LedgerService(ledgerRepository, brandEconomicsRepository);
+        ledgerService = new LedgerService(ledgerRepository, brandEconomicsRepository, java.time.Clock.systemUTC());
         ReflectionTestUtils.setField(ledgerService, "globalCommissionRate", new BigDecimal("0.18"));
         ReflectionTestUtils.setField(ledgerService, "holdDays", 7);
     }
@@ -75,14 +75,18 @@ class LedgerServiceReturnReversalTest {
         ledgerService.recordReturnReversal(order(), 7L, quote("4.99"), "re_1");
 
         ArgumentCaptor<LedgerEntry> cap = ArgumentCaptor.forClass(LedgerEntry.class);
-        verify(ledgerRepository, times(2)).save(cap.capture());
-        LedgerEntry product = cap.getAllValues().get(0), shipping = cap.getAllValues().get(1);
-        assertThat(product.getCommissionNet()).isEqualByComparingTo("-19.05");
-        assertThat(product.getCommissionVat()).isEqualByComparingTo("-3.62");
-        assertThat(product.getBrandPayout()).isEqualByComparingTo("-104.33");
-        assertThat(product.getTotalAmount()).isEqualByComparingTo("-127.00");
-        assertThat(product.getEntryType()).isEqualTo(LedgerEntryType.REFUND_REVERSAL);
-        assertThat(product.getExternalReferenceId()).isEqualTo("re_1");
+        verify(ledgerRepository, times(3)).save(cap.capture());
+        List<LedgerEntry> rows = cap.getAllValues();
+        LedgerEntry shipping = rows.get(2);
+        assertThat(rows.subList(0, 2)).extracting(LedgerEntry::getCommissionNet)
+                .usingComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+                .containsExactly(new BigDecimal("-15.00"), new BigDecimal("-4.05"));
+        assertThat(rows.get(0).getCommissionNet().add(rows.get(1).getCommissionNet())).isEqualByComparingTo("-19.05");
+        assertThat(rows.get(0).getCommissionVat().add(rows.get(1).getCommissionVat())).isEqualByComparingTo("-3.62");
+        assertThat(rows.get(0).getBrandPayout().add(rows.get(1).getBrandPayout())).isEqualByComparingTo("-104.33");
+        assertThat(rows.get(0).getTotalAmount().add(rows.get(1).getTotalAmount())).isEqualByComparingTo("-127.00");
+        assertThat(rows.get(0).getEntryType()).isEqualTo(LedgerEntryType.REFUND_REVERSAL);
+        assertThat(rows.get(0).getExternalReferenceId()).isEqualTo("re_1");
         assertThat(shipping.getBrandPayout()).isEqualByComparingTo("-4.99");
         assertThat(shipping.getExternalReferenceId()).isEqualTo("re_1:SHIPPING");
         assertThat(eco.getPendingBalance()).isEqualByComparingTo("90.68"); // 200 - 104.33 - 4.99
@@ -96,7 +100,7 @@ class LedgerServiceReturnReversalTest {
 
         ledgerService.recordReturnReversal(order(), 7L, quote("0"), "re_1");
 
-        verify(ledgerRepository, times(1)).save(any(LedgerEntry.class));
+        verify(ledgerRepository, times(2)).save(any(LedgerEntry.class));
         verify(ledgerRepository, never()).findActiveShippingEntriesByOrderAndBrand(anyLong(), anyLong());
     }
 
@@ -124,8 +128,9 @@ class LedgerServiceReturnReversalTest {
         assertThat(eco.getPayoutBalance()).isEqualByComparingTo("0");
         assertThat(eco.getOutstandingDebt()).isEqualByComparingTo("4.33");
         ArgumentCaptor<LedgerEntry> cap = ArgumentCaptor.forClass(LedgerEntry.class);
-        verify(ledgerRepository).save(cap.capture());
-        assertThat(cap.getValue().getStatus()).isEqualTo(LedgerEntryStatus.REVERSED);
+        verify(ledgerRepository, times(2)).save(cap.capture());
+        assertThat(cap.getAllValues()).extracting(LedgerEntry::getStatus)
+                .containsOnly(LedgerEntryStatus.REVERSED);
     }
 
     @Test
@@ -139,9 +144,50 @@ class LedgerServiceReturnReversalTest {
         ledgerService.recordReturnReversal(order(), 7L, quote("0"), "re_1");
 
         ArgumentCaptor<LedgerEntry> cap = ArgumentCaptor.forClass(LedgerEntry.class);
-        verify(ledgerRepository).save(cap.capture());
-        assertThat(cap.getValue().getStatus()).isEqualTo(LedgerEntryStatus.PENDING_RELEASE);
-        assertThat(cap.getValue().getPayoutEligibleAt()).isEqualTo(t);
+        verify(ledgerRepository, times(2)).save(cap.capture());
+        assertThat(cap.getAllValues()).extracting(LedgerEntry::getStatus)
+                .containsOnly(LedgerEntryStatus.PENDING_RELEASE);
+        assertThat(cap.getAllValues()).extracting(LedgerEntry::getPayoutEligibleAt).containsOnly(t);
         assertThat(eco.getPendingBalance()).isEqualByComparingTo("95.67");
+    }
+
+    private LedgerEntry original(long id, long orderItemId) {
+        return LedgerEntry.builder().id(id).orderId(1L).brandPartnerId(7L).orderItemId(orderItemId)
+                .commissionRate(new BigDecimal("0.15")).entryType(LedgerEntryType.ORDER_PAYMENT)
+                .status(LedgerEntryStatus.PENDING_RELEASE).build();
+    }
+
+    @Test
+    void oneReversalRowPerQuoteLine_eachLinkedToItsOwnOriginal() {
+        BrandEconomics eco = BrandEconomics.builder().pendingBalance(new BigDecimal("200.00")).build();
+        when(brandEconomicsRepository.findByBrandPartner_Id(7L)).thenReturn(Optional.of(eco));
+        when(ledgerRepository.findActivePaymentEntriesByOrderAndBrand(1L, 7L))
+                .thenReturn(List.of(original(201L, 10L), original(202L, 11L)));
+        lenient().when(ledgerRepository.findHeldRevenueEligibleAt(anyLong(), anyLong()))
+                .thenReturn(Optional.of(LocalDateTime.now().plusDays(7)));
+
+        ledgerService.recordReturnReversal(order(), 7L, quote("0"), "re_1");
+
+        ArgumentCaptor<LedgerEntry> cap = ArgumentCaptor.forClass(LedgerEntry.class);
+        verify(ledgerRepository, times(2)).save(cap.capture());
+        LedgerEntry a = cap.getAllValues().get(0), b = cap.getAllValues().get(1);
+        assertThat(a.getReversalOfEntryId()).isEqualTo(201L);
+        assertThat(a.getOrderItemId()).isEqualTo(10L);
+        assertThat(a.getCommissionNet()).isEqualByComparingTo("-15.00");
+        assertThat(a.getCommissionVat()).isEqualByComparingTo("-2.85");
+        assertThat(a.getBrandPayout()).isEqualByComparingTo("-82.15");
+        assertThat(a.getTotalAmount()).isEqualByComparingTo("-100.00");
+        assertThat(b.getReversalOfEntryId()).isEqualTo(202L);
+        assertThat(b.getOrderItemId()).isEqualTo(11L);
+        assertThat(b.getCommissionNet()).isEqualByComparingTo("-4.05");
+        assertThat(b.getCommissionVat()).isEqualByComparingTo("-0.77");
+        assertThat(b.getBrandPayout()).isEqualByComparingTo("-22.18");
+        assertThat(b.getTotalAmount()).isEqualByComparingTo("-27.00");
+        assertThat(a.getExternalReferenceId()).isEqualTo("re_1");
+        assertThat(b.getExternalReferenceId()).isEqualTo("re_1");
+        for (LedgerEntry e : cap.getAllValues()) { // V57: total = net + vat + payout
+            assertThat(e.getTotalAmount()).isEqualByComparingTo(
+                    e.getCommissionNet().add(e.getCommissionVat()).add(e.getBrandPayout()));
+        }
     }
 }

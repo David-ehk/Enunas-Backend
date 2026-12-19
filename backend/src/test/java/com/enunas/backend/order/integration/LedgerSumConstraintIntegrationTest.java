@@ -16,7 +16,7 @@ class LedgerSumConstraintIntegrationTest extends AbstractItemCancellationIntegra
     void rowWhoseAmountsDoNotAddUp_isRejectedByTheDatabase() {
         Fixture f = paidTwoBrandOrder(null);
 
-        assertThatThrownBy(() -> jdbc.update(
+        assertThatThrownBy(() -> updateLedger(
                 "UPDATE ledger_entries SET total_amount = total_amount + 0.01 "
                         + "WHERE order_id = ? AND commission_net IS NOT NULL", f.orderId()))
                 .isInstanceOf(DataIntegrityViolationException.class)

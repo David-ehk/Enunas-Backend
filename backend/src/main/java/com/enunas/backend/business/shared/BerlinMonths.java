@@ -11,7 +11,7 @@ import java.util.List;
 /** Europe/Berlin calendar months and their UTC bounds (ledger timestamps are UTC). */
 public final class BerlinMonths {
 
-    static final ZoneId BERLIN = ZoneId.of("Europe/Berlin");
+    public static final ZoneId BERLIN = ZoneId.of("Europe/Berlin");
 
     private BerlinMonths() {}
 

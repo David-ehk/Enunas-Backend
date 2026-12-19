@@ -86,7 +86,7 @@ class LedgerFiguresIntegrationTest extends AbstractBusinessIntegrationTest {
     }
 
     private void backdateRefunds(long orderId, String utc) {
-        jdbc.update("UPDATE ledger_entries SET created_at = ? WHERE entry_type = 'REFUND_REVERSAL' AND order_id = ?",
+        updateLedger("UPDATE ledger_entries SET created_at = ? WHERE entry_type = 'REFUND_REVERSAL' AND order_id = ?",
                 LocalDateTime.parse(utc), orderId);
     }
 
@@ -174,7 +174,7 @@ class LedgerFiguresIntegrationTest extends AbstractBusinessIntegrationTest {
     @Test
     void preV5RowWithNullCommission_countsZero() {
         long o = paidOrder(LocalDateTime.parse("2026-01-10T12:00"), acmeListing, 1);
-        jdbc.update("UPDATE ledger_entries SET commission_net = NULL WHERE order_id = ?", o);
+        updateLedger("UPDATE ledger_entries SET commission_net = NULL WHERE order_id = ?", o);
         MonthBrandFigures r = row(figures.salesByMonthAndBrand(JAN, JAN), JAN, "Acme");
         assertThat(r.commission()).isEqualByComparingTo("0");
         assertThat(r.grossSales()).isGreaterThan(BigDecimal.ZERO);

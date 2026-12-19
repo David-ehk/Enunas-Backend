@@ -40,6 +40,7 @@ class LedgerRepositoryAccountingAggregateTest {
                 .status(status)
                 .payoutEligibleAt(LocalDateTime.now())
                 .externalReferenceId(externalRef)
+                .bookingDate(LocalDate.of(2026, 12, 18))
                 .build();
     }
 

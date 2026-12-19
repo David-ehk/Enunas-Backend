@@ -180,11 +180,11 @@ class SettlementIntegrationTest extends AbstractDiscountIntegrationTest {
         jdbc.update(
                 "INSERT INTO ledger_entries (brand_partner_id, total_amount, platform_fee, brand_payout, " +
                 "commission_net, commission_vat, commission_rate, currency, entry_type, status, " +
-                "payout_eligible_at, moved_to_available, created_at) " +
+                "payout_eligible_at, moved_to_available, created_at, booking_date) " +
                 "VALUES (?, CAST(? AS numeric), CAST(? AS numeric), CAST(? AS numeric), CAST(? AS numeric), " +
-                "CAST(? AS numeric), 0.18, 'EUR', ?, 'PENDING_RELEASE', CAST(? AS timestamp), false, CAST(? AS timestamp))",
+                "CAST(? AS numeric), 0.18, 'EUR', ?, 'PENDING_RELEASE', CAST(? AS timestamp), false, CAST(? AS timestamp), CAST(? AS date))",
                 brandId, total, commissionNet, brandPayout, commissionNet, commissionVat,
-                entryType, createdAtUtc, createdAtUtc);
+                entryType, createdAtUtc, createdAtUtc, createdAtUtc);
     }
 
     @SuppressWarnings("unchecked")

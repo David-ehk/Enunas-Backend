@@ -45,10 +45,10 @@ class LedgerEntryShippingRevenueConstraintTest extends AbstractDiscountIntegrati
         jdbc.update(
             "INSERT INTO ledger_entries (brand_partner_id, total_amount, platform_fee, brand_payout, " +
             "commission_rate, currency, entry_type, status, " +
-            "payout_eligible_at, moved_to_available, created_at) " +
+            "payout_eligible_at, moved_to_available, created_at, booking_date) " +
             "VALUES (?, CAST(? AS numeric), CAST(? AS numeric), CAST(? AS numeric), " +
-            "0.00, 'EUR', 'SHIPPING_REVENUE', 'PENDING_RELEASE', CAST(? AS timestamp), false, CAST(? AS timestamp))",
-            brandId, shippingAmount, shippingAmount, shippingAmount, createdAtUtc, createdAtUtc
+            "0.00, 'EUR', 'SHIPPING_REVENUE', 'PENDING_RELEASE', CAST(? AS timestamp), false, CAST(? AS timestamp), CAST(? AS date))",
+            brandId, shippingAmount, shippingAmount, shippingAmount, createdAtUtc, createdAtUtc, createdAtUtc
         );
     }
 }

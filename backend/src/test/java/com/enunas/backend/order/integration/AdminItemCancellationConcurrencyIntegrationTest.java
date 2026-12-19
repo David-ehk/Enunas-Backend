@@ -59,7 +59,18 @@ class AdminItemCancellationConcurrencyIntegrationTest extends AbstractItemCancel
 
         assertThat(codes).containsExactlyInAnyOrder(200, 409);
         verify(paymentProvider, times(1)).refundPayment(any());
-        assertThat(reversals(f.orderId())).hasSize(1);
+        // one reversal row per cancelled item (the winning call cancelled 2 items), all under ONE refund id,
+        // no item twice, and the rows add up to what those items' own payouts were
+        var rows = reversals(f.orderId());
+        assertThat(rows).hasSize(2);
+        assertThat(rows.stream().map(r -> r.get("external_reference_id")).distinct()).hasSize(1);
+        var itemIds = rows.stream().map(r -> ((Number) r.get("order_item_id")).longValue()).toList();
+        assertThat(itemIds).doesNotHaveDuplicates();
+        BigDecimal reversedPayout = rows.stream().map(r -> (BigDecimal) r.get("brand_payout"))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal itemPayouts = itemIds.stream().map(id -> itemMoney(id, "brand_payout_amount"))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        assertThat(reversedPayout).isEqualByComparingTo(itemPayouts.negate());
         assertThat(itemRow(f.a2()).get("refund_transaction_id")).isNotNull();
     }
 

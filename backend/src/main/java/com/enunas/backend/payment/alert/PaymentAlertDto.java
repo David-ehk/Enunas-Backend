@@ -13,11 +13,14 @@ public record PaymentAlertDto(
         LocalDateTime detectedAt,
         LocalDateTime resolvedAt,
         String resolvedByAdminEmail,
-        String resolutionNote
+        String resolutionNote,
+        PaymentAlert.BookingStatus bookingStatus,
+        String bookingNote
 ) {
     static PaymentAlertDto from(PaymentAlert a) {
         return new PaymentAlertDto(a.getId(), a.getOrder().getId(), a.getOrder().getOrderNumber(), a.getType(),
                 a.getProviderReference(), a.getAmount(), a.getDetectedAt(), a.getResolvedAt(),
-                a.getResolvedByAdminEmail(), a.getResolutionNote());
+                a.getResolvedByAdminEmail(), a.getResolutionNote(),
+                a.getBookingStatus(), a.getBookingNote());
     }
 }

@@ -18,12 +18,16 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 /**
  * Chargebacks and refunds made directly in the Mollie dashboard reach us only through the payment
  * webhook, which fires for payments we already recorded as PAID. They must be flagged for an admin.
- * Detection never books anything: who bears a chargeback is a business decision.
+ * A new chargeback is booked against the brand once; external refunds stay flag-only.
  */
 @SuppressWarnings({"rawtypes", "unchecked"})
 class ExternalReversalDetectionIntegrationTest extends AbstractDiscountIntegrationTest {
@@ -35,7 +39,7 @@ class ExternalReversalDetectionIntegrationTest extends AbstractDiscountIntegrati
     private String customerToken;
 
     @Test
-    void chargebackOnPaidOrder_isFlaggedOnce_andBooksNothing() {
+    void chargebackOnPaidOrder_isFlaggedOnce_andBookedOnceAgainstBrand() {
         long oid = placePaidOrder();
         int ledgerBefore = ledgerCount();
         mockPaymentStore.addChargeback(transactionId(oid), "chb_1", new BigDecimal("119.00"));
@@ -51,8 +55,51 @@ class ExternalReversalDetectionIntegrationTest extends AbstractDiscountIntegrati
         assertThat(((Number) alerts.get(0).get("orderId")).longValue()).isEqualTo(oid);
         assertThat(alerts.get(0).get("orderNumber")).isEqualTo(orderRow(oid).get("order_number"));
         assertThat(new BigDecimal(alerts.get(0).get("amount").toString())).isEqualByComparingTo("119.00");
-        assertThat(ledgerCount()).isEqualTo(ledgerBefore);
+        assertThat(alerts.get(0)).containsEntry("bookingStatus", "BOOKED");
+        List<Map<String, Object>> chbRows = jdbc.queryForList(
+                "SELECT entry_type, total_amount FROM ledger_entries WHERE external_reference_id IN ('chb_1','chb_1:SHIPPING')");
+        assertThat(chbRows).isNotEmpty().allSatisfy(r -> assertThat(r.get("entry_type")).isEqualTo("REFUND_REVERSAL"));
+        BigDecimal booked = chbRows.stream().map(r -> (BigDecimal) r.get("total_amount"))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        // the chargeback (119.00) is below the order total, so exactly its amount is booked
+        assertThat(booked).isEqualByComparingTo("-119.00");
+        assertThat(ledgerCount()).isEqualTo(ledgerBefore + chbRows.size());
         assertThat(orderRow(oid).get("status")).isEqualTo("PAID");
+    }
+
+    private static final String DEBT_MAIL_SUBJECT = "Enunas: Chargeback \u2013 Brand-Guthaben negativ";
+
+    @Test
+    void chargebackAfterPayout_leavesDebt_andMailsAdminOnce() {
+        long oid = placePaidOrder();
+        releaseAllPending(oid);
+        long brandId = jdbc.queryForObject("SELECT id FROM brand_partners LIMIT 1", Long.class);
+        brandPayoutProfileRepository.save(com.enunas.backend.brandpartner.brandpayoutprofile.BrandPayoutProfile.builder()
+                .brandPartner(brandPartnerRepository.findById(brandId).orElseThrow())
+                .iban("DE89370400440532013000").bankAccountHolder("BrandA GmbH").build());
+        generateApproveAndPayPayout(adminToken, brandId, "QONTO-CHB-1");
+        mockPaymentStore.addChargeback(transactionId(oid), "chb_debt", new BigDecimal("119.00"));
+
+        assertThat(webhook(oid).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(webhook(oid).getStatusCode()).isEqualTo(HttpStatus.OK); // Mollie redelivers
+
+        Map<String, Object> eco = jdbc.queryForMap(
+                "SELECT outstanding_debt, payout_balance FROM brand_economics WHERE brand_id = ?", brandId);
+        assertThat((BigDecimal) eco.get("outstanding_debt")).isGreaterThan(BigDecimal.ZERO);
+        assertThat((BigDecimal) eco.get("payout_balance")).isEqualByComparingTo("0");
+        verify(emailService, times(1)).sendPlainTextEmail(anyString(), eq(DEBT_MAIL_SUBJECT), anyString());
+    }
+
+    @Test
+    void chargebackCoveredByTheHold_sendsNoDebtMail() {
+        long oid = placePaidOrder();
+        mockPaymentStore.addChargeback(transactionId(oid), "chb_hold", new BigDecimal("119.00"));
+
+        assertThat(webhook(oid).getStatusCode()).isEqualTo(HttpStatus.OK);
+
+        assertThat(jdbc.queryForObject("SELECT outstanding_debt FROM brand_economics LIMIT 1", BigDecimal.class))
+                .isEqualByComparingTo("0");
+        verify(emailService, never()).sendPlainTextEmail(anyString(), eq(DEBT_MAIL_SUBJECT), anyString());
     }
 
     @Test

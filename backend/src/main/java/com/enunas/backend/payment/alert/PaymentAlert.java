@@ -19,6 +19,9 @@ public class PaymentAlert {
 
     public enum Type { CHARGEBACK, EXTERNAL_REFUND, ITEM_REFUND_FAILED }
 
+    /** Outcome of booking a chargeback against the brand; null on alerts that are not booked. */
+    public enum BookingStatus { BOOKED, SKIPPED_PRIOR_REFUNDS, FAILED }
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -48,4 +51,12 @@ public class PaymentAlert {
 
     @Column(name = "resolution_note", length = 500)
     private String resolutionNote;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "booking_status", length = 30)
+    private BookingStatus bookingStatus;
+
+    /** Detail for a FAILED booking. */
+    @Column(name = "booking_note", length = 500)
+    private String bookingNote;
 }

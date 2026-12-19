@@ -15,9 +15,6 @@ import com.enunas.backend.media.dto.PresignUploadResponseDto;
 import com.enunas.backend.media.storage.MediaPurpose;
 import com.enunas.backend.media.storage.MediaStorageService;
 import com.enunas.backend.media.storage.MediaUrlResolver;
-import com.enunas.backend.product.Product;
-import com.enunas.backend.product.ProductRepository;
-import com.enunas.backend.product.ProductStatus;
 import com.enunas.backend.shipping.FlatRateShippingCostService;
 import com.enunas.backend.tax.VatIdVerificationService;
 import org.springframework.context.ApplicationEventPublisher;
@@ -49,7 +46,6 @@ public class BrandPartnerService {
 
     private final BrandPartnerRepository brandPartnerRepository;
     private final BrandEconomicsRepository brandEconomicsRepository;
-    private final ProductRepository productRepository;
     private final BrandShippingProfileRepository brandShippingProfileRepository;
     private final UserRepository userRepository;
     private final BCryptPasswordEncoder passwordEncoder;
@@ -244,8 +240,6 @@ public class BrandPartnerService {
     public BrandPartnerResponseDto updateMyProfile(UpdateBrandPartnerDto dto, User user) {
         BrandPartner brand = findByUser(user);
         String oldVatId = brand.getVatId();
-        List<Runnable> safetyGuards = productSafetyGuards(brand);
-
         if (dto.getDescription() != null) brand.setDescription(dto.getDescription());
         if (dto.getLogoStorageKey() != null) {
             String oldLogo = brand.getLogoStorageKey();
@@ -289,7 +283,6 @@ public class BrandPartnerService {
         brand.getOperators().merge(dto.getOperators().toValue());
 
         requireSellerIdentity(brand);
-        safetyGuards.forEach(Runnable::run);
         reverifyIfVatIdChanged(brand, oldVatId);
         if (dto.getAvgShippingDays() != null) saveDeliveryDays(brand, dto.getAvgShippingDays());
         return ownProfile(brandPartnerRepository.save(brand));
@@ -326,20 +319,11 @@ public class BrandPartnerService {
         BrandPartner brand = brandPartnerRepository.findById(brandId)
                 .orElseThrow(() -> new BrandNotFoundException("Brand not found with id: " + brandId));
         String oldVatId = brand.getVatId();
-        List<Runnable> safetyGuards = productSafetyGuards(brand);
         applyMasterData(brand, dto.getLegalName(), dto.getAddressStreet(), dto.getAddressPostalCode(),
                 dto.getAddressCity(), dto.getAddressCountry(), dto.getVatId(), dto.getTaxNumber());
         brand.getOperators().merge(dto.getOperators().toValue());
-        safetyGuards.forEach(Runnable::run);
         reverifyIfVatIdChanged(brand, oldVatId);
         return BrandPartnerResponseDto.from(brandPartnerRepository.save(brand), mediaUrlResolver);
-    }
-
-    /** Brand defaults and country feed every product's GPSR data; see {@link Product#safetyGuard}. */
-    private List<Runnable> productSafetyGuards(BrandPartner brand) {
-        return productRepository.findByBrandAndStatus(brand, ProductStatus.ACTIVE).stream()
-                .map(Product::safetyGuard)
-                .toList();
     }
 
     /** A changed vatId invalidates the old confirmation; re-run it, never failing the edit. */

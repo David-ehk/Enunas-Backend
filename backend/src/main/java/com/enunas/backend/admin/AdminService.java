@@ -160,7 +160,6 @@ public class AdminService {
     @Transactional
     public AdminProductResponseDto updateProduct(Long productId, UpdateProductDto dto) {
         Product product = findProduct(productId);
-        Runnable safetyGuard = product.safetyGuard();
         productService.applyProductUpdates(product, dto);
 
         // Admins are the moderation authority, so unlike the brand route (which is restricted to
@@ -169,7 +168,6 @@ public class AdminService {
         if (dto.getStatus() != null) {
             product.setStatus(dto.getStatus());
         }
-        safetyGuard.run();
         return AdminProductResponseDto.from(productRepository.save(product), mediaUrlResolver);
     }
 
@@ -191,7 +189,6 @@ public class AdminService {
     @Transactional
     public AdminProductResponseDto approveProduct(Long productId, User admin) {
         Product product = findProduct(productId);
-        product.requireCompleteSafety();
         product.setStatus(ProductStatus.ACTIVE);
         product.setRejectionReason(null);
         product.setModeratedBy(admin);

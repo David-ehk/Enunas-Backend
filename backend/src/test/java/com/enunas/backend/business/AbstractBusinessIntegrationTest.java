@@ -22,6 +22,6 @@ public abstract class AbstractBusinessIntegrationTest extends AbstractDiscountIn
 
     /** Moves all ledger rows of an order to the given UTC time. */
     protected void backdateLedger(long orderId, LocalDateTime utc) {
-        jdbc.update("UPDATE ledger_entries SET created_at = ? WHERE order_id = ?", utc, orderId);
+        updateLedger("UPDATE ledger_entries SET created_at = ? WHERE order_id = ?", utc, orderId);
     }
 }
