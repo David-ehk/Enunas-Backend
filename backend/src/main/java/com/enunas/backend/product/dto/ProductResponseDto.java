@@ -55,7 +55,6 @@ public class ProductResponseDto {
     private int returnPeriodDays;
     private ProductStatus status;
     private Long creatorId;
-    private String creatorEmail;
     private Boolean completeTheLookEnabled;
     private List<CompleteTheLookCardDto> completeTheLookProducts;
     private List<ProductColorDto> colors;
@@ -117,7 +116,6 @@ public class ProductResponseDto {
                 .returnPeriodDays(product.getReturnPeriodDays())
                 .status(product.getStatus())
                 .creatorId(product.getCreator().getId())
-                .creatorEmail(product.getCreator().getEmail())
                 .completeTheLookEnabled(product.getCompleteTheLookEnabled())
                 .completeTheLookProducts(product.getCompleteTheLookProducts().stream()
                         .map(p -> CompleteTheLookCardDto.from(p, ctlPriceProvider.apply(p.getId()), resolver))
