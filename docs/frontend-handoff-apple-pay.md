@@ -7,10 +7,8 @@ checkout page changes: no button on product pages or in the cart.
 Deploy the backend first. Without the new fields, `POST /orders` behaves exactly as today, so the
 current frontend keeps working.
 
-> **Don't switch the Apple Pay button on yet.** Two backend follow-ups have to ship first (vault issue
-> ISS-0059): linking a charge whose answer got lost, and an error code for "maybe charged". Until
-> then the frontend can't reliably tell that case from an ordinary 400 such as an invalid address.
-> Building the button and shipping PayPal can start now.
+> **The backend is ready.** Before the Apple Pay button is switched on, it needs the Mollie setup in
+> section 7 and one real test payment.
 
 ## 1. API
 
@@ -26,7 +24,8 @@ current frontend keeps working.
 | HOSTED, PAYPAL | 201 with `checkoutUrl`. Redirect, as today. |
 | APPLE_PAY accepted | 201 **without** `checkoutUrl`. The order is usually still `PENDING`: the webhook marks it paid, normally soon, but it can take until Mollie's next retry. |
 | APPLE_PAY declined | 400 with `code: "PAYMENT_DECLINED"`. Nothing was charged, the order is already cancelled and the discount code is free again. The customer may retry. |
-| Any other payment error | 400 **without** that code. See section 4. |
+| APPLE_PAY unclear | 400 with `code: "PAYMENT_UNCLEAR"`. The card may have been charged. See section 4. |
+| Any other payment error | 400 without one of these two codes. Nothing was charged. |
 
 Branch on `code`, never on `message`.
 
@@ -46,7 +45,7 @@ A 400 means Apple Pay is unavailable or the URL isn't an Apple URL, a 503 that M
 | `lib/orderRequest.ts` | No change. Spread the payment fields onto its result in the create call only; preview doesn't need them. |
 | `app/(root)/checkout/page.tsx` | Method choice, Apple Pay button, and the split of `handleSubmit` described below. |
 | `lib/applePay.ts` (new) | The Apple Pay session wiring, so the page stays readable and the logic can be tested. |
-| `lib/api/errorCopy.ts` | Add `PAYMENT_DECLINED` to `ApiErrorCode` and `ERROR_CODE_COPY` (with empty `remedies`): "Die Zahlung mit Apple Pay wurde abgelehnt. Bitte versuche es erneut oder wähle eine andere Zahlungsart." |
+| `lib/api/errorCopy.ts` | Add `PAYMENT_DECLINED` and `PAYMENT_UNCLEAR` to `ApiErrorCode` and `ERROR_CODE_COPY` (with empty `remedies`). Declined: "Die Zahlung mit Apple Pay wurde abgelehnt. Bitte versuche es erneut oder wähle eine andere Zahlungsart." Unclear: "Wir konnten deine Zahlung nicht bestätigen. Bitte prüfe deine Bestellungen und deine E-Mails, bevor du es erneut versuchst." |
 | `public/.well-known/apple-developer-merchantid-domain-association` (new) | File from the Mollie dashboard, no file extension. |
 
 `handleSubmit` currently shows "Kein Zahlungslink erhalten" when `checkoutUrl` is missing. Keep that
@@ -113,8 +112,8 @@ TypeScript needs the types: `pnpm add -D @types/applepayjs`.
 ## 4. Errors where the customer may already have paid
 
 With Apple Pay the card is charged while `POST /orders` is running. If the answer is lost (network
-error, timeout) or it's a payment error without `PAYMENT_DECLINED`, the charge may have gone
-through. Don't retry automatically and don't say "try again". Suggested text:
+error, client timeout, a 5xx) or it carries `code: "PAYMENT_UNCLEAR"`, the charge may have gone
+through. Branch on the code: other 400s were not charged. Don't retry automatically and don't say "try again". Suggested text:
 
 > "Wir konnten deine Zahlung nicht bestätigen. Bitte prüfe deine Bestellungen und deine E-Mails,
 > bevor du es erneut versuchst."

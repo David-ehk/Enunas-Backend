@@ -59,7 +59,9 @@ public class MolliePaymentService implements PaymentProvider {
                             .build())
                     .description(command.description())
                     .redirectUrl(command.redirectUrl())
-                    .webhookUrl(webhookUrl);
+                    .webhookUrl(webhookUrl)
+                    // Lets the webhook find the order when the answer to this call is lost.
+                    .metadata(Metadata.of(Map.<String, Object>of("orderNumber", command.orderNumber())));
             Method method = switch (command.method()) {
                 case HOSTED -> null; // Mollie's page offers the choice
                 case APPLE_PAY -> Method.APPLEPAY;
@@ -86,7 +88,9 @@ public class MolliePaymentService implements PaymentProvider {
 
             if (command.method() == CheckoutPaymentMethod.APPLE_PAY) {
                 // Wallet payments settle inline: there is no checkout page to send the customer to.
-                if (PaymentResponseStatus.FAILED.equals(payment.status())) {
+                if (PaymentResponseStatus.FAILED.equals(payment.status())
+                        || PaymentResponseStatus.CANCELED.equals(payment.status())
+                        || PaymentResponseStatus.EXPIRED.equals(payment.status())) {
                     throw declined(command, String.valueOf(payment.statusReason()), null);
                 }
                 return new PaymentResult(payment.id(), null);
@@ -251,7 +255,10 @@ public class MolliePaymentService implements PaymentProvider {
 
             boolean isPaid = PaymentResponseStatus.PAID.equals(payment.status());
             BigDecimal amount = new BigDecimal(payment.amount().value());
-            return new PaymentDetails(isPaid, amount);
+            var metadata = payment.metadata() == null ? null : payment.metadata().orElse(null);
+            String orderNumber = metadata != null && metadata.value() instanceof Map<?, ?> map
+                    && map.get("orderNumber") instanceof String s ? s : null;
+            return new PaymentDetails(isPaid, amount, orderNumber);
         } catch (PaymentException e) {
             throw e;
         } catch (Exception e) {

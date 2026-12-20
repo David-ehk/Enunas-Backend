@@ -1,5 +1,7 @@
 package com.enunas.backend.payment;
 
+import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.ParameterizedTest;
 import com.enunas.backend.exception.PaymentDeclinedException;
 import com.enunas.backend.exception.PaymentException;
 import com.enunas.backend.exception.PaymentRejectedException;
@@ -45,7 +47,7 @@ class MolliePaymentServiceCreatePaymentTest {
     }
 
     private CreatePaymentCommand command(CheckoutPaymentMethod method, String token) {
-        return new CreatePaymentCommand(new BigDecimal("10.00"), "EUR", "d", "http://r", method, token);
+        return new CreatePaymentCommand(new BigDecimal("10.00"), "EUR", "d", "http://r", method, token, "ENS-X");
     }
 
     private void mollieAnswers(PaymentResponseStatus status, String checkoutHref) throws Exception {
@@ -152,5 +154,20 @@ class MolliePaymentServiceCreatePaymentTest {
         assertThatThrownBy(() -> service.createPayment(command(CheckoutPaymentMethod.HOSTED, null)))
                 .isInstanceOf(PaymentException.class)
                 .isNotInstanceOf(PaymentDeclinedException.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"canceled", "expired"})
+    void applePay_canceledOrExpired_throwsDeclined(String status) throws Exception {
+        mollieAnswers(PaymentResponseStatus.of(status), null);
+        assertThatThrownBy(() -> service.createPayment(command(CheckoutPaymentMethod.APPLE_PAY, "tok")))
+                .isInstanceOf(PaymentDeclinedException.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"open", "pending", "authorized", "paid"})
+    void applePay_otherStatuses_areNotDeclined(String status) throws Exception {
+        mollieAnswers(PaymentResponseStatus.of(status), null);
+        assertThat(service.createPayment(command(CheckoutPaymentMethod.APPLE_PAY, "tok")).paymentId()).isEqualTo("tr_1");
     }
 }

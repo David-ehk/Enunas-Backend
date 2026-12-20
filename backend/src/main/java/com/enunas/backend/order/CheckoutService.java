@@ -8,6 +8,7 @@ import com.enunas.backend.order.dto.ShippingSnapshotDto;
 import com.enunas.backend.exception.PaymentDeclinedException;
 import com.enunas.backend.exception.PaymentException;
 import com.enunas.backend.exception.PaymentRejectedException;
+import com.enunas.backend.exception.PaymentUnclearException;
 import com.enunas.backend.media.storage.MediaUrlResolver;
 import com.enunas.backend.payment.CheckoutPaymentMethod;
 import com.enunas.backend.payment.CreatePaymentCommand;
@@ -81,15 +82,14 @@ public class CheckoutService {
      *       <br><b>Apple Pay differs</b>, because the card is charged during this call. A decline is
      *       definite: nothing was charged, and the order is cancelled inline
      *       ({@code cancelDeclinedOrder}). An unclear failure (timeout, 5xx) may have charged the
-     *       card without us learning the id; the order still expires, so the possible charge must
-     *       be found by hand through the APPLE_PAY_AMBIGUOUS log marker.</li>
-     *   <li><b>Step 3</b> — a Mollie payment exists that our webhook cannot resolve by
-     *       transaction id. It is unreachable rather than orphaned: this method throws, so the
-     *       checkout URL never reaches the customer, nobody can pay it, and it expires at Mollie.
-     *       The order is cleaned up by expiry exactly as in step 2. The PAYMENT_LINK_FAILURE log
-     *       below carries the order number and payment id, which is all a human needs to attach it
-     *       by hand if one ever does need rescuing. With Apple Pay it does: the card may already
-     *       be charged, so this marker means a possible charge on an order that will expire.</li>
+     *       card without us learning the id. The order number travels with the payment, so its paid
+     *       webhook still finds the order: PAID, or refunded automatically if it expired first. The
+     *       APPLE_PAY_AMBIGUOUS log marker stays for the case that no webhook gets through.</li>
+     *   <li><b>Step 3</b> — a Mollie payment exists whose id we could not store. This method
+     *       throws, so a hosted checkout URL never reaches the customer and the payment expires at
+     *       Mollie. An Apple Pay card may already be charged: the paid webhook then links it by
+     *       order number. The PAYMENT_LINK_FAILURE log below carries the order number and payment
+     *       id for linking by hand.</li>
      * </ul>
      */
     @PreAuthorize("hasRole('CUSTOMER')")
@@ -105,30 +105,32 @@ public class CheckoutService {
                     "Enunas order " + saved.getOrderNumber(),
                     orderLinks.confirmationPage(saved),
                     dto.getPaymentMethod(),
-                    dto.getApplePayPaymentToken()));
+                    dto.getApplePayPaymentToken(),
+                    saved.getOrderNumber()));
         } catch (PaymentDeclinedException e) {
             cancelDeclinedOrder(saved, pending.paymentId());
             throw e;
         } catch (Exception e) {
             // Apple Pay may already be charged with no id known: stable marker for a log-based alert.
             // Not for a 4xx answer (PaymentRejectedException): then nothing was created at Mollie.
-            if (dto.getPaymentMethod() == CheckoutPaymentMethod.APPLE_PAY && !(e instanceof PaymentRejectedException)) {
+            boolean maybeCharged = dto.getPaymentMethod() == CheckoutPaymentMethod.APPLE_PAY
+                    && !(e instanceof PaymentRejectedException);
+            if (maybeCharged) {
                 log.error("APPLE_PAY_AMBIGUOUS order={} reason={}", saved.getOrderNumber(), e.getMessage());
             }
             log.error("Payment creation failed for order {} (left PENDING for the expiry job): {}",
                     saved.getOrderNumber(), e.getMessage());
-            throw new PaymentException("Could not initiate payment. Please try again.", e);
+            throw paymentFailure(maybeCharged, e);
         }
 
         try {
-            transactionTemplate.executeWithoutResult(status ->
-                    attachProviderPayment(pending.paymentId(), paymentResult.paymentId()));
+            attachProviderPayment(pending.paymentId(), paymentResult.paymentId());
         } catch (Exception e) {
             // PAYMENT_LINK_FAILURE — stable marker for a log-based alert, same convention as
             // EMAIL_DELIVERY_FAILURE. Everything needed to link the two by hand is on this line.
             log.error("PAYMENT_LINK_FAILURE order={} paymentId={} reason={}",
                     saved.getOrderNumber(), paymentResult.paymentId(), e.getMessage());
-            throw new PaymentException("Could not initiate payment. Please try again.", e);
+            throw paymentFailure(dto.getPaymentMethod() == CheckoutPaymentMethod.APPLE_PAY, e);
         }
 
         log.info("Order created: {} for buyer: {} (brands: {}, paymentId: {})",
@@ -141,6 +143,12 @@ public class CheckoutService {
                 // Straight off the just-created payment; no lookup needed on this path.
                 .molliePaymentId(paymentResult.paymentId())
                 .build();
+    }
+
+    private static PaymentException paymentFailure(boolean maybeCharged, Exception cause) {
+        return maybeCharged
+                ? new PaymentUnclearException(cause)
+                : new PaymentException("Could not initiate payment. Please try again.", cause);
     }
 
     /**
@@ -253,15 +261,16 @@ public class CheckoutService {
     /**
      * Step 3 of {@link #createOrder}: links the committed payment row to the provider's payment.
      * This id is the ONLY thing {@link com.enunas.backend.payment.MollieWebhookController} has to
-     * find the order by, so until it is written the payment cannot be settled — which is why it
-     * gets its own short transaction immediately after the call returns, rather than riding along
-     * with anything slower.
+     * find the order by directly, so it is written in its own short transaction immediately after
+     * the call returns. The webhook may have stored it already (found by order number): finding the
+     * same id is success.
      */
     private void attachProviderPayment(Long paymentId, String providerPaymentId) {
-        Payment payment = paymentRepository.findById(paymentId)
-                .orElseThrow(() -> new IllegalStateException("Payment row " + paymentId + " vanished"));
-        payment.setTransactionId(providerPaymentId);
-        paymentRepository.save(payment);
+        if (paymentRepository.attachTransactionId(paymentId, providerPaymentId) == 0
+                && paymentRepository.findByTransactionId(providerPaymentId)
+                        .filter(p -> p.getId().equals(paymentId)).isEmpty()) {
+            throw new IllegalStateException("Payment row " + paymentId + " is missing or has another id");
+        }
     }
 
     @PreAuthorize("hasRole('CUSTOMER')")

@@ -100,6 +100,6 @@ public class MockPaymentService implements PaymentProvider {
         if (payment == null) {
             throw new IllegalStateException("MockPaymentService: payment not found: " + paymentId);
         }
-        return new PaymentDetails(payment.getStatus() == PaymentStatus.PAID, payment.getAmount());
+        return new PaymentDetails(payment.getStatus() == PaymentStatus.PAID, payment.getAmount(), null);
     }
 }

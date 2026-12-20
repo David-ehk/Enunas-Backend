@@ -44,5 +44,7 @@ public enum ErrorCode {
     AI_DAILY_LIMIT,
 
     /** The wallet payment (Apple Pay) was declined; nothing was charged — retry or pick another method. */
-    PAYMENT_DECLINED
+    PAYMENT_DECLINED,
+
+    PAYMENT_UNCLEAR
 }

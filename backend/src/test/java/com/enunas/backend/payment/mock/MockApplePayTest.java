@@ -23,7 +23,7 @@ class MockApplePayTest {
 
     private CreatePaymentCommand applePay(String token) {
         return new CreatePaymentCommand(new BigDecimal("10.00"), "EUR", "d", "http://r",
-                CheckoutPaymentMethod.APPLE_PAY, token);
+                CheckoutPaymentMethod.APPLE_PAY, token, "ENS-X");
     }
 
     @Test
