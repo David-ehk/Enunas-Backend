@@ -37,7 +37,7 @@ public class ApplicationConfiguration {
 
     /**
      * Programmatic transaction control, for the cases where a method must COMMIT partway through
-     * rather than run start-to-finish in one transaction. OrderService.createOrder is the reason it
+     * rather than run start-to-finish in one transaction. CheckoutService.createOrder is the reason it
      * exists: it has to make the order durable before calling Mollie, and @Transactional can only
      * wrap a whole method — a self-call to a second @Transactional method on the same bean is not
      * intercepted by the proxy at all.

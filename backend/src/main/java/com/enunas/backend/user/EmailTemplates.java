@@ -39,7 +39,7 @@ public class EmailTemplates {
     private static final ZoneId BERLIN = ZoneId.of("Europe/Berlin");
 
     // Frontend origin for every link in the mails (order page, login, footer) — the same property
-    // OrderService uses to build the order link, so all of them stay pointed at one frontend.
+    // OrderLinks uses to build the order link, so all of them stay pointed at one frontend.
     @Value("${app.frontend.base-url}")
     private String frontendBaseUrl;
 

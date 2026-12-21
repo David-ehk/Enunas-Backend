@@ -2,16 +2,8 @@ package com.enunas.backend.order;
 
 import com.enunas.backend.brandpartner.BrandPartner;
 import com.enunas.backend.brandpartner.BrandPartnerRepository;
-import com.enunas.backend.brandpartner.brandeconomics.BrandEconomics;
-import com.enunas.backend.brandpartner.brandeconomics.BrandEconomicsRepository;
-import com.enunas.backend.customer.UserAddress;
-import com.enunas.backend.customer.UserAddressRepository;
-import com.enunas.backend.exception.AddressNotFoundException;
 import com.enunas.backend.exception.OrderNotFoundException;
 import com.enunas.backend.order.dto.CancelOrderDto;
-import com.enunas.backend.order.dto.CreateOrderDto;
-import com.enunas.backend.order.dto.OrderItemRequestDto;
-import com.enunas.backend.order.dto.OrderPreviewResponseDto;
 import com.enunas.backend.order.dto.OrderItemResponseDto;
 import com.enunas.backend.order.dto.OrderResponseDto;
 import com.enunas.backend.order.dto.OrderShipmentDto;
@@ -19,38 +11,24 @@ import com.enunas.backend.order.dto.ReturnRequestDto;
 import com.enunas.backend.order.dto.SaveReturnShipmentDto;
 import com.enunas.backend.order.dto.ReturnSummaryDto;
 import com.enunas.backend.order.dto.ShipmentConfirmationDto;
-import com.enunas.backend.order.dto.ShippingAddressDto;
 import com.enunas.backend.order.dto.ShippingProblemDto;
 import com.enunas.backend.order.dto.ShippingSnapshotDto;
 import com.enunas.backend.order.dto.UploadReturnLabelDto;
-import com.enunas.backend.order.validation.AllowedShippingCountries;
 import com.enunas.backend.exception.PaymentException;
-import com.enunas.backend.media.ProductImage;
 import com.enunas.backend.media.storage.MediaUrlResolver;
-import com.enunas.backend.payment.CreatePaymentCommand;
 import com.enunas.backend.payment.Payment;
 import com.enunas.backend.payment.PaymentProvider;
 import com.enunas.backend.payment.PaymentRepository;
-import com.enunas.backend.payment.PaymentResult;
 import com.enunas.backend.payment.PaymentStatus;
 import com.enunas.backend.payment.RefundCommand;
-import com.enunas.backend.product.Product;
-import com.enunas.backend.product.productlisting.ProductListing;
-import com.enunas.backend.product.productlisting.ProductListingRepository;
 import com.enunas.backend.product.productvariant.ProductVariant;
 import com.enunas.backend.product.productvariant.ProductVariantRepository;
 import com.enunas.backend.ledger.LedgerService;
-import com.enunas.backend.discount.DiscountApplication;
 import com.enunas.backend.discount.DiscountService;
-import com.enunas.backend.upsell.UpsellOfferException;
 import com.enunas.backend.upsell.UpsellOfferService;
-import com.enunas.backend.shipping.ShippingCostResult;
-import com.enunas.backend.shipping.ShippingCostService;
 import com.enunas.backend.user.User;
-import jakarta.validation.Validator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -61,20 +39,15 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
-import java.security.SecureRandom;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumSet;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.Function;
-import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -82,15 +55,9 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class OrderService {
 
-    private static final SecureRandom RANDOM = new SecureRandom();
-    private static final String ORDER_NUM_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-
     private final OrderRepository orderRepository;
-    private final OrderItemRepository orderItemRepository;
-    private final ProductListingRepository productListingRepository;
     private final ProductVariantRepository productVariantRepository;
     private final PaymentRepository paymentRepository;
-    private final BrandEconomicsRepository brandEconomicsRepository;
     private final BrandPartnerRepository brandPartnerRepository;
     private final ReturnOrderRepository returnOrderRepository;
     private final PaymentProvider paymentProvider;
@@ -98,413 +65,17 @@ public class OrderService {
     private final DiscountService discountService;
     private final ApplicationEventPublisher eventPublisher;
     private final ReturnAddressSnapshotFactory returnAddressSnapshotFactory;
-    private final UserAddressRepository userAddressRepository;
-    private final Validator validator;
-    private final ShippingCostService shippingCostService;
     private final OrderShippingSnapshotRepository orderShippingSnapshotRepository;
     private final OrderShipmentRepository orderShipmentRepository;
     private final TransactionTemplate transactionTemplate;
     private final OrderLock orderLock;
     private final OrderShipmentRollup shipmentRollup;
     private final MediaUrlResolver mediaUrlResolver;
-    private final OrderExpiryScheduler orderExpiryScheduler;
     private final UpsellOfferService upsellOfferService;
     private final FounderNoteService founderNoteService;
-
-    @Value("${app.frontend.base-url}")
-    private String frontendBaseUrl;
-
-    @Value("${enunas.platform.commission-rate:0.18}")
-    private BigDecimal globalCommissionRate;
-
-    @Value("${enunas.vat.product-rate:0.19}")
-    private BigDecimal vatRateProduct;
-
-    @Value("${enunas.vat.service-rate:0.19}")
-    private BigDecimal vatRateService;
+    private final OrderLinks orderLinks;
 
     // ===== Customer =====
-
-    /**
-     * Places an order and opens a payment for it, in three steps with a hard rule between them:
-     * <b>our database is always ahead of the provider</b>.
-     *
-     * <ol>
-     *   <li>Everything that touches our own tables — pricing, the discount-usage reservation, the
-     *       order, its items, its shipping snapshots and a PENDING payment row — in one
-     *       transaction that COMMITS before anything leaves the process.</li>
-     *   <li>The Mollie call, holding no transaction and no database connection.</li>
-     *   <li>A second, single-row transaction attaching the provider's payment id.</li>
-     * </ol>
-     *
-     * <p>This method is deliberately NOT {@code @Transactional}. It used to be, and that was the
-     * bug: the Mollie call sat inside the same transaction as every write above it, so any failure
-     * after it — the payment-row insert, a constraint, a connection drop at commit — rolled the
-     * order away and left a live payment at Mollie belonging to an order that no longer existed,
-     * recoverable only by hand. Committing first inverts the failure: a payment can no longer
-     * outlive its order, because the order is already durable when the payment is created.
-     *
-     * <p>What each step now costs when it fails:
-     * <ul>
-     *   <li><b>Step 1</b> — nothing external has happened. The transaction rolls back whole,
-     *       including the discount usage it reserved. Unchanged from before.</li>
-     *   <li><b>Step 2</b> — no Mollie payment exists (or one does, and we never learned its id,
-     *       which for an unpaid payment is the same thing: it expires there untouched). The order
-     *       stays PENDING and {@link OrderExpiryService} cancels it within 30 minutes, releasing
-     *       the discount usage on the way out. Deliberately NOT cancelled inline here: if the call
-     *       actually reached Mollie and only the response was lost, destroying our side of it
-     *       immediately is the one move that could still strand a real payment.</li>
-     *   <li><b>Step 3</b> — a Mollie payment exists that our webhook cannot resolve by
-     *       transaction id. It is unreachable rather than orphaned: this method throws, so the
-     *       checkout URL never reaches the customer, nobody can pay it, and it expires at Mollie.
-     *       The order is cleaned up by expiry exactly as in step 2. The PAYMENT_LINK_FAILURE log
-     *       below carries the order number and payment id, which is all a human needs to attach it
-     *       by hand if one ever does need rescuing.</li>
-     * </ul>
-     */
-    @PreAuthorize("hasRole('CUSTOMER')")
-    public OrderResponseDto createOrder(CreateOrderDto dto, User buyer) {
-        PendingOrder pending = transactionTemplate.execute(status -> persistPendingOrder(dto, buyer));
-
-        Order saved = pending.order();
-        PaymentResult paymentResult;
-        try {
-            paymentResult = paymentProvider.createPayment(new CreatePaymentCommand(
-                    saved.getTotal(),
-                    saved.getCurrency(),
-                    "Enunas order " + saved.getOrderNumber(),
-                    orderLink(saved)));
-        } catch (Exception e) {
-            log.error("Payment creation failed for order {} (left PENDING for the expiry job): {}",
-                    saved.getOrderNumber(), e.getMessage());
-            throw new PaymentException("Could not initiate payment. Please try again.", e);
-        }
-
-        try {
-            transactionTemplate.executeWithoutResult(status ->
-                    attachProviderPayment(pending.paymentId(), paymentResult.paymentId()));
-        } catch (Exception e) {
-            // PAYMENT_LINK_FAILURE — stable marker for a log-based alert, same convention as
-            // EMAIL_DELIVERY_FAILURE. Everything needed to link the two by hand is on this line.
-            log.error("PAYMENT_LINK_FAILURE order={} paymentId={} reason={}",
-                    saved.getOrderNumber(), paymentResult.paymentId(), e.getMessage());
-            throw new PaymentException("Could not initiate payment. Please try again.", e);
-        }
-
-        log.info("Order created: {} for buyer: {} (brands: {}, paymentId: {})",
-                saved.getOrderNumber(), buyer.getEmail(), pending.shippingSnapshots().size(),
-                paymentResult.paymentId());
-
-        return OrderResponseDto.from(saved, paymentResult.checkoutUrl(), mediaUrlResolver)
-                .toBuilder()
-                .shippingSnapshots(mapShippingSnapshots(saved, pending.shippingSnapshots()))
-                // Straight off the just-created payment; no lookup needed on this path.
-                .molliePaymentId(paymentResult.paymentId())
-                .build();
-    }
-
-    /** What step 1 of {@link #createOrder} leaves committed, carried into steps 2 and 3. */
-    private record PendingOrder(Order order, List<OrderShippingSnapshot> shippingSnapshots, Long paymentId) {}
-
-    /**
-     * Step 1 of {@link #createOrder}: every write this order needs on our side, including the
-     * payment row, which is inserted PENDING with no transaction id because there is nothing to
-     * put there yet — step 3 fills it in. Runs inside the caller's {@code transactionTemplate}
-     * rather than carrying its own {@code @Transactional}, since a self-call could not be
-     * intercepted by the proxy anyway.
-     */
-    private PendingOrder persistPendingOrder(CreateOrderDto dto, User buyer) {
-        OrderPricingDraft draft = buildPricingDraft(dto, buyer, true);
-
-        ShippingAddressDto resolvedAddress = draft.resolvedAddress();
-        ShippingAddress address = ShippingAddress.builder()
-                .firstName(resolvedAddress.getFirstName())
-                .lastName(resolvedAddress.getLastName())
-                .street(resolvedAddress.getStreet())
-                .houseNumber(resolvedAddress.getHouseNumber())
-                .addressLine2(resolvedAddress.getAddressLine2())
-                .city(resolvedAddress.getCity())
-                .postalCode(resolvedAddress.getPostalCode())
-                .country(resolvedAddress.getCountry())
-                .phone(resolvedAddress.getPhone())
-                .build();
-
-        Order.OrderBuilder orderBuilder = Order.builder()
-                .orderNumber(generateOrderNumber())
-                .buyer(buyer)
-                .status(OrderStatus.PENDING)
-                .shippingAddress(address)
-                .subtotal(draft.subtotal())
-                .shippingTotal(draft.shippingTotal())
-                .currency(draft.currency())
-                .notes(dto.getNotes());
-
-        if (draft.discount() != null) {
-            orderBuilder
-                    .discountCode(draft.discount().code().getCode())
-                    .discountType(draft.discount().type())
-                    .discountPercent(draft.discount().percent());
-        }
-        // One rule for both discount sources (a code or an upsell offer, never both): the NET
-        // absorption totals are the sums of the per-line shares already in the money snapshots.
-        if (draft.discount() != null || draft.upsellOfferId() != null) {
-            orderBuilder
-                    .upsellOfferId(draft.upsellOfferId())
-                    .discountAmount(draft.discountAmount())
-                    .platformDiscountAmount(sum(draft.orderItems(), OrderItem::getPlatformDiscountShare))
-                    .brandDiscountAmount(sum(draft.orderItems(), OrderItem::getBrandDiscountShare));
-        }
-
-        Order order = orderBuilder.build();
-        // total = subtotal - discountAmount + shippingTotal. This is what Mollie charges and the
-        // webhook verifies — see Order.computeTotal().
-        order.setTotal(order.computeTotal());
-
-        Order saved = orderRepository.save(order);
-        orderExpiryScheduler.orderCreated();
-        draft.orderItems().forEach(saved::addItem);
-        orderItemRepository.saveAll(draft.orderItems());
-
-        List<OrderShippingSnapshot> snapshots = draft.shippingLines().stream()
-                .map(line -> OrderShippingSnapshot.builder()
-                        .orderId(saved.getId())
-                        .brandPartnerId(line.brandId())
-                        .amount(line.result().amount())
-                        .currency(line.result().currency())
-                        .calculationMethod(line.result().method())
-                        .ruleVersion(line.result().ruleVersion())
-                        .brandShippingProfileId(line.result().brandShippingProfileId())
-                        .build())
-                .toList();
-        orderShippingSnapshotRepository.saveAll(snapshots);
-
-        Payment payment = paymentRepository.save(Payment.builder()
-                .order(saved)
-                .amount(saved.getTotal())
-                .currency(saved.getCurrency())
-                .build());
-
-        return new PendingOrder(saved, snapshots, payment.getId());
-    }
-
-    /**
-     * Step 3 of {@link #createOrder}: links the committed payment row to the provider's payment.
-     * This id is the ONLY thing {@link com.enunas.backend.payment.MollieWebhookController} has to
-     * find the order by, so until it is written the payment cannot be settled — which is why it
-     * gets its own short transaction immediately after the call returns, rather than riding along
-     * with anything slower.
-     */
-    private void attachProviderPayment(Long paymentId, String providerPaymentId) {
-        Payment payment = paymentRepository.findById(paymentId)
-                .orElseThrow(() -> new IllegalStateException("Payment row " + paymentId + " vanished"));
-        payment.setTransactionId(providerPaymentId);
-        paymentRepository.save(payment);
-    }
-
-    @PreAuthorize("hasRole('CUSTOMER')")
-    @Transactional(readOnly = true)
-    public OrderPreviewResponseDto previewOrder(CreateOrderDto dto, User buyer) {
-        return OrderPreviewResponseDto.from(buildPricingDraft(dto, buyer, false));
-    }
-
-    /**
-     * Prices a cart end to end — listing resolution, stock check, per-item money snapshot,
-     * optional discount application, and per-brand shipping — without persisting anything. Shared
-     * by {@link #createOrder} and {@link #previewOrder} so the checkout preview and the actual
-     * Mollie charge can never drift.
-     *
-     * @param applyDiscount controls ONLY whether the code's usage is reserved, not whether the
-     *                       discount is computed. Both paths compute the identical discount split,
-     *                       so the preview quotes exactly what checkout will charge. When
-     *                       {@code true} (real order creation) the code goes through
-     *                       {@link com.enunas.backend.discount.DiscountService#validateAndApply},
-     *                       which reserves one usage atomically. When {@code false} (checkout
-     *                       preview) it goes through the side-effect-free
-     *                       {@link com.enunas.backend.discount.DiscountService#validateAndCompute},
-     *                       so a repeatable, non-committal preview never burns a usage.
-     */
-    private OrderPricingDraft buildPricingDraft(CreateOrderDto dto, User buyer, boolean applyDiscount) {
-        List<ProductListing> listings = resolveAndValidateListings(dto.getItems());
-
-        for (int i = 0; i < dto.getItems().size(); i++) {
-            OrderItemRequestDto itemDto = dto.getItems().get(i);
-            ProductVariant variant = listings.get(i).getVariant();
-            if (!variant.hasStock(itemDto.getQuantity())) {
-                throw new IllegalStateException(
-                        "Insufficient stock for: " + listings.get(i).getProduct().getName() +
-                        " (" + variant.getColor() + " / " + variant.getSize() + ")" +
-                        " — requested: " + itemDto.getQuantity() +
-                        ", available: " + variant.getStockQuantity());
-            }
-        }
-
-        List<OrderItem> orderItems = new ArrayList<>();
-        BigDecimal subtotal = BigDecimal.ZERO;
-        // brandId -> brand, and brandId -> that brand's OrderItems, in first-seen order — both
-        // needed to make one ShippingCostService call per brand after this loop.
-        Map<Long, BrandPartner> brandsById = new LinkedHashMap<>();
-        Map<Long, List<OrderItem>> itemsByBrand = new LinkedHashMap<>();
-
-        for (int i = 0; i < dto.getItems().size(); i++) {
-            OrderItemRequestDto itemDto = dto.getItems().get(i);
-            ProductListing pl = listings.get(i);
-            ProductVariant variant = pl.getVariant();
-
-            // lineGross is the customer-facing gross (sale gross if on sale, else regular gross).
-            BigDecimal effectiveGross = pl.getEffectiveGross();
-            BigDecimal lineGross = effectiveGross.multiply(BigDecimal.valueOf(itemDto.getQuantity()));
-            subtotal = subtotal.add(lineGross);
-
-            BrandPartner brand = pl.getProduct().getBrand();
-            boolean domestic = (brand == null) || brand.isDomestic();
-            BigDecimal rate = brand != null ? getBrandCommissionRate(brand.getId()) : BigDecimal.ZERO;
-
-            OrderItem item = OrderItem.builder()
-                    .variant(variant)
-                    .listingIdSnapshot(pl.getId())
-                    .productSnapshotName(pl.getProduct().getName())
-                    .brandSnapshotName(brand != null ? brand.getBrandName() : null)
-                    .variantSnapshotSku(variant.getSku())
-                    .variantSnapshotColor(variant.getColor())
-                    .variantSnapshotSize(variant.getSize())
-                    .variantSnapshotImageKey(resolveThumbnailKey(pl.getProduct(), variant))
-                    .priceAtPurchase(pl.getPrice())
-                    .discountPriceAtPurchase(pl.getDiscountPrice())
-                    .quantity(itemDto.getQuantity())
-                    .lineGross(lineGross)
-                    .lineTotal(lineGross)
-                    .build();
-            // Pre-discount pass: freezes lineNet/baseCommissionNet so the discount guard can read them.
-            item.applyMoneySnapshot(rate, domestic, vatRateProduct, vatRateService);
-            orderItems.add(item);
-
-            if (brand != null) {
-                brandsById.putIfAbsent(brand.getId(), brand);
-                itemsByBrand.computeIfAbsent(brand.getId(), k -> new ArrayList<>()).add(item);
-            }
-        }
-
-        // Upsell offer: the service folds its platform-funded one-unit discount into the line. An
-        // offer that no longer applies fails order creation (422) but only annotates the preview,
-        // so the checkout can tell the customer instead of silently quoting full price.
-        UpsellOfferService.Outcome upsell = null;
-        if (dto.getUpsellOfferId() != null) {
-            if (dto.getDiscountCode() != null && !dto.getDiscountCode().isBlank()) {
-                throw new UpsellOfferException("Upsell-Angebot kann nicht mit einem Rabattcode kombiniert werden.");
-            }
-            upsell = upsellOfferService.apply(dto.getUpsellOfferId(), buyer, orderItems);
-            if (applyDiscount && !upsell.applied()) {
-                throw new UpsellOfferException(upsell.rejection());
-            }
-        }
-
-        // Apply optional discount code (max one per order — no stacking). Re-runs the money
-        // snapshot per item with the NET discount shares folded in, so the ledger (which reads
-        // commissionNet/commissionVat/brandPayout) stays correct per brand. The discount is ALWAYS
-        // computed so preview and checkout quote the same total; only the usage reservation is
-        // gated on applyDiscount — see this method's javadoc.
-        DiscountApplication discount = null;
-        if (dto.getDiscountCode() != null && !dto.getDiscountCode().isBlank()) {
-            discount = applyDiscount
-                    ? discountService.validateAndApply(dto.getDiscountCode(), orderItems)
-                    : discountService.validateAndCompute(dto.getDiscountCode(), orderItems);
-            for (int i = 0; i < orderItems.size(); i++) {
-                OrderItem item = orderItems.get(i);
-                DiscountApplication.ItemShare share = discount.itemShares().get(i);
-                BigDecimal itemPercent = share.total().signum() > 0 ? discount.percent() : BigDecimal.ZERO;
-                item.applyMoneySnapshot(item.getCommissionRate(), Boolean.TRUE.equals(item.getBrandIsDomestic()),
-                        vatRateProduct, vatRateService,
-                        share.platformShareNet(), share.brandShareNet(), itemPercent);
-            }
-        }
-
-        // Customer-facing reduction is GROSS (= Σ lineGross − Σ customerGrossAfterDiscount); the
-        // platform/brand discount aggregates on the Order are the NET absorption shares.
-        BigDecimal customerSubtotalAfterDiscount = orderItems.stream()
-                .map(OrderItem::getCustomerGrossAfterDiscount)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-        BigDecimal discountAmount = subtotal.subtract(customerSubtotalAfterDiscount);
-
-        ShippingAddressDto resolvedAddress = resolveShippingAddress(dto, buyer);
-        ShippingAddress destination = ShippingAddress.builder()
-                .firstName(resolvedAddress.getFirstName())
-                .lastName(resolvedAddress.getLastName())
-                .street(resolvedAddress.getStreet())
-                .houseNumber(resolvedAddress.getHouseNumber())
-                .addressLine2(resolvedAddress.getAddressLine2())
-                .city(resolvedAddress.getCity())
-                .postalCode(resolvedAddress.getPostalCode())
-                .country(resolvedAddress.getCountry())
-                .phone(resolvedAddress.getPhone())
-                .build();
-
-        // 5. Shipping — one ShippingCostService call per distinct brand on the cart.
-        List<OrderPricingDraft.ShippingLine> shippingLines = new ArrayList<>();
-        BigDecimal shippingTotal = BigDecimal.ZERO;
-        for (Map.Entry<Long, BrandPartner> e : brandsById.entrySet()) {
-            BrandPartner brand = e.getValue();
-            List<OrderItem> brandItems = itemsByBrand.get(e.getKey());
-            ShippingCostResult result = shippingCostService.calculate(brand, destination, brandItems);
-            shippingLines.add(new OrderPricingDraft.ShippingLine(brand.getId(), brand.getBrandName(), result));
-            shippingTotal = shippingTotal.add(result.amount());
-        }
-
-        // 6. total = subtotal − discountAmount + shippingTotal — this is what Mollie charges and
-        //    the webhook trusts (see Order.total's own javadoc, which already documented this
-        //    formula before shipping was wired up to stop being hardcoded zero).
-        BigDecimal total = subtotal.subtract(discountAmount).add(shippingTotal);
-
-        return new OrderPricingDraft(orderItems, subtotal, discount, discountAmount,
-                shippingLines, shippingTotal, total, resolvedAddress,
-                listings.get(0).getCurrency(), upsell);
-    }
-
-    private static BigDecimal sum(List<OrderItem> items, Function<OrderItem, BigDecimal> field) {
-        return items.stream().map(field).reduce(BigDecimal.ZERO, BigDecimal::add);
-    }
-
-    /**
-     * The line's purchase-time thumbnail key, mirroring what the storefront shows for the ordered
-     * colourway: the colour's own cover, else the product's shared cover, else null. "Cover" within
-     * a group = primary, then lowest displayOrder, then lowest id.
-     *
-     * <p>Deliberately NOT three-tiered to "any image regardless of colour": showing a customer a
-     * different colourway's photo (a red line item with a blue product shot) reads as a picking
-     * error, which is worse than a placeholder. No image is preferable to the wrong image —
-     * product owner's call. See spec 2026-09-10-order-item-image-snapshot-design.md §3.
-     */
-    private String resolveThumbnailKey(Product product, ProductVariant variant) {
-        List<ProductImage> images = product.getImages();
-        if (images.isEmpty()) {
-            return null;
-        }
-        Long colourId = variant.getProductColor() != null ? variant.getProductColor().getId() : null;
-
-        return pickCover(images, img ->
-                        colourId != null && img.getProductColor() != null
-                                && img.getProductColor().getId().equals(colourId))
-                .or(() -> pickCover(images, img -> img.getProductColor() == null))
-                .map(ProductImage::getStorageKey)
-                .orElse(null);
-    }
-
-    private Optional<ProductImage> pickCover(List<ProductImage> images, Predicate<ProductImage> inGroup) {
-        return images.stream()
-                .filter(inGroup)
-                .min(Comparator.comparing((ProductImage i) -> !i.isPrimary())
-                        .thenComparingInt(ProductImage::getDisplayOrder)
-                        .thenComparing(ProductImage::getId));
-    }
-
-    private List<ShippingSnapshotDto> mapShippingSnapshots(Order order, List<OrderShippingSnapshot> snapshots) {
-        Map<Long, String> brandNames = new HashMap<>();
-        for (OrderItem item : order.getItems()) {
-            if (item.getBrandId() != null) brandNames.putIfAbsent(item.getBrandId(), item.getBrandSnapshotName());
-        }
-        return snapshots.stream()
-                .map(s -> ShippingSnapshotDto.from(s, brandNames.get(s.getBrandPartnerId())))
-                .toList();
-    }
 
     @Transactional(readOnly = true)
     @PreAuthorize("hasRole('CUSTOMER')")
@@ -838,12 +409,7 @@ public class OrderService {
                                 item.getQuantity(), null,
                                 mediaUrlResolver.resolve(item.getVariantSnapshotImageKey())))
                         .toList(),
-                orderLink(order)));
-    }
-
-    /** The order-detail page the customer is sent to from every mail about this order. */
-    private String orderLink(Order order) {
-        return frontendBaseUrl + "/orders/" + order.getOrderNumber() + "/confirmation";
+                orderLinks.confirmationPage(order)));
     }
 
     // ===== Payment webhook (no role check — called server-to-server after amount verified) =====
@@ -852,7 +418,6 @@ public class OrderService {
     static final String REFUND_REQUIRED = "REFUND_REQUIRED";
     /** Replaces {@link #REFUND_REQUIRED} once the automatic refund has gone through at the provider. */
     static final String AUTO_REFUNDED = "AUTO_REFUNDED";
-    private static final int CANCELLATION_NOTE_MAX = 500;
 
     /**
      * Applies a provider-verified "paid" to the order. Two outcomes:
@@ -929,7 +494,7 @@ public class OrderService {
             // Cancel and refund — do NOT throw, so the webhook returns 200 and Mollie stops
             // retrying (this is a permanent stock-out, not a transient error).
             order.setStatus(OrderStatus.CANCELLED);
-            prependCancellationNote(order, REFUND_REQUIRED + ": payment captured but variant "
+            order.prependCancellationNote(REFUND_REQUIRED + ": payment captured but variant "
                     + failedItem.getVariant().getId() + " sold out at confirmation time.");
             orderRepository.save(order);
             log.error("REFUND_REQUIRED: order {} — Mollie payment captured but variant {} out of stock."
@@ -982,7 +547,7 @@ public class OrderService {
         payment.setPaidAt(LocalDateTime.now());
         paymentRepository.save(payment);
 
-        prependCancellationNote(order, REFUND_REQUIRED + ": payment captured after the order was cancelled.");
+        order.prependCancellationNote(REFUND_REQUIRED + ": payment captured after the order was cancelled.");
         orderRepository.save(order);
 
         log.error("REFUND_REQUIRED: order {} — payment {} captured after the order was cancelled."
@@ -1034,7 +599,7 @@ public class OrderService {
                 });
                 String note = locked.getCancellationNote() == null ? AUTO_REFUNDED + " " + refundId
                         : locked.getCancellationNote().replaceFirst(REFUND_REQUIRED, AUTO_REFUNDED + " " + refundId);
-                locked.setCancellationNote(truncateNote(note));
+                locked.setCancellationNote(Order.truncateCancellationNote(note));
                 locked.setRefundTransactionId(refundId);
                 orderRepository.save(locked);
             });
@@ -1050,20 +615,9 @@ public class OrderService {
                 order.getOrderNumber(), payment.getTransactionId(), refundId);
     }
 
-    /** Puts {@code text} first so a marker like {@link #REFUND_REQUIRED} survives truncation of a long note. */
-    private static void prependCancellationNote(Order order, String text) {
-        String existing = order.getCancellationNote();
-        order.setCancellationNote(truncateNote(
-                existing == null || existing.isBlank() ? text : text + " | " + existing));
-    }
-
-    private static String truncateNote(String note) {
-        return note.length() > CANCELLATION_NOTE_MAX ? note.substring(0, CANCELLATION_NOTE_MAX) : note;
-    }
-
     /**
      * Publishes a confirmation event once payment is captured. Sent from the webhook path only
-     * (not {@code createOrder}) — that's the point where money has actually changed hands, not
+     * (not {@code CheckoutService.createOrder}) — that's the point where money has actually changed hands, not
      * just where a Mollie payment intent was opened. The actual send happens AFTER_COMMIT in
      * {@link OrderConfirmationEmailListener} so an SMTP failure can never roll back the
      * already-committed PENDING → PAID transition (see that class for the best-effort contract).
@@ -1085,7 +639,7 @@ public class OrderService {
                 + addr.getPostalCode() + " " + addr.getCity() + "\n"
                 + addr.getCountry();
 
-        String orderLink = orderLink(order);
+        String orderLink = orderLinks.confirmationPage(order);
 
         // Per-brand breakdown only when there's more than one shipping line — a single-brand
         // order's shipping is already fully explained by the one shippingTotal figure.
@@ -1144,9 +698,9 @@ public class OrderService {
                             i.getProductSnapshotName(), i.getVariantSnapshotColor(), i.getVariantSnapshotSize(),
                             i.getVariantSnapshotSku(), i.getQuantity(), i.getCustomerGrossAfterDiscount(),
                             mediaUrlResolver.resolve(i.getVariantSnapshotImageKey()))).toList(),
-                    sum(items, OrderItem::getCustomerGrossAfterDiscount),
-                    sum(items, OrderItem::getCommissionGross),
-                    sum(items, OrderItem::getBrandPayout),
+                    OrderItem.sum(items, OrderItem::getCustomerGrossAfterDiscount),
+                    OrderItem.sum(items, OrderItem::getCommissionGross),
+                    OrderItem.sum(items, OrderItem::getBrandPayout),
                     order.getCurrency(), addressBlock));
         });
     }
@@ -1258,16 +812,6 @@ public class OrderService {
         }
 
         return withPaymentId(OrderResponseDto.from(saved, mediaUrlResolver), saved.getId());
-    }
-
-    /**
-     * Releases this order's reserved discount-code usage, guarded so it only ever happens once per
-     * order — called from every path that ends an order's life without a discounted sale to show
-     * for it (cancel, auto-expiry, full refund).
-     */
-    private void releaseDiscountUsageOnce(Order order) {
-        discountService.releaseUsageOnce(order);
-        orderRepository.save(order);
     }
 
     /**
@@ -1443,7 +987,7 @@ public class OrderService {
             paymentRepository.save(payment);
         }
         orderRepository.save(order);
-        releaseDiscountUsageOnce(order);
+        discountService.releaseUsageOnce(order);
 
         eventPublisher.publishEvent(new OrderCancelledEvent(
                 order.getBuyer().getEmail(), order.getOrderNumber(), dto.getReason(), dto.getNote(),
@@ -1638,51 +1182,10 @@ public class OrderService {
 
     // ===== Private helpers =====
 
-    private List<ProductListing> resolveAndValidateListings(List<OrderItemRequestDto> items) {
-        List<ProductListing> listings = new ArrayList<>();
-        LocalDateTime now = LocalDateTime.now();
-
-        for (OrderItemRequestDto item : items) {
-            ProductListing pl = productListingRepository.findById(item.getListingId())
-                    .orElseThrow(() -> new IllegalArgumentException(
-                            "Listing not found with id: " + item.getListingId()));
-
-            if (!pl.isActive()) {
-                throw new IllegalStateException("Listing " + pl.getId() + " is not active");
-            }
-            if (pl.getAvailableFrom() != null && now.isBefore(pl.getAvailableFrom())) {
-                throw new IllegalStateException(
-                        "Listing " + pl.getId() + " is not yet available (drop: " + pl.getAvailableFrom() + ")");
-            }
-            if (pl.getAvailableUntil() != null && now.isAfter(pl.getAvailableUntil())) {
-                throw new IllegalStateException("Listing " + pl.getId() + " is no longer available");
-            }
-            // releaseDate is the storefront's master switch: a product with a future releaseDate is a
-            // "Coming Soon" preview and is never purchasable, whatever the listing window says. The
-            // browse/PDP side flags it preview=true with a null price; this is the matching buy-time
-            // block (see ProductService.assertBrowsable, ProductListingRepository.CURRENTLY_SELLABLE).
-            LocalDate releaseDate = pl.getProduct().getReleaseDate();
-            if (releaseDate != null && releaseDate.isAfter(LocalDate.now())) {
-                throw new IllegalStateException("Product " + pl.getProduct().getId()
-                        + " is not yet released (releases " + releaseDate + ")");
-            }
-
-            listings.add(pl);
-        }
-        return listings;
-    }
-
     private void restoreVariantStock(Order order) {
         for (OrderItem item : order.getItems()) {
             productVariantRepository.restoreStock(item.getVariant().getId(), item.getQuantity());
         }
-    }
-
-    private BigDecimal getBrandCommissionRate(Long brandId) {
-        return brandEconomicsRepository.findByBrandPartner_Id(brandId)
-                .map(BrandEconomics::getDefaultCommissionRate)
-                .filter(r -> r != null && r.compareTo(BigDecimal.ZERO) > 0)
-                .orElse(globalCommissionRate);
     }
 
     private void validateForwardTransition(OrderStatus from, OrderStatus to) {
@@ -1817,69 +1320,8 @@ public class OrderService {
         return toDto(findById(orderId));
     }
 
-    /**
-     * Resolves whichever address source the caller supplied (exactly one, enforced by
-     * {@code @ExactlyOneAddressSource} at the DTO level) into a common {@link ShippingAddressDto}
-     * shape. A saved address is loaded with an ownership check — a customer can never use another
-     * customer's saved address — and re-checked against {@link AllowedShippingCountries}, since a
-     * saved address's country was never restricted at save time (see {@code UserAddress} javadoc).
-     * Both paths then run through the same {@link Validator} pass against {@link ShippingAddressDto}'s
-     * own constraints — {@code UserAddressDto.postalCode} is intentionally looser (no German-format
-     * pattern, since a saved address can be for any country at save time), so a saved address must be
-     * re-validated here rather than trusted as-is; this keeps "validated identically regardless of
-     * source" a structural guarantee instead of something achieved by two different manual checks.
-     */
-    private ShippingAddressDto resolveShippingAddress(CreateOrderDto dto, User buyer) {
-        ShippingAddressDto resolved;
-        if (dto.getSavedAddressId() != null) {
-            UserAddress saved = userAddressRepository.findByIdAndUser(dto.getSavedAddressId(), buyer)
-                    .orElseThrow(() -> new AddressNotFoundException(
-                            "Saved address not found: " + dto.getSavedAddressId()));
-            if (!AllowedShippingCountries.isAllowed(saved.getCountry())) {
-                throw new IllegalArgumentException(
-                        "Shipping to " + saved.getCountry() + " is not currently available");
-            }
-            resolved = ShippingAddressDto.from(saved);
-        } else {
-            resolved = dto.getShippingAddress();
-        }
-        var violations = validator.validate(resolved);
-        if (!violations.isEmpty()) {
-            var first = violations.iterator().next();
-            throw new IllegalArgumentException(first.getPropertyPath() + ": " + first.getMessage());
-        }
-        return resolved;
-    }
-
-    private String generateOrderNumber() {
-        return generateUniqueNumber("ENS", c -> orderRepository.findByOrderNumber(c).isPresent());
-    }
-
     private String generateReturnNumber() {
-        return generateUniqueNumber("RET", c -> returnOrderRepository.findByReturnNumber(c).isPresent());
-    }
-
-    /**
-     * {@code PREFIX-<year>-<6 random chars>} over a 36-character alphabet (2.2 billion suffixes per
-     * year), re-drawn until {@code taken} reports the candidate free.
-     *
-     * <p>This is a collision check, not a lock: two concurrent callers can both see the same
-     * candidate as free. The unique constraints on {@code orders.order_number} and
-     * {@code return_orders.return_number} are what actually guarantee uniqueness — this loop only
-     * keeps them from ever realistically firing. Iterating rather than recursing (as both
-     * generators used to) keeps a pathological run off the call stack.
-     */
-    private String generateUniqueNumber(String prefix, Predicate<String> taken) {
-        String year = String.valueOf(LocalDateTime.now().getYear());
-        String candidate;
-        do {
-            StringBuilder suffix = new StringBuilder(6);
-            for (int i = 0; i < 6; i++) {
-                suffix.append(ORDER_NUM_CHARS.charAt(RANDOM.nextInt(ORDER_NUM_CHARS.length())));
-            }
-            candidate = prefix + "-" + year + "-" + suffix;
-        } while (taken.test(candidate));
-        return candidate;
+        return OrderNumbers.generate("RET", c -> returnOrderRepository.findByReturnNumber(c).isPresent());
     }
 
     /**
@@ -1990,7 +1432,7 @@ public class OrderService {
         }
 
         return base.toBuilder()
-                .shippingSnapshots(mapShippingSnapshots(order, relations.snapshotsOf(order.getId())))
+                .shippingSnapshots(ShippingSnapshotDto.listFrom(order, relations.snapshotsOf(order.getId())))
                 .shipments(relations.shipmentsOf(order.getId()).stream().map(OrderShipmentDto::from).toList())
                 .molliePaymentId(relations.paymentIdOf(order.getId()))
                 .paidAt(relations.paidAtOf(order.getId()))
@@ -2068,7 +1510,7 @@ public class OrderService {
                 .discountPercent(order.getDiscountPercent())
                 .discountAmount(discountAmount)
                 .shippingTotal(shippingTotal)
-                .shippingSnapshots(mapShippingSnapshots(order, ownSnapshots))
+                .shippingSnapshots(ShippingSnapshotDto.listFrom(order, ownSnapshots))
                 .shipments(ownShipments)
                 // Scoped to THIS brand's own shipment row, not Order.isShippingProblem() — that
                 // order-wide flag is true if ANY brand had a problem, and exposing it raw here

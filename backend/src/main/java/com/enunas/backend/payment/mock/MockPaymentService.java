@@ -1,6 +1,8 @@
 package com.enunas.backend.payment.mock;
 
+import com.enunas.backend.exception.PaymentDeclinedException;
 import com.enunas.backend.exception.PaymentRejectedException;
+import com.enunas.backend.payment.CheckoutPaymentMethod;
 import com.enunas.backend.payment.CreatePaymentCommand;
 import com.enunas.backend.payment.PaymentDetails;
 import com.enunas.backend.payment.PaymentProvider;
@@ -14,6 +16,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 
+import java.util.Map;
 import java.util.UUID;
 
 @Slf4j
@@ -27,12 +30,16 @@ public class MockPaymentService implements PaymentProvider {
 
     @Override
     public PaymentResult createPayment(CreatePaymentCommand command) {
+        boolean applePay = command.method() == CheckoutPaymentMethod.APPLE_PAY;
+        if (applePay && "decline".equals(command.applePayPaymentToken())) {
+            throw new PaymentDeclinedException(PaymentDeclinedException.CUSTOMER_MESSAGE, null);
+        }
         String id = "pay_mock_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
         store.save(new MockPayment(id, command.amount()));
         webhookDispatcher.dispatchPaymentPaid(id);
 
         log.info("MockPaymentService: created payment id={} amount={} {}", id, command.amount(), command.currency());
-        return new PaymentResult(id, "http://localhost:3000/mock-checkout/" + id);
+        return new PaymentResult(id, applePay ? null : "http://localhost:3000/mock-checkout/" + id);
     }
 
     @Override
@@ -83,11 +90,16 @@ public class MockPaymentService implements PaymentProvider {
     }
 
     @Override
+    public Map<String, Object> requestApplePaySession(String validationUrl) {
+        return Map.of("mock", true);
+    }
+
+    @Override
     public PaymentDetails getPaymentDetails(String paymentId) {
         MockPayment payment = store.find(paymentId);
         if (payment == null) {
             throw new IllegalStateException("MockPaymentService: payment not found: " + paymentId);
         }
-        return new PaymentDetails(payment.getStatus() == PaymentStatus.PAID, payment.getAmount());
+        return new PaymentDetails(payment.getStatus() == PaymentStatus.PAID, payment.getAmount(), null);
     }
 }

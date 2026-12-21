@@ -147,6 +147,8 @@ mollie:
     key: ${MOLLIE_API_KEY}
   webhook:
     url: ${MOLLIE_WEBHOOK_URL}
+  apple-pay:
+    domain: ${MOLLIE_APPLE_PAY_DOMAIN:}
 
 google:
   oauth:

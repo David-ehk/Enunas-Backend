@@ -8,6 +8,8 @@ import lombok.*;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.List;
+import java.util.function.Function;
 
 /**
  * Line item in an Order. Owns its own price/variant snapshot — the variant FK is the only
@@ -64,7 +66,7 @@ public class OrderItem {
 
     /**
      * S3 key of the line's thumbnail, frozen at order creation: the ordered colourway's cover
-     * image, or the product's shared cover — see {@link com.enunas.backend.order.OrderService}'s
+     * image, or the product's shared cover — see {@link com.enunas.backend.order.CheckoutPricing}'s
      * {@code resolveThumbnailKey}. Null when neither exists (never falls back to a different
      * colourway's image), when the product had no image at all at purchase, and on every row
      * created before V33. Resolved to a URL by {@code OrderItemResponseDto}.
@@ -286,6 +288,10 @@ public class OrderItem {
 
     private static BigDecimal nz(BigDecimal v) {
         return v != null ? v : BigDecimal.ZERO;
+    }
+
+    static BigDecimal sum(List<OrderItem> items, Function<OrderItem, BigDecimal> field) {
+        return items.stream().map(field).reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     // Helper to calculate line total

@@ -41,5 +41,10 @@ public enum ErrorCode {
     SIZE_CHART_DRAFT_INVALID,
 
     /** The brand used up today's AI calls for this feature. */
-    AI_DAILY_LIMIT
+    AI_DAILY_LIMIT,
+
+    /** The wallet payment (Apple Pay) was declined; nothing was charged — retry or pick another method. */
+    PAYMENT_DECLINED,
+
+    PAYMENT_UNCLEAR
 }

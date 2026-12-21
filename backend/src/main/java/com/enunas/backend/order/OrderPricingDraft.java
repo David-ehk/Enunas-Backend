@@ -9,8 +9,8 @@ import java.math.BigDecimal;
 import java.util.List;
 
 /**
- * In-memory result of pricing a cart — shared by {@link OrderService#createOrder} (which
- * persists it) and {@link OrderService#previewOrder} (which doesn't). Keeping both on this single
+ * In-memory result of pricing a cart — shared by {@link CheckoutService#createOrder} (which
+ * persists it) and {@link CheckoutService#previewOrder} (which doesn't). Keeping both on this single
  * computation path guarantees the checkout preview and the actual Mollie charge can never drift.
  */
 public record OrderPricingDraft(

@@ -130,7 +130,7 @@ public class ProductService {
      * is either currently in its availability window (live) or on a product whose {@code releaseDate}
      * is still in the future (a "Coming Soon" preview — returned with {@code preview=true} and no
      * price, and rejected by the checkout guard in
-     * {@code OrderService.resolveAndValidateListings}).
+     * {@code CheckoutPricing.resolveAndValidateListings}).
      *
      * The product's own brand and admins are exempt: {@code createProduct} persists a product with
      * variants but NO listing (listings are created separately via /listings), so gating the owner

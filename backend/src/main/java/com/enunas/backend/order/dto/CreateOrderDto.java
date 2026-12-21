@@ -2,7 +2,11 @@ package com.enunas.backend.order.dto;
 
 import com.enunas.backend.order.validation.ExactlyOneAddressSource;
 import com.enunas.backend.validation.NoHtml;
+import com.enunas.backend.payment.CheckoutPaymentMethod;
+import com.fasterxml.jackson.annotation.JsonSetter;
+import com.fasterxml.jackson.annotation.Nulls;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
@@ -44,4 +48,18 @@ public class CreateOrderDto {
      * be combined with {@code discountCode}.
      */
     private Long upsellOfferId;
+
+    /** Absent or explicit {@code null} = HOSTED (customer picks the method on Mollie's page). */
+    @JsonSetter(nulls = Nulls.SKIP)
+    private CheckoutPaymentMethod paymentMethod = CheckoutPaymentMethod.HOSTED;
+
+    /** JSON of {@code ApplePayPayment.token}; required for, and only allowed with, APPLE_PAY. */
+    @Size(max = 10000)
+    private String applePayPaymentToken;
+
+    @AssertTrue(message = "applePayPaymentToken is required for, and only allowed with, APPLE_PAY")
+    public boolean isApplePayTokenConsistent() {
+        return (applePayPaymentToken != null && !applePayPaymentToken.isBlank())
+                == (paymentMethod == CheckoutPaymentMethod.APPLE_PAY);
+    }
 }
