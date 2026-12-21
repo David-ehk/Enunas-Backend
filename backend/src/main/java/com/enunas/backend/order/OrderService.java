@@ -835,7 +835,8 @@ public class OrderService {
                 order.activeItemsOf(brand.getId()).stream()
                         .map(item -> new OrderItemLine(item.getProductSnapshotName(),
                                 item.getVariantSnapshotColor(), item.getVariantSnapshotSize(),
-                                item.getQuantity(), null))
+                                item.getQuantity(), null,
+                                mediaUrlResolver.resolve(item.getVariantSnapshotImageKey())))
                         .toList(),
                 orderLink(order)));
     }
@@ -1071,7 +1072,8 @@ public class OrderService {
         List<OrderItemLine> items = order.getItems().stream()
                 .map(item -> new OrderItemLine(item.getProductSnapshotName(),
                         item.getVariantSnapshotColor(), item.getVariantSnapshotSize(),
-                        item.getQuantity(), item.getLineTotal()))
+                        item.getQuantity(), item.getLineTotal(),
+                        mediaUrlResolver.resolve(item.getVariantSnapshotImageKey())))
                 .toList();
 
         ShippingAddress addr = order.getShippingAddress();

@@ -4,7 +4,7 @@ import java.math.BigDecimal;
 
 /**
  * One order line as shown to the customer in an order-confirmation or shipment-confirmation email
- * — product name, chosen color/size, quantity, and (order confirmation only) the line total.
+ * — product name, chosen color/size, quantity, and (order confirmation only) the line total, plus the product image URL.
  * Shared by {@link OrderConfirmationEvent} and {@link ShipmentConfirmedEvent} so both events
  * describe an item the same way. {@code lineTotal} is null on a shipment line — a shipment mail
  * describes what's in the parcel, not what was paid for it.
@@ -20,5 +20,6 @@ public record OrderItemLine(
         String color,
         String size,
         int quantity,
-        BigDecimal lineTotal
+        BigDecimal lineTotal,
+        String imageUrl
 ) {}

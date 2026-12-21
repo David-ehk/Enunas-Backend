@@ -52,7 +52,7 @@ public class ShipmentConfirmedEmailListener {
             String items = event.items() == null ? "" : event.items().stream()
                     .map(item -> EmailTemplates.itemRow(
                             (item.quantity() > 1 ? item.quantity() + "× " : "") + item.productName(),
-                            item.color() + " · Größe " + item.size(), null))
+                            item.color() + " · Größe " + item.size(), null, item.imageUrl()))
                     .collect(Collectors.joining());
 
             // The admin's order-wide SHIPPED override records a dispatch with no carrier and no

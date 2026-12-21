@@ -2,6 +2,7 @@ package com.enunas.backend.order;
 
 import com.enunas.backend.discount.DiscountService;
 import com.enunas.backend.user.EmailService;
+import com.enunas.backend.user.EmailTemplates;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -9,6 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 @Slf4j
 @Service
@@ -19,6 +21,7 @@ public class OrderExpiryService {
 
     private final OrderRepository orderRepository;
     private final EmailService emailService;
+    private final EmailTemplates templates;
     private final DiscountService discountService;
 
     /**
@@ -45,12 +48,10 @@ public class OrderExpiryService {
             orderRepository.save(order);
 
             try {
-                emailService.sendPlainTextEmail(
+                emailService.sendHtmlEmail(
                         order.getBuyer().getEmail(),
-                        "Your order " + order.getOrderNumber() + " has expired",
-                        "Your order " + order.getOrderNumber() + " was automatically cancelled " +
-                        "because payment was not completed within 30 minutes.\n\n" +
-                        "Please place a new order if you still want these items.");
+                        "Deine Bestellung " + order.getOrderNumber() + " ist abgelaufen",
+                        templates.render("order-expired", Map.of("orderNumber", order.getOrderNumber())));
             } catch (Exception e) {
                 log.error("Failed to send expiry email for order {}: {}", order.getOrderNumber(), e.getMessage());
             }

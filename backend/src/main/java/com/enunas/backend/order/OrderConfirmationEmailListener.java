@@ -33,7 +33,7 @@ public class OrderConfirmationEmailListener {
                     .map(item -> EmailTemplates.itemRow(
                             (item.quantity() > 1 ? item.quantity() + "× " : "") + item.productName(),
                             item.color() + " · Größe " + item.size(),
-                            EmailTemplates.money(item.lineTotal(), currency)))
+                            EmailTemplates.money(item.lineTotal(), currency), item.imageUrl()))
                     .collect(Collectors.joining());
 
             StringBuilder summary = new StringBuilder();
