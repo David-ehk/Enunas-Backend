@@ -1,5 +1,9 @@
 package com.enunas.backend.order.integration;
 
+import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.ParameterizedTest;
+import com.enunas.backend.payment.PaymentRepository;
+import com.enunas.backend.exception.PaymentRetryLaterException;
 import com.enunas.backend.brandpartner.BrandPartner;
 import com.enunas.backend.discount.DiscountService;
 import com.enunas.backend.discount.integration.AbstractDiscountIntegrationTest;
@@ -37,6 +41,7 @@ class ApplePayCheckoutIntegrationTest extends AbstractDiscountIntegrationTest {
 
     @MockitoBean private PaymentProvider paymentProvider;
     @MockitoSpyBean private DiscountService discountService;
+    @MockitoSpyBean private PaymentRepository paymentRepository;
 
     private static final String TOKEN = "{\"paymentData\":{}}";
 
@@ -234,5 +239,68 @@ class ApplePayCheckoutIntegrationTest extends AbstractDiscountIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT status FROM orders", String.class)).isEqualTo("PENDING");
         assertThat(jdbc.queryForObject("SELECT status FROM payments", String.class)).isEqualTo("PENDING");
         assertThat(usedCount("ONCE")).isEqualTo(1);
+    }
+
+    private static final String UNCLEAR =
+            "We could not confirm your payment. Please check your orders and emails before trying again.";
+
+    @SuppressWarnings("rawtypes")
+    @Test
+    void applePayTimeout_answersPaymentUnclear() {
+        Cart cart = seedCart();
+        when(paymentProvider.createPayment(any(CreatePaymentCommand.class))).thenThrow(new PaymentException("timeout"));
+
+        ResponseEntity<Map> resp = postOrder(cart, null, Map.of("paymentMethod", "APPLE_PAY", "applePayPaymentToken", TOKEN));
+
+        assertThat(resp.getStatusCode().value()).isEqualTo(400);
+        assertThat(resp.getBody().get("code")).isEqualTo("PAYMENT_UNCLEAR");
+        assertThat(resp.getBody().get("message")).isEqualTo(UNCLEAR);
+        assertThat(jdbc.queryForObject("SELECT status FROM orders", String.class)).isEqualTo("PENDING");
+    }
+
+    @SuppressWarnings("rawtypes")
+    @Test
+    void applePayIdNotStored_answersPaymentUnclear(CapturedOutput output) {
+        Cart cart = seedCart();
+        when(paymentProvider.createPayment(any(CreatePaymentCommand.class))).thenReturn(new PaymentResult("tr_a", null));
+        doThrow(new IllegalStateException("db down")).when(paymentRepository).attachTransactionId(any(), any());
+
+        ResponseEntity<Map> resp = postOrder(cart, null, Map.of("paymentMethod", "APPLE_PAY", "applePayPaymentToken", TOKEN));
+
+        assertThat(resp.getStatusCode().value()).isEqualTo(400);
+        assertThat(resp.getBody().get("code")).isEqualTo("PAYMENT_UNCLEAR");
+        assertThat(resp.getBody().get("message")).isEqualTo(UNCLEAR);
+        assertThat(output).contains("PAYMENT_LINK_FAILURE");
+    }
+
+    /** Mollie answered with a 4xx: nothing was charged, so never "unclear". */
+    @SuppressWarnings("rawtypes")
+    @ParameterizedTest
+    @ValueSource(ints = {401, 429})
+    void applePayRefusedByMollie_hasNoCode(int status) {
+        Cart cart = seedCart();
+        when(paymentProvider.createPayment(any(CreatePaymentCommand.class))).thenThrow(status == 429
+                ? new PaymentRetryLaterException("busy", null)
+                : new PaymentRejectedException("bad key", null));
+
+        ResponseEntity<Map> resp = postOrder(cart, null, Map.of("paymentMethod", "APPLE_PAY", "applePayPaymentToken", TOKEN));
+
+        assertThat(resp.getBody().get("code")).isNull();
+        assertThat(resp.getBody().get("message")).isEqualTo("Could not initiate payment. Please try again.");
+    }
+
+    /** Without an inline charge nobody has paid yet. */
+    @SuppressWarnings("rawtypes")
+    @ParameterizedTest
+    @ValueSource(strings = {"HOSTED", "PAYPAL"})
+    void redirectMethodTimeout_hasNoCode(String method) {
+        Cart cart = seedCart();
+        when(paymentProvider.createPayment(any(CreatePaymentCommand.class))).thenThrow(new PaymentException("timeout"));
+
+        ResponseEntity<Map> resp = postOrder(cart, null, Map.of("paymentMethod", method));
+
+        assertThat(resp.getStatusCode().value()).isEqualTo(400);
+        assertThat(resp.getBody().get("code")).isNull();
+        assertThat(resp.getBody().get("message")).isEqualTo("Could not initiate payment. Please try again.");
     }
 }

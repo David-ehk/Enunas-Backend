@@ -9,6 +9,8 @@ import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -19,6 +21,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -71,7 +74,54 @@ class MolliePaymentServiceHttpTest {
 
     private void pay(CheckoutPaymentMethod method) {
         service.createPayment(new CreatePaymentCommand(new BigDecimal("10.00"), "EUR", "Enunas order X", "https://r",
-                method, method == CheckoutPaymentMethod.APPLE_PAY ? TOKEN : null));
+                method, method == CheckoutPaymentMethod.APPLE_PAY ? TOKEN : null, "ENS-X"));
+    }
+
+    /** Answers with one payment; returns the body of the last request. */
+    private AtomicReference<String> mollieReturnsPayment(int status, String metadata) {
+        var requestBody = new AtomicReference<String>();
+        server.createContext("/", exchange -> {
+            requestBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            byte[] body = ("{\"resource\":\"payment\",\"id\":\"tr_1\",\"mode\":\"test\",\"status\":\"paid\","
+                    + "\"createdAt\":\"2026-12-20T10:00:00+00:00\",\"description\":\"d\",\"profileId\":\"pfl_1\","
+                    + "\"sequenceType\":\"oneoff\",\"amount\":{\"currency\":\"EUR\",\"value\":\"10.00\"},"
+                    + metadata
+                    + "\"_links\":{\"self\":{\"href\":\"https://x\",\"type\":\"application/hal+json\"},"
+                    + "\"checkout\":{\"href\":\"https://pay\",\"type\":\"text/html\"},"
+                    + "\"dashboard\":{\"href\":\"https://d\",\"type\":\"text/html\"},"
+                    + "\"documentation\":{\"href\":\"https://x\",\"type\":\"text/html\"}}}")
+                    .getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/hal+json");
+            exchange.sendResponseHeaders(status, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        return requestBody;
+    }
+
+    @Test
+    void createPayment_sendsOrderNumberAsMetadata() {
+        var requestBody = mollieReturnsPayment(201, "");
+
+        pay(CheckoutPaymentMethod.HOSTED);
+
+        assertThat(requestBody.get()).contains("\"metadata\":{\"orderNumber\":\"ENS-X\"}");
+    }
+
+    @Test
+    void getPaymentDetails_readsOrderNumber() {
+        mollieReturnsPayment(200, "\"metadata\":{\"orderNumber\":\"ENS-X\"},");
+
+        assertThat(service.getPaymentDetails("tr_1"))
+                .isEqualTo(new PaymentDetails(true, new BigDecimal("10.00"), "ENS-X"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "\"metadata\":null,", "\"metadata\":\"ENS-X\",", "\"metadata\":{\"other\":\"ENS-X\"},"})
+    void getPaymentDetails_withoutOrStrangeMetadata_hasNullOrderNumber(String metadata) {
+        mollieReturnsPayment(200, metadata);
+
+        assertThat(service.getPaymentDetails("tr_1").orderNumber()).isNull();
     }
 
     /** The 503 attempt may have charged the card: a retry's 422 must not turn that into "declined". */

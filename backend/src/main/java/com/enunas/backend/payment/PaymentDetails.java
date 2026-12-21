@@ -4,5 +4,6 @@ import java.math.BigDecimal;
 
 public record PaymentDetails(
         boolean isPaid,
-        BigDecimal amount
+        BigDecimal amount,
+        String orderNumber
 ) {}

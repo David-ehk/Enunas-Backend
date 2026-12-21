@@ -8,5 +8,6 @@ public record CreatePaymentCommand(
         String description,
         String redirectUrl,
         CheckoutPaymentMethod method,
-        String applePayPaymentToken
+        String applePayPaymentToken,
+        String orderNumber
 ) {}
