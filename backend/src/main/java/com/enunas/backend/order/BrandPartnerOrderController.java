@@ -39,6 +39,14 @@ public class BrandPartnerOrderController {
         return ResponseEntity.ok(orderService.confirmShipment(orderId, dto, brandPartner));
     }
 
+    /** The brand has not shipped its withdrawn items. Records the answer only, no refund. */
+    @PostMapping("/{orderId}/withdrawal/not-shipped")
+    public ResponseEntity<OrderResponseDto> confirmWithdrawnNotShipped(
+            @PathVariable Long orderId,
+            @AuthenticationPrincipal User brandPartner) {
+        return ResponseEntity.ok(orderService.confirmWithdrawnNotShipped(orderId, brandPartner));
+    }
+
     /** Report a shipping problem (e.g. damaged goods, wrong item) → SHIPPING_PROBLEM. */
     @PostMapping("/{orderId}/problem")
     public ResponseEntity<OrderResponseDto> reportShippingProblem(

@@ -5,6 +5,7 @@ import com.enunas.backend.order.CancelReason;
 import com.enunas.backend.order.OrderItem;
 import lombok.Builder;
 import lombok.Getter;
+import lombok.Setter;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -32,6 +33,12 @@ public class OrderItemResponseDto {
     private String refundTransactionId;
     /** Null in brand-scoped views. */
     private String cancellationClaimKey;
+
+    /** On a withdrawal declaration. Filled in by OrderService. */
+    @Setter
+    private boolean withdrawn;
+    /** The brand answered "Nicht versendet". */
+    private boolean notShippedConfirmed;
 
     /** Brand-safe view: cancellation state without refund or claim references. */
     public static OrderItemResponseDto from(OrderItem item, MediaUrlResolver resolver) {
@@ -64,6 +71,7 @@ public class OrderItemResponseDto {
                 .lineTotal(item.getLineTotal())
                 .cancelledAt(item.getCancelledAt())
                 .cancellationReason(item.getCancellationReason())
-                .cancellationState(item.cancellationState());
+                .cancellationState(item.cancellationState())
+                .notShippedConfirmed(item.getNotShippedConfirmedAt() != null);
     }
 }

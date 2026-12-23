@@ -179,6 +179,14 @@ public class OrderItem {
         return cancelledAt != null;
     }
 
+    /** Set when the brand answers a withdrawal with "Nicht versendet". Moves no money by itself. */
+    private LocalDateTime notShippedConfirmedAt;
+
+    /** Still to be dispatched or returnable: neither cancelled nor confirmed as never shipped. */
+    public boolean isShippable() {
+        return !isCancelled() && notShippedConfirmedAt == null;
+    }
+
     /** Cancelled and its refund recorded — the only state money checks may treat as refunded. */
     public boolean isCancellationSettled() {
         return refundTransactionId != null;

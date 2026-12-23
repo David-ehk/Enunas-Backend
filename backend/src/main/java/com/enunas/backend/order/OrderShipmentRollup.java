@@ -57,11 +57,11 @@ class OrderShipmentRollup {
                 .anyMatch(s -> s.getStatus() == ShipmentStatus.SHIPPED);
     }
 
-    /** A brand whose every item on this order was cancelled has nothing to ship or report on (spec D18). */
+    /** A brand whose every item was cancelled or confirmed as not shipped has nothing to ship or report on (spec D18). */
     void assertBrandHasActiveItems(Order order, BrandPartner brand) {
-        if (order.activeItemsOf(brand.getId()).isEmpty()) {
+        if (order.shippableItemsOf(brand.getId()).isEmpty()) {
             throw new IllegalStateException("All of " + brand.getBrandName() + "'s items on order "
-                    + order.getOrderNumber() + " were cancelled — there is nothing to ship.");
+                    + order.getOrderNumber() + " were cancelled or withdrawn. There is nothing to ship.");
         }
     }
 
@@ -73,7 +73,7 @@ class OrderShipmentRollup {
     Map<Long, BrandPartner> brandsOnOrder(Order order) {
         Map<Long, BrandPartner> brands = new LinkedHashMap<>();
         for (OrderItem item : order.getItems()) {
-            if (item.isCancelled()) continue; // nothing left to ship for it (spec D9)
+            if (!item.isShippable()) continue; // nothing left to ship for it (spec D9)
             BrandPartner brand = item.getVariant().getProduct().getBrand();
             if (brand != null && brand.getId() != null) {
                 brands.putIfAbsent(brand.getId(), brand);

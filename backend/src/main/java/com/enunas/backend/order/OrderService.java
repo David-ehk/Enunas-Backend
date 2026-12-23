@@ -38,6 +38,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.enunas.backend.withdrawal.WithdrawalDeclarationRepository;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -74,6 +75,7 @@ public class OrderService {
     private final UpsellOfferService upsellOfferService;
     private final FounderNoteService founderNoteService;
     private final OrderLinks orderLinks;
+    private final WithdrawalDeclarationRepository withdrawalRepository;
 
     // ===== Customer =====
 
@@ -192,7 +194,7 @@ public class OrderService {
         Map<OrderItem, Integer> unitsToReturn = new LinkedHashMap<>();
         if (dto.orderItemId() == null) {
             for (OrderItem i : order.getItems()) {
-                int remaining = i.isCancelled() ? 0 : i.getQuantity() - returned.getOrDefault(i.getId(), 0);
+                int remaining = !i.isShippable() ? 0 : i.getQuantity() - returned.getOrDefault(i.getId(), 0);
                 if (remaining > 0) unitsToReturn.put(i, remaining);
             }
         } else {
@@ -201,9 +203,9 @@ public class OrderService {
                     .findFirst()
                     .orElseThrow(() -> new IllegalArgumentException(
                             "OrderItem " + dto.orderItemId() + " does not belong to this order"));
-            if (item.isCancelled()) {
+            if (!item.isShippable()) {
                 throw new IllegalStateException("OrderItem " + item.getId()
-                        + " was cancelled before shipment — it cannot be returned.");
+                        + " was cancelled or withdrawn before shipment and cannot be returned.");
             }
             int remaining = item.getQuantity() - returned.getOrDefault(item.getId(), 0);
             if (remaining <= 0) {
@@ -346,6 +348,51 @@ public class OrderService {
     }
 
     /**
+     * The brand's "Nicht versendet" answer to a withdrawal: marks its own open withdrawn items so they
+     * can never be shipped. Records the answer only; the admin refunds separately.
+     */
+    @PreAuthorize("hasRole('BRAND_PARTNER')")
+    @Transactional
+    public OrderResponseDto confirmWithdrawnNotShipped(Long orderId, User brandPartner) {
+        Order order = orderLock.lockFresh(orderId);
+        BrandPartner brand = resolveOwnBrand(order, brandPartner);
+        assertInShippingWindow(order, "Withdrawn items can only be confirmed as not shipped");
+        List<OrderItem> open = openWithdrawnItems(order, brand.getId());
+        if (open.isEmpty()) {
+            throw new IllegalStateException(
+                    "No withdrawn items of yours are waiting for an answer on order " + order.getOrderNumber() + ".");
+        }
+        LocalDateTime now = LocalDateTime.now();
+        open.forEach(item -> item.setNotShippedConfirmedAt(now));
+        Order saved = orderRepository.save(shipmentRollup.syncShipmentStatus(order));
+
+        eventPublisher.publishEvent(new WithdrawalNotShippedEvent(
+                order.getBuyer().getEmail(), order.getOrderNumber(), brand.getBrandName(), emailLines(open)));
+
+        log.info("BrandPartner {} confirmed withdrawn items on order {} as not shipped",
+                brandPartner.getEmail(), order.getOrderNumber());
+        return toBrandScopedDto(saved, brandPartner, loadRelations(List.of(saved)));
+    }
+
+    /** This brand's withdrawn items still waiting for its answer. */
+    private List<OrderItem> openWithdrawnItems(Order order, Long brandId) {
+        boolean brandShipped = orderShipmentRepository.findByOrder_IdOrderByIdAsc(order.getId()).stream()
+                .anyMatch(s -> brandId.equals(s.getBrand().getId()) && s.getStatus() == ShipmentStatus.SHIPPED);
+        if (brandShipped) return List.of();
+        Set<Long> withdrawn = withdrawalRepository.findWithdrawnItemIds(order.getId());
+        return order.shippableItemsOf(brandId).stream().filter(i -> withdrawn.contains(i.getId())).toList();
+    }
+
+    private List<OrderItemLine> emailLines(List<OrderItem> items) {
+        return items.stream()
+                .map(item -> new OrderItemLine(item.getProductSnapshotName(),
+                        item.getVariantSnapshotColor(), item.getVariantSnapshotSize(),
+                        item.getQuantity(), null,
+                        mediaUrlResolver.resolve(item.getVariantSnapshotImageKey())))
+                .toList();
+    }
+
+    /**
      * Per-brand shipping-problem report — same fix as {@link #confirmShipment}: no longer flips the
      * whole order to SHIPPING_PROBLEM (which would also have blocked every OTHER brand's
      * confirmShipment, since that used to require the whole order still be PAID). Sets this brand's
@@ -403,12 +450,7 @@ public class OrderService {
                 // Only THIS brand's articles: the mail describes one parcel, and listing the whole
                 // order would tell the customer that items still sitting at another brand are on
                 // their way.
-                order.activeItemsOf(brand.getId()).stream()
-                        .map(item -> new OrderItemLine(item.getProductSnapshotName(),
-                                item.getVariantSnapshotColor(), item.getVariantSnapshotSize(),
-                                item.getQuantity(), null,
-                                mediaUrlResolver.resolve(item.getVariantSnapshotImageKey())))
-                        .toList(),
+                emailLines(order.shippableItemsOf(brand.getId())),
                 orderLinks.confirmationPage(order)));
     }
 
@@ -1335,7 +1377,8 @@ public class OrderService {
             Map<Long, List<OrderShippingSnapshot>> snapshots,
             Map<Long, List<OrderShipment>> shipments,
             Map<Long, List<ReturnOrder>> returns,
-            Map<Long, Payment> payments) {
+            Map<Long, Payment> payments,
+            Set<Long> withdrawnItemIds) {
 
         List<OrderShippingSnapshot> snapshotsOf(Long orderId) {
             return snapshots.getOrDefault(orderId, List.of());
@@ -1366,7 +1409,7 @@ public class OrderService {
      * One batched load of everything {@link #toDto} / {@link #toBrandScopedDto} need for a whole
      * page of orders. Returns are only fetched when at least one order on the page is actually in
      * a return-like status — same condition the mappers apply per order, so a page of ordinary
-     * orders pays for two queries, not three.
+     * orders never pays for the returns query.
      *
      * <p>Every {@code getOrder().getId()} below reads an already-managed Order (the page query
      * loaded them in this same persistence context), so grouping never triggers a proxy load.
@@ -1374,7 +1417,7 @@ public class OrderService {
     private OrderRelations loadRelations(List<Order> orders) {
         List<Long> orderIds = orders.stream().map(Order::getId).toList();
         if (orderIds.isEmpty()) {
-            return new OrderRelations(Map.of(), Map.of(), Map.of(), Map.of());
+            return new OrderRelations(Map.of(), Map.of(), Map.of(), Map.of(), Set.of());
         }
 
         Map<Long, List<OrderShippingSnapshot>> snapshots = orderShippingSnapshotRepository
@@ -1395,7 +1438,8 @@ public class OrderService {
         Map<Long, Payment> payments = paymentRepository.findByOrderIdIn(orderIds).stream()
                 .collect(Collectors.toMap(p -> p.getOrder().getId(), p -> p));
 
-        return new OrderRelations(snapshots, shipments, returns, payments);
+        return new OrderRelations(snapshots, shipments, returns, payments,
+                withdrawalRepository.findWithdrawnItemIdsByOrders(orderIds));
     }
 
     private OrderResponseDto toDto(Order order) {
@@ -1409,6 +1453,7 @@ public class OrderService {
      */
     private OrderResponseDto withPaymentId(OrderResponseDto dto, Long orderId) {
         Payment payment = paymentRepository.findByOrderId(orderId).orElse(null);
+        markWithdrawn(dto, withdrawalRepository.findWithdrawnItemIds(orderId));
         return dto.toBuilder()
                 .molliePaymentId(payment == null ? null : payment.getTransactionId())
                 .paidAt(payment == null ? null : payment.getPaidAt())
@@ -1431,12 +1476,17 @@ public class OrderService {
             base = OrderResponseDto.from(order, mediaUrlResolver);
         }
 
+        markWithdrawn(base, relations.withdrawnItemIds());
         return base.toBuilder()
                 .shippingSnapshots(ShippingSnapshotDto.listFrom(order, relations.snapshotsOf(order.getId())))
                 .shipments(relations.shipmentsOf(order.getId()).stream().map(OrderShipmentDto::from).toList())
                 .molliePaymentId(relations.paymentIdOf(order.getId()))
                 .paidAt(relations.paidAtOf(order.getId()))
                 .build();
+    }
+
+    private static void markWithdrawn(OrderResponseDto dto, Set<Long> withdrawnItemIds) {
+        dto.getItems().forEach(item -> item.setWithdrawn(withdrawnItemIds.contains(item.getId())));
     }
 
     private boolean isReturnLikeStatus(OrderStatus status) {
@@ -1541,7 +1591,9 @@ public class OrderService {
                 }
             }
         }
-        return builder.build();
+        OrderResponseDto dto = builder.build();
+        markWithdrawn(dto, relations.withdrawnItemIds());
+        return dto;
     }
 
     /**

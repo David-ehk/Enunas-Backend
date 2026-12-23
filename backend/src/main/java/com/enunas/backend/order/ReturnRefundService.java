@@ -349,7 +349,7 @@ public class ReturnRefundService {
                 && r.getRefundShippingAmount() != null && r.getRefundShippingAmount().signum() > 0);
         if (alreadyClaimed || ledgerService.isShippingReversed(orderId, brandId)) return BigDecimal.ZERO;
         Map<Long, Integer> returned = returnOrderRepository.returnedUnits(orderId);
-        boolean allReturned = order.activeItemsOf(brandId).stream()
+        boolean allReturned = order.shippableItemsOf(brandId).stream()
                 .allMatch(i -> returned.getOrDefault(i.getId(), 0) >= i.getQuantity());
         if (!allReturned) return BigDecimal.ZERO;
         return orderShippingSnapshotRepository.brandShippingTotal(orderId, brandId);

@@ -193,6 +193,11 @@ public class Order {
         return getItems().stream().filter(i -> brandId.equals(i.getBrandId()) && !i.isCancelled()).toList();
     }
 
+    /** This brand's items that can still be shipped or returned. */
+    public List<OrderItem> shippableItemsOf(Long brandId) {
+        return getItems().stream().filter(i -> brandId.equals(i.getBrandId()) && i.isShippable()).toList();
+    }
+
     /** True if any item has a claim whose refund is not recorded yet (in flight or stuck). */
     public boolean hasUnsettledCancellationClaim() {
         return getItems().stream().anyMatch(i -> i.cancellationState() == OrderItem.CancellationState.PENDING);
