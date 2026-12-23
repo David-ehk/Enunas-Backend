@@ -25,4 +25,7 @@ public class ShipmentConfirmationDto {
     @Size(max = 500)
     @NoHtml
     private String note;          // optional
+
+    // The brand's "Schon versendet" answer: withdrawn items are in this parcel.
+    private boolean withdrawnItemsShipped;
 }

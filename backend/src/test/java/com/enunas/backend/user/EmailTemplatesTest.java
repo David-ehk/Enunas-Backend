@@ -65,6 +65,11 @@ class EmailTemplatesTest {
                         "infoHtml", EmailTemplates.row("Versanddienstleister", "DHL", false)
                                 + EmailTemplates.row("Sendungsnummer", "00340434156809123456", false),
                         "itemsHtml", SHIP_ITEMS)),
+                Map.entry("withdrawal-shipped", Map.of(
+                        "orderNumber", "ENU-2026-04812", "brand", "StreetLabel",
+                        "infoHtml", EmailTemplates.row("Sendungsnummer", "00340434156809123456", false),
+                        "itemsHtml", SHIP_ITEMS,
+                        "addressHtml", EmailTemplates.block("Rücksendeadresse", "StreetLabel GmbH\nHauptstraße 1\n10115 Berlin"))),
                 Map.entry("order-cancelled", Map.of(
                         "orderNumber", "ENU-2026-04812",
                         "infoHtml", EmailTemplates.row("Grund", "Artikel nicht mehr verfügbar", false)

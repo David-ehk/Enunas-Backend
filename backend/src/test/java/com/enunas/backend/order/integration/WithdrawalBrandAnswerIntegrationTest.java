@@ -10,6 +10,7 @@ import org.springframework.http.ResponseEntity;
 
 import java.util.List;
 import java.util.Map;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -18,6 +19,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 /** The brand answers "Nicht versendet" to a withdrawal. The answer is recorded; no money moves. */
@@ -117,7 +119,7 @@ class WithdrawalBrandAnswerIntegrationTest extends AbstractReturnRefundIntegrati
     void notShipped_afterShipping_is409() {
         Fixture f = paidTwoBrandOrder(null);
         withdraw(f.orderId(), f.a1());
-        assertThat(ship(f.brandAToken(), f.orderId()).getStatusCode().value()).isEqualTo(200);
+        assertThat(shipWithdrawn(f.brandAToken(), f.orderId()).getStatusCode().value()).isEqualTo(200);
 
         assertThat(notShipped(f.brandAToken(), f.orderId()).getStatusCode().value()).isEqualTo(409);
         assertThat(confirmed(f.a1())).isFalse();
@@ -193,5 +195,109 @@ class WithdrawalBrandAnswerIntegrationTest extends AbstractReturnRefundIntegrati
                 .isTrue();
         assertThat(jdbc.queryForList("SELECT order_item_id FROM return_items", Long.class))
                 .containsExactlyInAnyOrder(f.a2(), f.a3(), f.b1());
+    }
+
+    private ResponseEntity<Map> shipWithdrawn(String token, long orderId) {
+        return rest.exchange("/brand/orders/" + orderId + "/ship", HttpMethod.POST, new HttpEntity<>(
+                Map.of("carrier", "DHL", "trackingNumber", "T-" + orderId, "withdrawnItemsShipped", true),
+                auth(token)), Map.class);
+    }
+
+    private void returnAddress(String street) {
+        jdbc.update("UPDATE brand_partners SET return_recipient = 'Lager A', return_street = ?, "
+                + "return_postal_code = '10115', return_city = 'Berlin', address_street = NULL "
+                + "WHERE brand_name = 'BrandA'", street);
+    }
+
+    private record Mail(String subject, String html) {}
+
+    /** The customer mails sent since the last clearInvocations, expected to be exactly {@code count}. */
+    private List<Mail> customerMails(int count) {
+        ArgumentCaptor<String> subject = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> html = ArgumentCaptor.forClass(String.class);
+        verify(emailService, times(count))
+                .sendHtmlEmail(eq("customer@it.local"), subject.capture(), html.capture());
+        return IntStream.range(0, count)
+                .mapToObj(i -> new Mail(subject.getAllValues().get(i), html.getAllValues().get(i)))
+                .toList();
+    }
+
+    private static Mail returnMail(List<Mail> mails) {
+        return mails.stream().filter(m -> m.subject().endsWith("war schon unterwegs")).findFirst().orElseThrow();
+    }
+
+    @Test
+    void ship_withOpenWithdrawal_withoutFlag_is409() {
+        Fixture f = paidTwoBrandOrder(null);
+        withdraw(f.orderId(), f.a1());
+
+        ResponseEntity<Map> r = ship(f.brandAToken(), f.orderId());
+
+        assertThat(r.getStatusCode().value()).isEqualTo(409);
+        assertThat(r.getBody().toString()).contains("Widerruf");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM order_shipments", Integer.class)).isZero();
+    }
+
+    @Test
+    void ship_withFlag_sendsReturnMailInsteadOfShippingMail() {
+        Fixture f = paidTwoBrandOrder(null);
+        returnAddress("Lagerweg 7");
+        withdraw(f.orderId(), f.a1(), f.a2(), f.a3());
+        clearInvocations(emailService);
+
+        assertThat(shipWithdrawn(f.brandAToken(), f.orderId()).getStatusCode().value()).isEqualTo(200);
+
+        Mail mail = customerMails(1).get(0);
+        assertThat(mail.subject()).contains("war schon unterwegs").doesNotContain("ist unterwegs");
+        assertThat(mail.html()).contains("T-" + f.orderId(), "Lager A", "Lagerweg 7", "10115 Berlin");
+        verify(paymentProvider, never()).refundPayment(any());
+    }
+
+    @Test
+    void ship_mixedOrder_sendsBoth() {
+        Fixture f = paidTwoBrandOrder(null);
+        withdraw(f.orderId(), f.a1());
+        clearInvocations(emailService);
+
+        assertThat(shipWithdrawn(f.brandAToken(), f.orderId()).getStatusCode().value()).isEqualTo(200);
+
+        List<Mail> mails = customerMails(2);
+        Mail back = returnMail(mails);
+        Mail normal = mails.stream().filter(m -> m != back).findFirst().orElseThrow();
+        assertThat(back.html()).contains(productName(f.a1())).doesNotContain(productName(f.a2()));
+        assertThat(normal.html()).contains(productName(f.a2())).doesNotContain(productName(f.a1()));
+    }
+
+    @Test
+    void ship_brandWithoutReturnAddress_namesInfoAddress() {
+        Fixture f = paidTwoBrandOrder(null);
+        returnAddress(null);
+        withdraw(f.orderId(), f.a1(), f.a2(), f.a3());
+        clearInvocations(emailService);
+
+        assertThat(shipWithdrawn(f.brandAToken(), f.orderId()).getStatusCode().value()).isEqualTo(200);
+
+        assertThat(customerMails(1).get(0).html())
+                .contains("Schreib uns an info@enunas.com")
+                .doesNotContain(">Rücksendeadresse<", "Lager A");
+    }
+
+    @Test
+    void adminMarksShipped_sendsReturnMail_andSkipsConfirmedItems() {
+        Fixture f = paidTwoBrandOrder(null);
+        withdraw(f.orderId(), f.a1());
+        assertThat(notShipped(f.brandAToken(), f.orderId()).getStatusCode().value()).isEqualTo(200);
+        withdraw(f.orderId(), f.a2());
+        clearInvocations(emailService);
+
+        assertThat(adminSetStatus(f.adminToken(), f.orderId(), "SHIPPED").getStatusCode().value()).isEqualTo(200);
+
+        List<Mail> mails = customerMails(3); // brand A: return + shipping, brand B: shipping
+        assertThat(mails).allSatisfy(m -> assertThat(m.html())
+                .doesNotContain(productName(f.a1())).doesNotContain(">null<"));
+        assertThat(returnMail(mails).html())
+                .contains(productName(f.a2()), "keine Nummer vor").doesNotContain(productName(f.a3()));
+        assertThat(mails.stream().filter(m -> !m.subject().endsWith("war schon unterwegs")))
+                .noneMatch(m -> m.html().contains(productName(f.a2())));
     }
 }

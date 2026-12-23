@@ -1,6 +1,7 @@
 package com.enunas.backend.order;
 
 import com.enunas.backend.brandpartner.BrandPartner;
+import com.enunas.backend.brandpartner.BrandReturnAddress;
 import com.enunas.backend.brandpartner.BrandPartnerRepository;
 import com.enunas.backend.exception.OrderNotFoundException;
 import com.enunas.backend.order.dto.CancelOrderDto;
@@ -330,6 +331,13 @@ public class OrderService {
                     "Your items on order " + order.getOrderNumber() + " were already marked shipped.");
         }
         assertInShippingWindow(order, "Shipment can only be confirmed");
+        // Read before the shipment changes: once it is SHIPPED nothing counts as open any more.
+        List<OrderItem> withdrawn = openWithdrawnItems(order, brand.getId());
+        if (!withdrawn.isEmpty() && !dto.isWithdrawnItemsShipped()) {
+            throw new IllegalStateException("Zu Bestellung " + order.getOrderNumber()
+                    + " liegt ein Widerruf vor. Bitte beantworte zuerst den Widerruf: "
+                    + "\"Nicht versendet\" oder \"Schon versendet\".");
+        }
         shipment.setCarrier(dto.getCarrier());
         shipment.setTrackingNumber(dto.getTrackingNumber());
         shipment.setShippedAt(LocalDateTime.now());
@@ -340,7 +348,7 @@ public class OrderService {
 
         // Best-effort shipment-notification email, dispatched AFTER_COMMIT — never blocks/rolls
         // back the already-committed shipment record.
-        publishShipmentConfirmed(order, brand, dto.getCarrier(), dto.getTrackingNumber(), dto.getNote());
+        publishShipmentConfirmed(order, brand, dto.getCarrier(), dto.getTrackingNumber(), dto.getNote(), withdrawn);
 
         log.info("BrandPartner {} confirmed shipment for their items on order {} via {}",
                 brandPartner.getEmail(), order.getOrderNumber(), dto.getCarrier());
@@ -437,9 +445,22 @@ public class OrderService {
      * <p>{@code carrier}/{@code trackingNumber} are null on the admin path, which has neither to
      * offer; {@link ShipmentConfirmedEmailListener} renders that case explicitly instead of
      * printing "null" at the customer.
+     *
+     * <p>{@code withdrawn} items get return instructions instead of a place in the shipping mail.
      */
     private void publishShipmentConfirmed(Order order, BrandPartner brand,
-                                          String carrier, String trackingNumber, String note) {
+                                          String carrier, String trackingNumber, String note,
+                                          List<OrderItem> withdrawn) {
+        if (!withdrawn.isEmpty()) {
+            BrandReturnAddress address = BrandReturnAddress.of(brand);
+            eventPublisher.publishEvent(new WithdrawnItemsShippedEvent(
+                    order.getBuyer().getEmail(), order.getOrderNumber(), brand.getBrandName(),
+                    carrier, trackingNumber, emailLines(withdrawn),
+                    address.isRoutable() ? address.formatted() : null));
+        }
+        List<OrderItem> rest = order.shippableItemsOf(brand.getId()).stream()
+                .filter(i -> !withdrawn.contains(i)).toList();
+        if (rest.isEmpty()) return;
         eventPublisher.publishEvent(new ShipmentConfirmedEvent(
                 order.getBuyer().getEmail(),
                 order.getOrderNumber(),
@@ -450,7 +471,7 @@ public class OrderService {
                 // Only THIS brand's articles: the mail describes one parcel, and listing the whole
                 // order would tell the customer that items still sitting at another brand are on
                 // their way.
-                emailLines(order.shippableItemsOf(brand.getId())),
+                emailLines(rest),
                 orderLinks.confirmationPage(order)));
     }
 
@@ -1340,6 +1361,7 @@ public class OrderService {
                 shipment = OrderShipment.awaiting(order, entry.getValue());
             }
             if (shipment.getStatus() != ShipmentStatus.SHIPPED) {
+                List<OrderItem> withdrawn = openWithdrawnItems(order, entry.getKey());
                 shipment.setStatus(ShipmentStatus.SHIPPED);
                 shipment.setShippedAt(LocalDateTime.now());
                 orderShipmentRepository.save(shipment);
@@ -1347,7 +1369,7 @@ public class OrderService {
                 // its dispatch mail from confirmShipment and must not be told a second time; a
                 // brand force-shipped here has had no mail at all, which is the gap this closes.
                 publishShipmentConfirmed(order, entry.getValue(),
-                        shipment.getCarrier(), shipment.getTrackingNumber(), null);
+                        shipment.getCarrier(), shipment.getTrackingNumber(), null, withdrawn);
             }
         }
     }

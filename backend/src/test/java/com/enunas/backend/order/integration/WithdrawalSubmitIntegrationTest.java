@@ -191,7 +191,9 @@ class WithdrawalSubmitIntegrationTest extends AbstractReturnRefundIntegrationTes
     void adminRefund_skipsItemsTheBrandMarkedShippedMeanwhile() {
         Fixture f = paidTwoBrandOrder(null);
         Object id = submit("203.0.113.21", f.orderId(), List.of(f.b1())).getBody().get("declarationId");
-        assertThat(ship(f.brandBToken(), f.orderId()).getStatusCode().value()).isEqualTo(200);
+        assertThat(rest.exchange("/brand/orders/" + f.orderId() + "/ship", HttpMethod.POST, new HttpEntity<>(
+                Map.of("carrier", "DHL", "trackingNumber", "T-1", "withdrawnItemsShipped", true),
+                auth(f.brandBToken())), Map.class).getStatusCode().value()).isEqualTo(200);
 
         assertThat(adminRefund(f.adminToken(), id).getStatusCode().value()).isEqualTo(409);
         assertThat(cancelled(f.b1())).isFalse();
