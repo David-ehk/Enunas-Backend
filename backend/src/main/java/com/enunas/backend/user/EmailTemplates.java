@@ -52,6 +52,8 @@ public class EmailTemplates {
             String key = line.substring(0, colon).strip();
             doc = doc.replace("{{" + (key.equals("footer") ? "footerNote" : key) + "}}", line.substring(colon + 1).strip());
         }
+        // Brand and admin templates set accountPath in their header; everyone else is a shopper.
+        doc = doc.replace("{{accountPath}}", "/account");
         Matcher m = VAR.matcher(doc);
         StringBuilder out = new StringBuilder();
         while (m.find()) {

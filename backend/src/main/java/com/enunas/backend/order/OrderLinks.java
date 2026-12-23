@@ -9,7 +9,7 @@ class OrderLinks {
     @Value("${app.frontend.base-url}")
     private String frontendBaseUrl;
 
-    /** The order-detail page the customer is sent to from every mail about this order. */
+    /** Where Mollie returns the customer after paying. The mails link to the order in /account instead. */
     String confirmationPage(Order order) {
         return frontendBaseUrl + "/orders/" + order.getOrderNumber() + "/confirmation";
     }

@@ -9,6 +9,7 @@ import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -84,8 +85,7 @@ class EmailTemplatesTest {
         for (var sample : samples().entrySet()) {
             String html = templates.render(sample.getKey(), sample.getValue());
 
-            assertThat(html).as(sample.getKey()).doesNotContain("{{").contains("<html")
-                    .contains("https://enunas.com/account");
+            assertThat(html).as(sample.getKey()).doesNotContain("{{").contains("<html");
             Matcher cid = Pattern.compile("src=\"cid:([^\"]+)\"").matcher(html);
             assertThat(cid.find()).as(sample.getKey() + " has the logo").isTrue();
             cid.reset();
@@ -97,6 +97,33 @@ class EmailTemplatesTest {
                 Files.createDirectories(Path.of(previewDir));
                 Files.writeString(Path.of(previewDir, sample.getKey() + ".html"), html);
             }
+        }
+    }
+
+    @Test
+    void everyLinkPointsAtAnExistingFrontendPage() {
+        // Routes of the Next.js frontend; its paths are case-sensitive (/Impressum, not /impressum).
+        Set<String> pages = Set.of("", "/account", "/datenschutzerklaerung", "/Impressum", "/neu",
+                "/bekleidung/athleisure", "/dashboard/login", "/dashboard/vendor",
+                "/account?bestellung=ENU-2026-04812");
+        for (var sample : samples().entrySet()) {
+            Matcher link = Pattern.compile("href=\"https://enunas\\.com([^\"]*)\"")
+                    .matcher(templates.render(sample.getKey(), sample.getValue()));
+            assertThat(link.results().map(r -> r.group(1))).as(sample.getKey())
+                    .contains("/datenschutzerklaerung", "/Impressum").isSubsetOf(pages);
+        }
+    }
+
+    @Test
+    void accountLinkOpensTheLoginOfTheRecipient() {
+        // Brands and admins sign in on the dashboard, shoppers on /account.
+        Set<String> dashboard = Set.of("brand-approved", "brand-new-order", "brand-pending-approval",
+                "brand-verified-admin", "email-verification");
+        for (var sample : samples().entrySet()) {
+            assertThat(templates.render(sample.getKey(), sample.getValue())).as(sample.getKey())
+                    .containsPattern("https://enunas\\.com"
+                            + (dashboard.contains(sample.getKey()) ? "/dashboard/login" : "/account")
+                            + "\"[^>]*>Mein Konto<");
         }
     }
 
