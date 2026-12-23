@@ -31,6 +31,23 @@ Consequences settled here:
 - The brand's confirmation dialog says that the items can no longer be shipped, not that money is refunded.
 - Failure cases about Mollie apply to the admin's click, not to the brand's answer.
 
+## Change of 2026-12-24, after grilling (binding, together with the change of 2026-12-23)
+
+The user confirmed on 2026-12-24: the customer pays the return postage, the admin list shows the refund due date (14 days after receipt, no reminder mail).
+
+- G1 (2B, Task 4) "Money back once the brand has received it" is too narrow. AGB (agbs/page.tsx:49) and § 357 BGB also count proven dispatch. Every mail that says it (withdrawal-shipped.html, withdrawal-received.html) must say: as soon as the brand has the goods back or you have shown that you sent them. The admin can already refund an APPROVED return early (ReturnRefundService:268).
+- G2 (2B, Task 4) Mails 1 and 2b say that the customer pays the return postage, as in the AGB (page.tsx:48).
+- G3 (Task 4) The admin mail line for shipped items, "Retoure nach Zustellung anlegen", becomes wrong with Task 5. New meaning: the return opens by itself when the order is set to delivered.
+- G4 (Task 3) claim(): confirmed items also from SHIPPED, DELIVERED and the RETURN_ statuses, never from CANCELLED or REFUNDED. ITEM_CANCELLABLE itself stays unchanged for all other items.
+- G5 (Task 3) finalizeClaim: with existing returns, run the return status sync afterwards. Test: brand B's return is refunded first, then confirmed item A is refunded: order becomes REFUNDED, not stuck in RETURN_RECEIVED.
+- G6 (Task 3) releaseClaim logs ITEM_CANCEL_ABORTED_AFTER_SHIPMENT for a shipped brand. For confirmed items that is a false alarm: skip it.
+- G7 (Task 4) `withdrawal` on the cancelled event is computed in finalizeClaim from the declarations, so the generic admin cancel and reconcile RECORD also send the right mail. A claim mixing withdrawn and other items keeps today's mail.
+- G8 A wrong "Nicht versendet" cannot be undone. The refund reverses the brand's sale, so the brand carries the loss, not Enunas. The dialog already warns.
+- G9 During an admin escalation (SHIPPING_PROBLEM, AWAITING_ADMIN, MANUAL_REVIEW) the brand's answer gets a 409. The admin moves the order back to PAID or refunds without the answer. Check the message in the browser gate.
+- G10 A refused or lost parcel: the admin sets DELIVERED, which opens the return. No extra path.
+- G11 (2B) toBrandScopedDto (OrderService about line 1575) must not return buyerEmail: with order number and email a brand can submit the public withdrawal in the customer's name, also for another brand's items. No vendor screen uses it. Test: GET /brand/orders and the ship and not-shipped responses contain no buyer email; the admin and customer views keep it.
+- G12 (Task 5) requestWithdrawalReturns throws 409 when the brand already has a return past REQUESTED, so the whole withdrawal is refused and no declaration is stored. A withdrawal inside the period must always be stored. For withdrawals, skip the blocked brand instead of throwing; the customer's receipt goes out, and the admin mail says that the return for these items must be opened once the running one is finished. The customer's own return request keeps its 409. Same path on delivery: marking DELIVERED must never fail because of it. Tests: withdrawal with an APPROVED return of the same brand is stored and mailed; mixed brands open only the free one.
+
 ## Intent
 
 When a customer uses "Vertrag widerrufen", they must know at every step what happens to their

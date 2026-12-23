@@ -23,6 +23,8 @@
 - Shortest diff that passes the tests. No refactoring of code the task does not need.
 - Never weaken or delete a test. Tests whose requirement the spec changed are named in the task.
 
+- Spec section "Change of 2026-12-24" binds: Task 3 = G4, G5, G6. Task 4 = G1, G2, G3, G7. Task 5 = G12. Task 2B = G1, G2, G11.
+
 ## Review Focus
 
 - Brand confirms item A, ships item B, order gets delivered: A must still be refundable, not returnable. (Task 3)
@@ -81,6 +83,17 @@
   - `adminMarksShipped_sendsReturnMail_andSkipsConfirmedItems`
 - [ ] Run, expect FAIL. Implement. Subject: `Dein Paket zu Bestellung {n} war schon unterwegs`. Text: the parcel was already on its way when the withdrawal arrived; send it back after it arrives, to the address shown; money back once the brand has received it.
 - [ ] Run the class and `EmailTemplatesTest`, expect PASS. Commit `feat: withdrawn items that already shipped get return instructions`
+
+### Task 2B: Follow-ups of Tasks 1 and 2 (backend)
+
+G numbers: spec section "Change of 2026-12-24".
+
+- [ ] (a) `openWithdrawnItems` uses `orderShipmentRepository.brandShipped`
+- [ ] (b) Test: brand B ships first, then A confirms all its items: order is SHIPPED
+- [ ] (c) `FounderNoteService` (about line 155) uses `isShippable()`, with a test
+- [ ] (d) `OrderItem`: `notShippedConfirmedAt` stands with the other columns
+- [ ] (e) G1 and G2 in `withdrawal-shipped.html`, asserted in the integration test
+- [ ] (f) G11: brand responses carry no buyer email, with tests
 
 ### Task 3: Refund only on the admin's click, per item (backend)
 
