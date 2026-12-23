@@ -1,6 +1,35 @@
 # Withdrawal (Widerruf): brand answer and customer emails
 
-Status: waiting for approval. Date: 2026-12-23. Repos: `EnunasBackend` and `C:\dev\enunas`.
+Status: approved by the user on 2026-12-23, with the change below. Date: 2026-12-23. Repos: `EnunasBackend` and `C:\dev\enunas`.
+
+## Change of 2026-12-23 (binding, overrides everything below that disagrees)
+
+The user decided: **the brand's answer never moves money. Only the admin's click on "Erstatten" does.**
+
+1. **Withdrawal received.** The brand sees "Storniert (Widerruf)" on the order at once and gets an email.
+   The customer gets email 1.
+2. **"Nicht versendet"** (own open items only). The answer is stored on the items, which can never be
+   shipped afterwards. The customer gets email 2a: nothing was shipped, the refund is being processed.
+   No amount and no "refunded" in it. The admin sees "Nicht versendet: kann erstattet werden" and an
+   active "Erstatten" button.
+3. **"Schon versendet"** (carrier and tracking number). The customer gets email 2b instead of the normal
+   shipping mail. The admin sees "Versendet: auf Rücksendung warten". The refund runs through the return,
+   after the brand confirmed receipt.
+4. **No answer yet.** The admin sees "Wartet auf Antwort der Marke" and can still refund after a
+   confirmation dialog.
+5. **Email 3, "refunded"**, goes out only after Mollie accepted the refund and it is recorded. It replaces
+   the general "Artikel storniert" mail to the customer for withdrawn items, also after a reconcile.
+
+Consequences settled here:
+- **The answer needs a column:** `order_items.not_shipped_confirmed_at` (V61). "No database change" below is void.
+- **Refund per item, not per declaration.** `POST /admin/withdrawals/{id}/refund` takes
+  `{ "itemIds": [..], "withoutBrandAnswer": false }`. An item whose brand has not answered is refused with
+  409 unless `withoutBrandAnswer` is true. So refunding brand A never refunds a brand B that is silent.
+- **Confirmed items stay refundable** when the brand later ships its other items, and after the order
+  became SHIPPED or DELIVERED. They count as neither shipped nor returnable, and do not hold up the
+  order status.
+- The brand's confirmation dialog says that the items can no longer be shipped, not that money is refunded.
+- Failure cases about Mollie apply to the admin's click, not to the brand's answer.
 
 ## Intent
 
