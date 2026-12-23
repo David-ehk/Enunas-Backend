@@ -174,13 +174,13 @@ public class OrderItem {
     @Column(length = 64)
     private String refundTransactionId;
 
+    /** Set when the brand answers a withdrawal with "Nicht versendet". Moves no money by itself. */
+    private LocalDateTime notShippedConfirmedAt;
+
     /** Withdrawn from fulfilment — claimed by an in-flight or stuck cancellation, or settled. */
     public boolean isCancelled() {
         return cancelledAt != null;
     }
-
-    /** Set when the brand answers a withdrawal with "Nicht versendet". Moves no money by itself. */
-    private LocalDateTime notShippedConfirmedAt;
 
     /** Still to be dispatched or returnable: neither cancelled nor confirmed as never shipped. */
     public boolean isShippable() {

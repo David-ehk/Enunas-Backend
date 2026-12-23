@@ -144,7 +144,7 @@ public class FounderNoteService {
                 text(address == null ? null : address.getFirstName(), brands, frontendBaseUrl)));
     }
 
-    /** Brands with an item that is not cancelled and whose parcel has neither left nor hit a problem. */
+    /** Brands with an item still to be shipped and whose parcel has neither left nor hit a problem. */
     private List<String> brandsStillPreparing(Order order) {
         Set<Long> done = shipmentRepository.findByOrder_IdOrderByIdAsc(order.getId()).stream()
                 .filter(s -> s.getStatus() != ShipmentStatus.AWAITING_SHIPMENT)
@@ -152,7 +152,7 @@ public class FounderNoteService {
                 .collect(Collectors.toSet());
         // Snapshot name first; older rows without one still resolve through the product's brand.
         return order.getItems().stream()
-                .filter(i -> !i.isCancelled() && !done.contains(i.getBrandId()))
+                .filter(i -> i.isShippable() && !done.contains(i.getBrandId()))
                 .map(i -> i.getBrandSnapshotName() != null ? i.getBrandSnapshotName()
                         : i.getVariant().getProduct().getBrand().getBrandName())
                 .distinct().toList();

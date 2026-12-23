@@ -221,6 +221,17 @@ class FounderNoteIntegrationTest extends AbstractDiscountIntegrationTest {
     // ── sending ──
 
     @Test
+    void brandThatConfirmedItsItemsAsNotShipped_isNotNamed() {
+        long id = paidOrder(alphaListing, betaListing);
+        jdbc.update("UPDATE order_items SET not_shipped_confirmed_at = now()"
+                + " WHERE order_id = ? AND brand_snapshot_name = 'Alpha'", id);
+
+        runWhenDue();
+
+        assertThat(sentTexts(1).get(0)).contains("Beta kümmert sich").doesNotContain("Alpha");
+    }
+
+    @Test
     void sendsOnceToTheBuyer_andNeverAgain() {
         paidOrder(alphaListing, betaListing);
 
