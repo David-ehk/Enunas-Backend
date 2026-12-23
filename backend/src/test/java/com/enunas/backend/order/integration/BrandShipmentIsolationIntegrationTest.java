@@ -234,7 +234,7 @@ class BrandShipmentIsolationIntegrationTest extends AbstractDiscountIntegrationT
         ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
         verify(emailService).sendHtmlEmail(eq("customer@it.local"), anyString(), body.capture());
         assertThat(body.getValue()).contains("TRACK-A").contains("DHL");
-        assertThat(body.getValue()).contains("/orders/");
+        assertThat(body.getValue()).contains("/account?bestellung=ENS-");
         assertThat(body.getValue()).doesNotContain("null");
     }
 
