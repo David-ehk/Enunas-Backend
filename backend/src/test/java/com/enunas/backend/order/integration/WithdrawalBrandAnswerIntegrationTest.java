@@ -297,6 +297,18 @@ class WithdrawalBrandAnswerIntegrationTest extends AbstractReturnRefundIntegrati
     }
 
     @Test
+    void ship_whileAnotherBrandHasAWithdrawnAndANormalItem_saysPart() {
+        Fixture f = paidTwoBrandOrder(null);
+        withdraw(f.orderId(), f.a1()); // a2 and a3 still have to be shipped
+        clearInvocations(emailService);
+
+        assertThat(ship(f.brandBToken(), f.orderId()).getStatusCode().value()).isEqualTo(200);
+
+        assertThat(customerMails(1).get(0).html())
+                .contains("Ein Teil deiner Bestellung ist unterwegs").doesNotContain("Deine Bestellung ist unterwegs");
+    }
+
+    @Test
     void ship_brandWithoutReturnAddress_namesInfoAddress() {
         Fixture f = paidTwoBrandOrder(null);
         returnAddress(null);
