@@ -84,13 +84,10 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
                               @Param("statuses") Collection<OrderStatus> statuses);
 
     /**
-     * True while this buyer has an order neither side is finished with — the gate on erasing their
-     * account (DSGVO Art. 17(3)(e): processing still needed to exercise or defend legal claims).
-     *
-     * <p>Settled means CANCELLED, REFUNDED or DELIVERED. Everything else counts as in flight, which is
-     * deliberately wider than "unpaid or unshipped": a RETURN_REQUESTED order needs the customer's
-     * identity to refund against. A DELIVERED order is only settled once its withdrawal period is over;
-     * holidays make that a rule for {@link Order#isWithdrawalPeriodOver}, so the caller checks it.
+     * True while this buyer has an order in flight: any status but CANCELLED, REFUNDED or DELIVERED.
+     * Deliberately wider than "unpaid or unshipped": a RETURN_REQUESTED order needs the customer's
+     * identity to refund against. Only one half of the gate on erasing an account: a DELIVERED order can
+     * still be withdrawn from, and holidays make that a rule for {@link Order#isWithdrawalPeriodOver}.
      */
     @Query("""
             SELECT COUNT(o) > 0 FROM Order o
@@ -99,7 +96,7 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
               AND o.status <> com.enunas.backend.order.OrderStatus.REFUNDED
               AND o.status <> com.enunas.backend.order.OrderStatus.DELIVERED
             """)
-    boolean hasUnsettledOrders(@Param("buyer") User buyer);
+    boolean hasOrdersInFlight(@Param("buyer") User buyer);
 
     /**
      * Powers the customer-facing BESTELLUNGEN/AUSGEGEBEN tiles (GET /customer/me) — computed on

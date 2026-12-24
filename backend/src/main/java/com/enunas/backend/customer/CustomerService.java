@@ -134,7 +134,8 @@ public class CustomerService {
     public void eraseMyAccount(User user) {
         Customer customer = findByUser(user);
 
-        if (orderRepository.hasUnsettledOrders(user) || hasOpenWithdrawalPeriod(user)) {
+        // DSGVO Art. 17(3)(e): the data is still needed to exercise or defend legal claims.
+        if (orderRepository.hasOrdersInFlight(user) || hasOpenWithdrawalPeriod(user)) {
             throw new IllegalStateException(
                     "Dein Konto kann nicht gelöscht werden, solange noch Bestellungen offen sind. "
                     + "Bitte warte, bis sie abgeschlossen, storniert oder erstattet sind.");
