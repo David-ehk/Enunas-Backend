@@ -15,10 +15,8 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.contains;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 /**
  * Owner decision 2026-12-24: a brand never gets an order that was not really paid, not even its
@@ -210,6 +208,7 @@ class BrandUnpaidOrderIntegrationTest extends AbstractItemCancellationIntegratio
         long cancelledByAdmin = place(null);
         confirmPaid(cancelledByAdmin);
         cancelByAdmin(cancelledByAdmin);
+        clearInvocations(emailService);
 
         for (long oid : new long[]{late, cancelledByAdmin}) {
             ResponseEntity<Map> r = withdraw(oid);
@@ -217,7 +216,7 @@ class BrandUnpaidOrderIntegrationTest extends AbstractItemCancellationIntegratio
             assertThat(r.getStatusCode().value()).isEqualTo(409);
             assertThat(((List<Map>) r.getBody().get("items")).get(0).get("reasonNotWithdrawable")).isEqualTo("CANCELLED");
         }
-        verify(emailService, never()).sendPlainTextEmail(anyString(), contains("Widerruf"), anyString());
+        verifyNoInteractions(emailService); // no kind of mail, plain text or HTML
     }
 
     @Test
