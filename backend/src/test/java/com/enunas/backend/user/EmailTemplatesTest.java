@@ -231,6 +231,12 @@ class EmailTemplatesTest {
     }
 
     @Test
+    void paragraphEscapesItsTextAndLinksOurAddress() {
+        assertThat(EmailTemplates.paragraph("<b>Schreib uns an info@enunas.com</b>")).doesNotContain("<b>")
+                .contains("&lt;b&gt;").containsPattern("<a [^>]*href=\"mailto:info@enunas\\.com\"[^>]*>info@enunas\\.com</a>");
+    }
+
+    @Test
     void missingVariableFailsLoudly() {
         assertThatThrownBy(() -> templates.render("password-reset", Map.of()))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("code");

@@ -46,8 +46,10 @@ public class EmailTemplates {
     private static final Pattern VAR = Pattern.compile("\\{\\{(\\w+)}}");
     private static final Map<String, String> CACHE = new ConcurrentHashMap<>();
     private static final ZoneId BERLIN = ZoneId.of("Europe/Berlin");
-    private static final String CONTACT = "Fragen? Schreib uns an <a class=\"t\" href=\"mailto:info@enunas.com\" "
-            + "style=\"color:#370E4D;text-decoration:underline\">info@enunas.com</a> – wir melden uns innerhalb eines Werktags.";
+    private static final String ADDRESS = "info@enunas.com";
+    private static final String ADDRESS_LINK = "<a class=\"t\" href=\"mailto:" + ADDRESS + "\" "
+            + "style=\"color:#370E4D;text-decoration:underline\">" + ADDRESS + "</a>";
+    private static final String CONTACT = "Fragen? Schreib uns an " + ADDRESS_LINK + " – wir melden uns innerhalb eines Werktags.";
 
     // Frontend origin for every link in the mails (order page, login, footer) — the same property
     // OrderLinks uses to build the order link, so all of them stay pointed at one frontend.
@@ -137,9 +139,10 @@ public class EmailTemplates {
                 + "</td></tr>";
     }
 
-    /** A full-width row of body text, for a sentence only some of the mails of a kind have. */
+    /** A full-width row of body text, for a sentence only some of the mails of a kind have. Links our address. */
     public static String paragraph(String text) {
-        return "<tr><td class=\"px\" style=\"padding:0 40px 32px\">" + PARAGRAPH + HtmlUtils.htmlEscape(text) + "</p></td></tr>";
+        return "<tr><td class=\"px\" style=\"padding:0 40px 32px\">" + PARAGRAPH
+                + HtmlUtils.htmlEscape(text).replace(ADDRESS, ADDRESS_LINK) + "</p></td></tr>";
     }
 
     /** A full-width labeled paragraph block (e.g. an address); newlines in {@code text} become line breaks. */
