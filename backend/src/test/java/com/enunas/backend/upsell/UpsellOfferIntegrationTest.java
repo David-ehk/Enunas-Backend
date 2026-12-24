@@ -268,6 +268,34 @@ class UpsellOfferIntegrationTest extends AbstractDiscountIntegrationTest {
         assertThat(body.get("product")).isNull();
     }
 
+    /** ISS-0071: products of a suspended brand are neither offered nor sold through an offer made before. */
+    @Test
+    void suspendedBrand_isNotOffered_andAnOfferMadeBeforeCannotBeUsed() {
+        BrandFixture gone = seedBrand("Gone", "gone", "0.25");
+        String first = paidOrder(listing("100.00"));
+        long offered = seedListing(gone.brand(), gone.user(), "99.95", 10);
+        long offerId = offerId(postOffer(token, first));
+        // Newer than the offered one, so it would be the next pick if its brand were active.
+        seedListing(gone.brand(), gone.user(), "49.95", 10);
+        String second = paidOrder(listing("80.00"));
+
+        jdbc.update("UPDATE brand_partners SET status = 'SUSPENDED' WHERE id = ?", gone.brand().getId());
+
+        assertThat(postOffer(token, second).getBody().get("eligible")).isEqualTo(false);
+        Map body = getOffer(token, first).getBody();
+        assertThat(body.get("status")).isEqualTo("OFFERED");
+        assertThat(body.get("product")).isNull();
+        assertThat(body.get("listPrice")).isNull();
+        assertThat(body.get("offerPrice")).isNull();
+        ResponseEntity<Map> refused = order(token, offerId, List.of(item(offered, 1)));
+        assertThat(refused.getStatusCode().value()).isEqualTo(409);
+        assertThat(refused.getBody().get("message")).isEqualTo("Listing " + offered + " is no longer available");
+
+        jdbc.update("UPDATE brand_partners SET status = 'ACTIVE' WHERE id = ?", gone.brand().getId());
+        assertThat(getOffer(token, first).getBody().get("product")).isNotNull();
+        assertThat(order(token, offerId, List.of(item(offered, 1))).getStatusCode().value()).isEqualTo(201);
+    }
+
     @Test
     void offerListingNotInCart_rejected() {
         String orderNumber = paidOrder(listing("100.00"));

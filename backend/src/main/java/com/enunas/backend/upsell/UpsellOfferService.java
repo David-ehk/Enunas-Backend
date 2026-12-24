@@ -192,8 +192,12 @@ public class UpsellOfferService {
         }
         dto.offeredAt(offer.getCreatedAt().toInstant(ZoneOffset.UTC))
                 .expiresAt(offer.getExpiresAt().toInstant(ZoneOffset.UTC))
-                .listingId(offer.getListingId())
-                .product(product(offer.getProductId()));
+                .listingId(offer.getListingId());
+        ProductResponseDto product = product(offer.getProductId());
+        if (product == null) {
+            return dto.build();
+        }
+        dto.product(product);
         listingRepository.findById(offer.getListingId()).ifPresent(l -> {
             BigDecimal listPrice = l.getEffectiveGross();
             dto.listPrice(listPrice).offerPrice(listPrice.subtract(offer.unitDiscount(listPrice)));
@@ -201,7 +205,7 @@ public class UpsellOfferService {
         return dto.build();
     }
 
-    /** Null when the product has since left the storefront; the offer row itself still answers. */
+    /** Null when the product has since left the storefront: then only the offer row still answers, no price. */
     private ProductResponseDto product(Long productId) {
         try {
             return productService.getProductById(productId, null);
