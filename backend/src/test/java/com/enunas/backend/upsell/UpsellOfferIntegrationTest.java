@@ -296,6 +296,24 @@ class UpsellOfferIntegrationTest extends AbstractDiscountIntegrationTest {
         assertThat(order(token, offerId, List.of(item(offered, 1))).getStatusCode().value()).isEqualTo(201);
     }
 
+    /** The product stays in the shop through its other listing, but the offered one cannot be bought. */
+    @Test
+    void offeredListingSwitchedOff_showsNoPrice() {
+        String orderNumber = paidOrder(listing("100.00"));
+        long offered = listing("99.95");
+        postOffer(token, orderNumber);
+        assertThat(getOffer(token, orderNumber).getBody().get("offerPrice")).isNotNull();
+        jdbc.update("UPDATE listings SET product_id = (SELECT product_id FROM listings WHERE id = ?) WHERE id = ?",
+                offered, listing("49.95"));
+
+        jdbc.update("UPDATE listings SET active = false WHERE id = ?", offered);
+
+        Map body = getOffer(token, orderNumber).getBody();
+        assertThat(body.get("product")).isNotNull();
+        assertThat(body.get("listPrice")).isNull();
+        assertThat(body.get("offerPrice")).isNull();
+    }
+
     @Test
     void offerListingNotInCart_rejected() {
         String orderNumber = paidOrder(listing("100.00"));

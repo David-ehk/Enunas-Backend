@@ -198,7 +198,8 @@ public class UpsellOfferService {
             return dto.build();
         }
         dto.product(product);
-        listingRepository.findById(offer.getListingId()).ifPresent(l -> {
+        // No price for a listing the checkout would refuse, even if the product has another one.
+        listingRepository.findStorefrontVisibleById(offer.getListingId()).ifPresent(l -> {
             BigDecimal listPrice = l.getEffectiveGross();
             dto.listPrice(listPrice).offerPrice(listPrice.subtract(offer.unitDiscount(listPrice)));
         });
