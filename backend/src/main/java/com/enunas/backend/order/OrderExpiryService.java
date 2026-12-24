@@ -47,8 +47,8 @@ public class OrderExpiryService {
     static final Duration RECHECK_INTERVAL = Duration.ofHours(6);
 
     /**
-     * When a failed attempt is repeated at the latest. Not sooner: an order that always fails would keep
-     * the database awake.
+     * Outside the scheduler's window a failed attempt is repeated after this time; inside it, on the next
+     * run. Shorter would let an order that always fails keep the database awake.
      */
     static final Duration RETRY_INTERVAL = Duration.ofHours(1);
 

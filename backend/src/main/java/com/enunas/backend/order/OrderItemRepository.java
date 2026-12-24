@@ -21,7 +21,7 @@ public interface OrderItemRepository extends JpaRepository<OrderItem, Long> {
     boolean existsByVariant_Product_Id(Long productId);
 
     /**
-     * Line items of a brand's completed sales (not PENDING/CANCELLED) whose order falls in the
+     * Line items of a brand's completed sales ({@link OrderStatus#PAID_ORDER_STATUSES}) whose order falls in the
      * period [startUtc, endUtc). Backs the §22f export — one row per supplied item. Cancelled items
      * (spec D20) are excluded — nothing was delivered.
      */
@@ -31,8 +31,7 @@ public interface OrderItemRepository extends JpaRepository<OrderItem, Long> {
             JOIN oi.variant v
             JOIN v.product p
             WHERE p.brand.id = :brandId
-              AND o.status <> com.enunas.backend.order.OrderStatus.PENDING
-              AND o.status <> com.enunas.backend.order.OrderStatus.CANCELLED
+              AND o.status IN :#{T(com.enunas.backend.order.OrderStatus).PAID_ORDER_STATUSES}
               AND o.createdAt >= :startUtc AND o.createdAt < :endUtc
               AND oi.cancelledAt IS NULL
             ORDER BY o.createdAt ASC, oi.id ASC

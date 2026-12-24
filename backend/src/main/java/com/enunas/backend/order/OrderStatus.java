@@ -9,8 +9,8 @@ import java.util.Set;
  * <ul>
  *   <li>Was money captured? {@code Payment.paidAt}. Also set when money arrives for an order that is
  *       already over or sold out; that money goes back.</li>
- *   <li>Was the order confirmed as paid? {@link OrderRepository#CONFIRMED_PAID}. Only such an order was
- *       ever shown to a brand.</li>
+ *   <li>Was the order confirmed as paid? {@link OrderRepository#CONFIRMED_PAID}. Only such an order is
+ *       shown to a brand.</li>
  * </ul>
  */
 public enum OrderStatus {
