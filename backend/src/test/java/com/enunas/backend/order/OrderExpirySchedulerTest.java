@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
@@ -68,25 +69,27 @@ class OrderExpirySchedulerTest {
 
     /** An order waiting for a bank transfer outlives the window; its paid webhook may get lost. */
     @Test
-    void anOrderStillUnpaid_isCheckedEverySixHoursOutsideTheWindow() {
-        when(expiryService.cancelExpiredPendingOrders()).thenReturn(true);
+    void anOrderStillUnpaid_isCheckedOutsideTheWindowWhenItIsDue() {
         Instant lastRun = START.plus(WINDOW);
+        Instant due = lastRun.plus(Duration.ofHours(6));
+        when(expiryService.cancelExpiredPendingOrders()).thenReturn(Optional.of(due));
         at(lastRun);
         scheduler.cancelExpiredOrders();
 
-        at(lastRun.plus(Duration.ofHours(6)).minusSeconds(1));
+        at(due.minusSeconds(1));
         scheduler.cancelExpiredOrders();
         verify(expiryService, times(1)).cancelExpiredPendingOrders();
 
-        at(lastRun.plus(Duration.ofHours(6)));
+        at(due);
         scheduler.cancelExpiredOrders();
         verify(expiryService, times(2)).cancelExpiredPendingOrders();
     }
 
     @Test
     void onceNoOrderIsUnpaid_theDatabaseIsLeftAloneAgain() {
-        when(expiryService.cancelExpiredPendingOrders()).thenReturn(true, false);
         Instant lastRun = START.plus(WINDOW);
+        when(expiryService.cancelExpiredPendingOrders())
+                .thenReturn(Optional.of(lastRun.plus(Duration.ofHours(6))), Optional.empty());
         at(lastRun);
         scheduler.cancelExpiredOrders();
         at(lastRun.plus(Duration.ofHours(6)));
@@ -100,9 +103,9 @@ class OrderExpirySchedulerTest {
 
     @Test
     void aFailedLaterCheck_isRepeatedAtTheNextRun() {
-        when(expiryService.cancelExpiredPendingOrders()).thenReturn(true)
-                .thenThrow(new IllegalStateException("database down")).thenReturn(false);
         Instant lastRun = START.plus(WINDOW);
+        when(expiryService.cancelExpiredPendingOrders()).thenReturn(Optional.of(lastRun.plus(Duration.ofHours(6))))
+                .thenThrow(new IllegalStateException("database down")).thenReturn(Optional.empty());
         at(lastRun);
         scheduler.cancelExpiredOrders();
         at(lastRun.plus(Duration.ofHours(6)));

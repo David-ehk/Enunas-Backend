@@ -13,8 +13,8 @@ import java.time.Instant;
  * opening a transaction takes a connection, which would wake the database before any skip ran.
  *
  * <p>An order Mollie still holds open (a bank transfer takes days) outlives the window. While the last
- * run left one behind, the job runs every {@link OrderExpiryService#RECHECK_INTERVAL} in case its
- * webhook got lost; with none left the database is not touched again.
+ * run left one behind, the job runs again when the first of them is due, in case its webhook got lost;
+ * with none left the database is not touched again.
  *
  * <p>ponytail: in-memory, so it assumes one backend instance. With several, an instance that dies
  * could leave its pending orders until the next order or restart elsewhere; move the window to
@@ -48,8 +48,6 @@ public class OrderExpiryScheduler {
         Instant now = clock.instant();
         boolean laterCheckDue = nextLaterCheck != null && !now.isBefore(nextLaterCheck);
         if (now.isAfter(checkUntil) && !laterCheckDue) return;
-        boolean unpaidLeft = orderExpiryService.cancelExpiredPendingOrders();
-        // Read the clock after the run: each order's own interval started during it and must be over by then.
-        nextLaterCheck = unpaidLeft ? clock.instant().plus(OrderExpiryService.RECHECK_INTERVAL) : null;
+        nextLaterCheck = orderExpiryService.cancelExpiredPendingOrders().orElse(null);
     }
 }

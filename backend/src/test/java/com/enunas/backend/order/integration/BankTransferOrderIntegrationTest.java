@@ -2,6 +2,7 @@ package com.enunas.backend.order.integration;
 
 import com.enunas.backend.discount.integration.AbstractDiscountIntegrationTest;
 import com.enunas.backend.exception.PaymentException;
+import com.enunas.backend.order.OrderExpiryScheduler;
 import com.enunas.backend.order.OrderExpiryService;
 import com.enunas.backend.payment.PaymentDetails;
 import com.enunas.backend.payment.PaymentProvider;
@@ -168,14 +169,55 @@ class BankTransferOrderIntegrationTest extends AbstractDiscountIntegrationTest {
         doReturn(start).when(clock).instant();
         backdate(oid, Duration.ofMinutes(31));
 
-        assertThat(orderExpiryService.cancelExpiredPendingOrders()).isTrue();
+        assertThat(orderExpiryService.cancelExpiredPendingOrders()).contains(start.plus(Duration.ofHours(6)));
         doReturn(start.plus(Duration.ofHours(6)).minusSeconds(1)).when(clock).instant();
-        assertThat(orderExpiryService.cancelExpiredPendingOrders()).as("still waiting").isTrue();
+        assertThat(orderExpiryService.cancelExpiredPendingOrders()).as("still waiting")
+                .contains(start.plus(Duration.ofHours(6)));
         verify(paymentProvider, times(1)).getPaymentDetails(paymentId(oid));
 
         doReturn(start.plus(Duration.ofHours(6))).when(clock).instant();
         orderExpiryService.cancelExpiredPendingOrders();
         verify(paymentProvider, times(2)).getPaymentDetails(paymentId(oid));
+    }
+
+    /** The window keeps the job running after an order was asked about; that must not push its next turn back. */
+    @Test
+    void waitingOrder_isAskedAgainAfterSixHours_whateverElseTheSchedulerRanFor() {
+        long oid = placeOrder(null);
+        provider(oid, "open", "banktransfer");
+        backdate(oid, Duration.ofMinutes(31));
+        Instant start = Instant.now();
+        doReturn(start).when(clock).instant();
+        OrderExpiryScheduler scheduler = new OrderExpiryScheduler(orderExpiryService, clock);
+        scheduler.cancelExpiredOrders();
+        doReturn(start.plus(Duration.ofMinutes(40))).when(clock).instant();
+        scheduler.cancelExpiredOrders();
+        verify(paymentProvider, times(1)).getPaymentDetails(paymentId(oid));
+
+        doReturn(start.plus(Duration.ofHours(6))).when(clock).instant();
+        scheduler.cancelExpiredOrders();
+
+        verify(paymentProvider, times(2)).getPaymentDetails(paymentId(oid));
+    }
+
+    @Test
+    void waitingOrder_whoseLaterCheckFails_isAskedAgainWithinAnHour() {
+        long oid = placeOrder(null);
+        provider(oid, "open", "banktransfer");
+        backdate(oid, Duration.ofMinutes(31));
+        Instant start = Instant.now();
+        doReturn(start).when(clock).instant();
+        OrderExpiryScheduler scheduler = new OrderExpiryScheduler(orderExpiryService, clock);
+        scheduler.cancelExpiredOrders();
+        doThrow(new PaymentException("HTTP 503")).when(paymentProvider).getPaymentDetails(paymentId(oid));
+        doReturn(start.plus(Duration.ofHours(6))).when(clock).instant();
+        scheduler.cancelExpiredOrders();
+        verify(paymentProvider, times(2)).getPaymentDetails(paymentId(oid));
+
+        doReturn(start.plus(Duration.ofHours(7))).when(clock).instant();
+        scheduler.cancelExpiredOrders();
+
+        verify(paymentProvider, times(3)).getPaymentDetails(paymentId(oid));
     }
 
     /** Mollie would still take the money, so cancelling here could charge a customer for nothing. */
@@ -255,7 +297,7 @@ class BankTransferOrderIntegrationTest extends AbstractDiscountIntegrationTest {
         assertThat(status(oid)).isEqualTo("PENDING");
         assertThat(status(other)).isEqualTo("CANCELLED");
 
-        assertThat(orderExpiryService.cancelExpiredPendingOrders()).isTrue();
+        assertThat(orderExpiryService.cancelExpiredPendingOrders()).isPresent();
         verify(paymentProvider, times(2)).getPaymentDetails(paymentId(oid));
         assertThat(status(oid)).isEqualTo("PENDING");
     }

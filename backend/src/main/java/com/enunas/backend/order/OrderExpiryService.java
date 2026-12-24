@@ -19,9 +19,11 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
@@ -44,6 +46,12 @@ public class OrderExpiryService {
     /** How often Mollie is asked about an order it still holds open. Its webhook normally comes first. */
     static final Duration RECHECK_INTERVAL = Duration.ofHours(6);
 
+    /**
+     * When a failed attempt is repeated at the latest. Not sooner: an order that always fails would keep
+     * the database awake.
+     */
+    static final Duration RETRY_INTERVAL = Duration.ofHours(1);
+
     /** A customer can make us ask Mollie about their own unpaid order at most this often. */
     static final Duration CUSTOMER_CHECK_INTERVAL = Duration.ofMinutes(1);
 
@@ -61,7 +69,7 @@ public class OrderExpiryService {
     // Two rules, two records, both provider payment id → time and in memory: after a restart every open
     // order is asked once. Kept apart so that a customer's check can never delay the job.
 
-    /** Written after Mollie's answer was applied, so the job repeats a failed attempt on its next run. */
+    /** Written after Mollie's answer was applied, so a failed attempt is repeated on the job's next run. */
     private final Map<String, Instant> handledByJob = new ConcurrentHashMap<>();
     /** Written before Mollie is asked, so parallel requests and failed calls count too. */
     private final Map<String, Instant> checkedByCustomer = new ConcurrentHashMap<>();
@@ -70,9 +78,10 @@ public class OrderExpiryService {
      * Asks Mollie about every order unpaid for more than 30 minutes and acts on the answer. Run by
      * {@link OrderExpiryScheduler}. One order's failure never stops the others.
      *
-     * @return true when unpaid orders remain that need a later look
+     * @return when the first of the orders that are still unpaid has to be looked at again; empty when none is left
      */
-    public boolean cancelExpiredPendingOrders() {
+    public Optional<Instant> cancelExpiredPendingOrders() {
+        Instant started = clock.instant();
         LocalDateTime cutoff = LocalDateTime.now().minusMinutes(EXPIRY_MINUTES);
         List<UnpaidOrder> unpaid = orderRepository.findUnpaidCreatedBefore(OrderStatus.PENDING, cutoff);
         forgetSettled(unpaid);
@@ -91,7 +100,16 @@ public class OrderExpiryService {
                 log.warn("Order expiry job: order {} kept, will ask again: {}", order.orderNumber(), e.getMessage());
             }
         }
-        return !unpaid.isEmpty() && orderRepository.existsByStatusAndCreatedAtBefore(OrderStatus.PENDING, cutoff);
+        if (unpaid.isEmpty()) return Optional.empty();
+        return orderRepository.findUnpaidCreatedBefore(OrderStatus.PENDING, cutoff).stream()
+                .map(order -> nextCheck(order, started)).min(Comparator.naturalOrder());
+    }
+
+    /** An order that was due in this run and is not handled failed: it must not wait six hours again. */
+    private Instant nextCheck(UnpaidOrder order, Instant started) {
+        Instant handled = order.transactionId() == null ? null : handledByJob.get(order.transactionId());
+        Instant due = handled == null ? started : handled.plus(RECHECK_INTERVAL);
+        return due.isAfter(started) ? due : started.plus(RETRY_INTERVAL);
     }
 
     /**

@@ -78,8 +78,6 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
             + " FROM Payment p JOIN p.order o WHERE o.status = :status AND o.id = :id")
     Optional<UnpaidOrder> findUnpaid(@Param("status") OrderStatus status, @Param("id") Long id);
 
-    boolean existsByStatusAndCreatedAtBefore(OrderStatus status, LocalDateTime cutoff);
-
     List<Order> findByBuyer_IdAndStatusInOrderByCreatedAtAscIdAsc(Long buyerId, Collection<OrderStatus> statuses);
 
     /** Whether the buyer has any OTHER completed sale — false means {@code orderId} is their first. */
