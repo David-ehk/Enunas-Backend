@@ -20,8 +20,6 @@ public record ShipmentConfirmedEvent(
         // articles from X", which on a multi-brand order leaves the customer guessing which of
         // their things are actually in the parcel this tracking number covers. lineTotal is always
         // null here — a shipment mail describes what's in the parcel, not what was paid for it.
-        List<OrderItemLine> items,
-        // Same order-detail URL the confirmation mail links to.
-        String orderLink
+        List<OrderItemLine> items
 ) {
 }

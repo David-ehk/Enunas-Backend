@@ -20,8 +20,8 @@ import java.util.stream.Collectors;
  *
  * <p>No delivery-address block here, unlike the order-confirmation mail's — {@link
  * ShipmentConfirmedEvent} doesn't carry one, and adding it is a separate change from the HTML
- * redesign this listener went through. The CTA links to the order page (the only link this event
- * actually has), not a carrier tracking page we don't have a real URL for.
+ * redesign this listener went through. The CTA links to the order page, not a
+ * carrier tracking page we don't have a real URL for.
  */
 @Slf4j
 @Component

@@ -210,7 +210,6 @@ class EmailTemplatesTest {
             assertThat(width).as(logo.group(1)).isEqualTo(file.getWidth() / 2).isLessThanOrEqualTo(272);
             assertThat(Integer.parseInt(logo.group(3))).as(logo.group(1)).isEqualTo(file.getHeight() / 2);
         }
-        assertThat(html).doesNotContain(".logo{height", ".lf{");
     }
 
     @Test

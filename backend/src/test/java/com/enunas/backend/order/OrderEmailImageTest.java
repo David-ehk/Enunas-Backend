@@ -32,7 +32,7 @@ class OrderEmailImageTest {
     void orderConfirmationShowsTheProductImage() {
         new OrderConfirmationEmailListener(emailService, templates).onOrderConfirmed(new OrderConfirmationEvent(
                 "a@b.de", "EN-1", items, BigDecimal.TEN, BigDecimal.ZERO, List.of(), null,
-                BigDecimal.TEN, "EUR", "", "link"));
+                BigDecimal.TEN, "EUR", ""));
 
         assertImageSent();
     }
@@ -40,7 +40,7 @@ class OrderEmailImageTest {
     @Test
     void shippingConfirmationShowsTheProductImage() {
         new ShipmentConfirmedEmailListener(emailService, templates).onShipmentConfirmed(new ShipmentConfirmedEvent(
-                "a@b.de", "EN-1", "Marke", "DHL", "123", null, items, "link"));
+                "a@b.de", "EN-1", "Marke", "DHL", "123", null, items));
 
         assertImageSent();
     }
@@ -51,7 +51,7 @@ class OrderEmailImageTest {
                 "a@b.de", "EN-1", items, BigDecimal.TEN, new BigDecimal("13.90"),
                 List.of(new OrderConfirmationEvent.ShippingLine("Marke A", new BigDecimal("5.00"), "EUR"),
                         new OrderConfirmationEvent.ShippingLine("<b>Marke B</b>", new BigDecimal("8.90"), "EUR")),
-                null, new BigDecimal("23.90"), "EUR", "", "link"));
+                null, new BigDecimal("23.90"), "EUR", ""));
 
         ArgumentCaptor<String> html = ArgumentCaptor.forClass(String.class);
         verify(emailService).sendHtmlEmail(eq("a@b.de"), any(), html.capture());

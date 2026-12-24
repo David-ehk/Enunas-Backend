@@ -75,7 +75,6 @@ public class OrderService {
     private final MediaUrlResolver mediaUrlResolver;
     private final UpsellOfferService upsellOfferService;
     private final FounderNoteService founderNoteService;
-    private final OrderLinks orderLinks;
     private final WithdrawalDeclarationRepository withdrawalRepository;
 
     // ===== Customer =====
@@ -473,8 +472,7 @@ public class OrderService {
                 // Only THIS brand's articles: the mail describes one parcel, and listing the whole
                 // order would tell the customer that items still sitting at another brand are on
                 // their way.
-                emailLines(rest),
-                orderLinks.confirmationPage(order)));
+                emailLines(rest)));
     }
 
     // ===== Payment webhook (no role check — called server-to-server after amount verified) =====
@@ -704,8 +702,6 @@ public class OrderService {
                 + addr.getPostalCode() + " " + addr.getCity() + "\n"
                 + addr.getCountry();
 
-        String orderLink = orderLinks.confirmationPage(order);
-
         // Per-brand breakdown only when there's more than one shipping line — a single-brand
         // order's shipping is already fully explained by the one shippingTotal figure.
         List<OrderConfirmationEvent.ShippingLine> shippingBreakdown = List.of();
@@ -730,8 +726,7 @@ public class OrderService {
                 order.getDiscountAmount(),
                 order.getTotal(),
                 order.getCurrency(),
-                addressBlock,
-                orderLink));
+                addressBlock));
     }
 
     /**
