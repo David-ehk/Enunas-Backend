@@ -1125,7 +1125,9 @@ public class OrderService {
         ReturnOrder returnOrder = lockedReturn(returnNumber);
         Order order = returnOrder.getOrder();
 
-        if (by == ReceivedBy.BRAND) assertBrandOwns(returnOrder, actor);
+        if (by == ReceivedBy.BRAND && !brandOwns(returnOrder, actor)) {
+            throw new SecurityException("This return does not belong to your brand");
+        }
         boolean lateAfterRefund = returnOrder.getStatus() == ReturnStatus.REFUNDED
                 && returnOrder.getReceivedAt() == null;
         if (returnOrder.getStatus() != ReturnStatus.APPROVED && !lateAfterRefund) {
@@ -1158,7 +1160,7 @@ public class OrderService {
     @Transactional
     public OrderResponseDto uploadReturnLabel(String returnNumber, UploadReturnLabelDto dto, User brandPartner) {
         ReturnOrder returnOrder = findReturnByNumber(returnNumber);
-        assertBrandOwns(returnOrder, brandPartner);
+        if (!brandOwns(returnOrder, brandPartner)) throw returnNotFound(returnNumber); // same answer as an unknown number
 
         returnOrder.applyBrandUploadedLabel(dto.getCarrier(), dto.getTrackingNumber(), dto.getLabelUrl());
         returnOrderRepository.save(returnOrder);
@@ -1169,12 +1171,14 @@ public class OrderService {
         return toBrandScopedDto(order, brandPartner, loadRelations(List.of(order)));
     }
 
-    private static void assertBrandOwns(ReturnOrder returnOrder, User actor) {
-        if (returnOrder.getBrand() == null
-                || returnOrder.getBrand().getUser() == null
-                || !returnOrder.getBrand().getUser().getId().equals(actor.getId())) {
-            throw new SecurityException("This return does not belong to your brand");
-        }
+    private static boolean brandOwns(ReturnOrder returnOrder, User actor) {
+        return returnOrder.getBrand() != null
+                && returnOrder.getBrand().getUser() != null
+                && returnOrder.getBrand().getUser().getId().equals(actor.getId());
+    }
+
+    private static IllegalArgumentException returnNotFound(String returnNumber) {
+        return new IllegalArgumentException("Return not found: " + returnNumber);
     }
 
     /** The return, read after taking its order's lock so nothing stale survives from an earlier phase. */
@@ -1185,7 +1189,7 @@ public class OrderService {
 
     private ReturnOrder findReturnByNumber(String returnNumber) {
         return returnOrderRepository.findByReturnNumber(returnNumber)
-                .orElseThrow(() -> new IllegalArgumentException("Return not found: " + returnNumber));
+                .orElseThrow(() -> returnNotFound(returnNumber));
     }
 
     /**

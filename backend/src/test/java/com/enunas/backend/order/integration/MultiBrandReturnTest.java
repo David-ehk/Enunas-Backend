@@ -473,7 +473,7 @@ class MultiBrandReturnTest extends AbstractDiscountIntegrationTest {
     }
 
     @Test
-    @DisplayName("A brand cannot upload a label onto another brand's return")
+    @DisplayName("Another brand's return answers a label upload exactly like an unknown one")
     void brandCannotUploadLabelForAnotherBrandsReturn() {
         BrandFixture a = brandWithReturnWarehouse("BrandA", "brand-a");
         BrandFixture b = brandWithLegalAddressOnly("BrandB", "brand-b");
@@ -495,10 +495,16 @@ class MultiBrandReturnTest extends AbstractDiscountIntegrationTest {
                 .filter(r -> "BrandA".equals(r.get("brandName"))).findFirst().orElseThrow().get("returnNumber");
         adminReturnAction(adminToken, returnA, "approve");
 
-        // 403, not 500: uploadReturnLabel throws SecurityException for a brand that doesn't own the
-        // return, and GlobalExceptionHandler maps that to FORBIDDEN. This asserted 500 back when the
-        // exception fell through to the generic handler.
-        assertThat(uploadLabel(brandBToken, returnA).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        ResponseEntity<Map> foreign = uploadLabel(brandBToken, returnA);
+        ResponseEntity<Map> unknown = uploadLabel(brandBToken, "RET-UNKNOWN");
+        assertThat(unknown.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(foreign.getStatusCode()).isEqualTo(unknown.getStatusCode());
+        assertThat(foreign.getBody().keySet()).isEqualTo(unknown.getBody().keySet());
+        assertThat(foreign.getBody().get("error")).isEqualTo(unknown.getBody().get("error"));
+        assertThat(((String) foreign.getBody().get("message")).replace(returnA, "#"))
+                .isEqualTo(((String) unknown.getBody().get("message")).replace("RET-UNKNOWN", "#"));
+        assertThat(jdbc.queryForObject("SELECT label_status FROM return_orders WHERE return_number = ?",
+                String.class, returnA)).isEqualTo("PENDING");
     }
 
     @Test
