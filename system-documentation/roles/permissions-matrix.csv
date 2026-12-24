@@ -8,7 +8,7 @@ Brand,BrandPartner,Verify email,POST /brandpartner/verify,Yes,Yes,Yes,No,None,Pu
 Brand,BrandPartner,Resend verification,POST /brandpartner/resend-verification,Yes,Yes,Yes,No,None,Public — pre-login
 Brand,BrandPartner,View own brand profile,GET /brandpartner/me,No,No,Yes,No,Loaded from auth user,
 Brand,BrandPartner,Update own brand profile,PATCH /brandpartner/me,No,No,Yes,No,Loaded from auth user,description/logo/social only
-Brand,BrandPartner,View any brand by ID,GET /brandpartner/{id},No,Yes,Yes,Yes,None,Public brand profile
+Brand,BrandPartner,View full brand profile by ID,GET /brandpartner/{id},No,No,Yes,Yes,Brand: own only,A foreign brand answers 404 like an unknown one
 Admin Brand,BrandPartner,Approve brand,PATCH /admin/brands/{id}/approve,No,No,No,Yes,None,Sets status=ACTIVE + adminApproved=true
 Admin Brand,BrandPartner,Reject brand,PATCH /admin/brands/{id}/reject,No,No,No,Yes,None,Sets status=REJECTED
 Admin Brand,BrandPartner,Suspend brand,PATCH /admin/brands/{id}/suspend,No,No,No,Yes,None,Sets status=SUSPENDED

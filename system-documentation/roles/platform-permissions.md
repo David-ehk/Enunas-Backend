@@ -50,7 +50,7 @@ A platform operator with cross-tenant authority.
 | Browse homepage | — | `/` |
 | Browse product catalog | `GET /products`, `/products/search`, `/products/category/**` | `/bekleidung` |
 | View product detail | `GET /products/{id}` | `/bekleidung/[brand]/[slug]` |
-| View brands directory | `GET /brandpartner/{id}` | `/marken` |
+| View public brand profile | `GET /brands/{id}/public-profile`, `/brands/slug/{slug}/public-profile` | `/marken` |
 | Browse static/legal pages | — | `/faqs`, `/agbs`, `/impressum`, etc. |
 | Add to cart | — (cart is localStorage only) | All product pages |
 | View cart | — | `/cart` |
@@ -76,7 +76,7 @@ A platform operator with cross-tenant authority.
 | Products | Search products | `GET /products/search` | Search bar |
 | Products | Filter by category | `GET /products/category/{cat}` | Filter sidebar |
 | Products | View product detail | `GET /products/{id}`, `/products/sku/{sku}` | `/bekleidung/[brand]/[slug]` |
-| Products | View brand profile | `GET /brandpartner/{id}` | Brand pages |
+| Products | View public brand profile | `GET /brands/{id}/public-profile`, `/brands/slug/{slug}/public-profile` | Brand pages |
 | Products | Add to cart | localStorage only | ProductDetail, CartSidebar |
 | Orders | Create order | `POST /orders` | `/checkout` |
 | Orders | View own orders | `GET /orders/me` | `/account` |
@@ -114,7 +114,7 @@ A platform operator with cross-tenant authority.
 | Auth | View own user record | `GET /users/me` | All authenticated |
 | Brand | View own brand profile | `GET /brandpartner/me` | Own brand via authenticated user |
 | Brand | Update own profile | `PATCH /brandpartner/me` | description, logoUrl, socialHandles, contactEmail |
-| Brand | View any brand by ID | `GET /brandpartner/{id}` | Public brand profiles |
+| Brand | View own brand profile by ID | `GET /brandpartner/{id}` | Own brand only; a foreign brand answers 404 like an unknown one |
 | Products | Create product | `POST /products/create` | Sets creator=user, brand=brandPartner |
 | Products | View own products | `GET /products/my` | Filtered to creator=user |
 | Products | Update own product | `PUT /products/update/{id}` | Ownership check enforced |
@@ -165,6 +165,7 @@ A platform operator with cross-tenant authority.
 |--------|--------|-------------|
 | Users | List all users | `GET /users` |
 | Brands | List all brands | `GET /admin/brands` |
+| Brands | View any brand's full profile | `GET /brandpartner/{id}` |
 | Brands | Approve brand | `PATCH /admin/brands/{id}/approve` |
 | Brands | Reject brand | `PATCH /admin/brands/{id}/reject` |
 | Brands | Suspend brand | `PATCH /admin/brands/{id}/suspend` |
