@@ -70,10 +70,11 @@ public class BrandPartnerController {
         return ResponseEntity.ok(brandPartnerService.presignMediaUpload(dto, user));
     }
 
-    /** Look up any brand by ID — accessible to any authenticated user. */
+    /** Full profile with private data: for the brand itself and admins, 404 for everybody else. */
     @GetMapping("/{id}")
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<BrandPartnerResponseDto> getBrandById(@PathVariable Long id) {
-        return ResponseEntity.ok(brandPartnerService.getBrandById(id));
+    public ResponseEntity<BrandPartnerResponseDto> getBrandById(@PathVariable Long id,
+                                                                @AuthenticationPrincipal User viewer) {
+        return ResponseEntity.ok(brandPartnerService.getBrandById(id, viewer));
     }
 }
