@@ -29,7 +29,7 @@ import java.util.regex.Pattern;
  * <li>{@code title:}, {@code preheader:} and {@code footer:} (why the reader gets this mail), always
  * <li>{@code buttonText:} and {@code buttonPath:}, when the body has a {@code {{button}}}
  * <li>{@code contact:}, another sentence above the {@code {{signoff}}}
- * <li>{@code accountPath:}, where "Mein Konto" in the footer leads; {@code /account} without it
+ * <li>{@code accountPath:}, where "Mein Konto" in the footer leads; {@code /account} without it, {@code none} leaves the link out
  * </ul>
  * In the body a bare {@code <h1>} or {@code <p>} gets the style of the mail heading or body text.
  *
@@ -62,6 +62,7 @@ public class EmailTemplates {
         String doc = read("layout.html").replace("{{bodyHtml}}", file.substring(split + 2))
                 .replace("{{button}}", read("button.html").strip())
                 .replace("{{signoff}}", read("signoff.html").strip())
+                .replace("{{accountLink}}", file.substring(0, split).contains("\naccountPath: none") ? "" : read("account-link.html").strip())
                 .replace("<h1>", HEADING).replace("<p>", PARAGRAPH);
         for (String line : file.substring(0, split).split("\n")) {
             int colon = line.indexOf(':');

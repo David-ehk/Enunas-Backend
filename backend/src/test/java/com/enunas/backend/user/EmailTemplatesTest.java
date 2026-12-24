@@ -144,11 +144,18 @@ class EmailTemplatesTest {
         Set<String> dashboard = Set.of("brand-approved", "brand-new-order", "brand-pending-approval",
                 "brand-verified-admin", "email-verification");
         for (var sample : samples().entrySet()) {
+            if (sample.getKey().equals("account-erased")) continue; // no account left, see the next test
             assertThat(templates.render(sample.getKey(), sample.getValue())).as(sample.getKey())
                     .containsPattern("https://enunas\\.com"
                             + (dashboard.contains(sample.getKey()) ? "/dashboard/login" : "/account")
                             + "\"[^>]*>Mein Konto<");
         }
+    }
+
+    @Test
+    void deletedAccountIsNotLinked() {
+        assertThat(templates.render("account-erased", Map.of()))
+                .doesNotContain("Mein Konto", "/account", "/dashboard").contains(">Datenschutz<", ">Impressum<");
     }
 
     @Test
