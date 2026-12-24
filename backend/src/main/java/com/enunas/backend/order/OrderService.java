@@ -1581,9 +1581,6 @@ public class OrderService {
                 .orElseGet(() -> OrderShipmentDto.awaiting(brandId, ownItems.get(0).getBrandSnapshotName()));
         List<OrderShipmentDto> ownShipments = List.of(ownShipment);
 
-        // A BRAND code belongs to one brand and only lowers its own items; the others must not see it.
-        boolean foreignCode = order.getDiscountType() == DiscountType.BRAND && discountAmount.signum() == 0;
-
         var builder = OrderResponseDto.builder()
                 .id(order.getId())
                 .orderNumber(order.getOrderNumber())
@@ -1593,9 +1590,6 @@ public class OrderService {
                 .shippingAddress(order.getShippingAddress())
                 .items(ownItems.stream().map(item -> OrderItemResponseDto.from(item, mediaUrlResolver)).toList())
                 .subtotal(subtotal)
-                .discountCode(foreignCode ? null : order.getDiscountCode())
-                .discountType(foreignCode ? null : order.getDiscountType())
-                .discountPercent(foreignCode ? null : order.getDiscountPercent())
                 .discountAmount(discountAmount)
                 .shippingTotal(shippingTotal)
                 .shippingSnapshots(ShippingSnapshotDto.listFrom(order, ownSnapshots))
@@ -1611,6 +1605,14 @@ public class OrderService {
                 .cancellationReason(order.getCancellationReason())
                 .createdAt(order.getCreatedAt())
                 .updatedAt(order.getUpdatedAt());
+
+        // A BRAND code belongs to one brand and only lowers its own items; the others must not see it.
+        boolean foreignCode = order.getDiscountType() == DiscountType.BRAND && discountAmount.signum() == 0;
+        if (!foreignCode) {
+            builder.discountCode(order.getDiscountCode())
+                    .discountType(order.getDiscountType())
+                    .discountPercent(order.getDiscountPercent());
+        }
 
         if (isReturnLikeStatus(order.getStatus())) {
             List<ReturnOrder> ownReturns = relations.returnsOf(order.getId()).stream()
