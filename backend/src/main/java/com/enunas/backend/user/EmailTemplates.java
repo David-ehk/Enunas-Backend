@@ -97,7 +97,7 @@ public class EmailTemplates {
             "padding:18px 0 4px;" + LINE + SANS + "mso-line-height-rule:exactly;line-height:26px;color:#0A0A0A;";
     private static final String ITEM_CELL = "padding:20px 0;" + LINE;
     private static final String HEADING = "<h1 class=\"t h1\" style=\"margin:0 0 20px;" + SERIF
-            + "font-weight:normal;font-size:42px;mso-line-height-rule:exactly;line-height:46px;color:#0A0A0A\">";
+            + "font-weight:normal;font-size:42px;mso-line-height-rule:exactly;line-height:46px;word-break:break-word;color:#0A0A0A\">";
     private static final String PARAGRAPH = "<p class=\"t\" style=\"margin:0;" + SANS
             + "font-size:15px;mso-line-height-rule:exactly;line-height:25px;color:#2D2D2D\">";
 
