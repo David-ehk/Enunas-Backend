@@ -333,6 +333,152 @@ class BankTransferOrderIntegrationTest extends AbstractDiscountIntegrationTest {
         mails(CONFIRMED, 1);
     }
 
+    // ===== the customer looks at the order =====
+
+    @Test
+    void customerCheck_noticesAnOpenTransferAtOnce_andMailsOnce() {
+        long oid = placeOrder(null);
+        provider(oid, "open", "banktransfer");
+        AtomicBoolean inTransaction = new AtomicBoolean();
+        doAnswer(call -> {
+            inTransaction.set(TransactionSynchronizationManager.isActualTransactionActive());
+            return call.callRealMethod();
+        }).when(paymentProvider).getPaymentDetails(anyString());
+
+        ResponseEntity<Map> resp = check(customerToken, oid);
+
+        assertThat(resp.getStatusCode().value()).isEqualTo(200);
+        assertThat(resp.getBody().get("status")).isEqualTo("PENDING");
+        assertThat(resp.getBody().get("awaitingBankTransfer")).isEqualTo(true);
+        assertThat(inTransaction).isFalse();
+        runJobAfter(oid, Duration.ofMinutes(31));
+        mails(WAITING, 1);
+    }
+
+    @Test
+    void customerCheck_asksMollieAtMostOnceAMinute_andNoticesATransferChosenLater() {
+        long oid = placeOrder(null);
+        Instant start = Instant.now();
+        doReturn(start).when(clock).instant();
+        assertThat(check(customerToken, oid).getBody().get("awaitingBankTransfer")).isEqualTo(false);
+
+        provider(oid, "open", "banktransfer");
+        doReturn(start.plusSeconds(59)).when(clock).instant();
+        assertThat(check(customerToken, oid).getBody().get("awaitingBankTransfer")).isEqualTo(false);
+        verify(paymentProvider, times(1)).getPaymentDetails(paymentId(oid));
+
+        doReturn(start.plusSeconds(60)).when(clock).instant();
+        assertThat(check(customerToken, oid).getBody().get("awaitingBankTransfer")).isEqualTo(true);
+        verify(paymentProvider, times(2)).getPaymentDetails(paymentId(oid));
+        mails(WAITING, 1);
+    }
+
+    @Test
+    void parallelCustomerChecks_causeOneMollieCall() throws Exception {
+        long oid = placeOrder(null);
+        ExecutorService pool = Executors.newFixedThreadPool(5);
+        try {
+            List<Future<Integer>> answers = pool.invokeAll(java.util.Collections.nCopies(
+                    20, () -> check(customerToken, oid).getStatusCode().value()));
+            for (Future<Integer> answer : answers) assertThat(answer.get()).isEqualTo(200);
+        } finally {
+            pool.shutdown();
+        }
+        verify(paymentProvider, times(1)).getPaymentDetails(paymentId(oid));
+    }
+
+    /** An early look must not push the job's first look, 30 minutes after the order, back by six hours. */
+    @Test
+    void customerCheck_doesNotDelayTheJobsFirstLook() {
+        long oid = placeOrder(null);
+        // The look happened when the order was new; runJobAfter then moves the order 31 minutes back.
+        doReturn(Instant.now().minus(Duration.ofMinutes(31))).when(clock).instant();
+        check(customerToken, oid);
+        provider(oid, "open", "banktransfer");
+
+        runJobAfter(oid, Duration.ofMinutes(31));
+
+        assertThat(awaiting(customerToken, "/orders/" + oid)).isEqualTo(true);
+    }
+
+    @Test
+    void customerCheck_mollieDown_answersTheStoredState_andTheJobStillAsks() {
+        long oid = placeOrder(null);
+        backdate(oid, Duration.ofMinutes(31));
+        doThrow(new PaymentException("timeout")).when(paymentProvider).getPaymentDetails(paymentId(oid));
+
+        ResponseEntity<Map> resp = check(customerToken, oid);
+        check(customerToken, oid);
+
+        assertThat(resp.getStatusCode().value()).isEqualTo(200);
+        assertThat(resp.getBody().get("status")).isEqualTo("PENDING");
+        verify(paymentProvider, times(1)).getPaymentDetails(paymentId(oid));
+        orderExpiryService.cancelExpiredPendingOrders();
+        verify(paymentProvider, times(2)).getPaymentDetails(paymentId(oid));
+    }
+
+    @Test
+    void customerCheck_settledOrUnlinkedOrder_asksNobody() {
+        long paid = placeOrder(null);
+        confirmPaid(paid);
+        long unlinked = placeOrder(null);
+        jdbc.update("UPDATE payments SET transaction_id = NULL WHERE order_id = ?", unlinked);
+
+        assertThat(check(customerToken, paid).getBody().get("status")).isEqualTo("PAID");
+        assertThat(check(customerToken, unlinked).getBody().get("status")).isEqualTo("PENDING");
+
+        verify(paymentProvider, never()).getPaymentDetails(any());
+    }
+
+    @Test
+    void customerCheck_foreignOrUnknownOrder_answersLikeTheOrderItself_andLoggedOutIsRefused() {
+        long oid = placeOrder(null);
+        var other = seedUser("other@it.local", "Customer123!", com.enunas.backend.user.Role.CUSTOMER);
+        customerRepository.save(com.enunas.backend.customer.Customer.builder().user(other).build());
+        String otherToken = login("other@it.local", "Customer123!");
+
+        for (long id : new long[]{oid, 999_999L}) {
+            ResponseEntity<Map> order = rest.exchange("/orders/" + id, HttpMethod.GET,
+                    new HttpEntity<>(null, auth(otherToken)), Map.class);
+            ResponseEntity<Map> checked = check(otherToken, id);
+            assertThat(checked.getStatusCode().is4xxClientError()).isTrue();
+            assertThat(checked.getStatusCode()).isEqualTo(order.getStatusCode());
+            assertThat(checked.getBody().get("message")).isEqualTo(order.getBody().get("message"));
+        }
+        var loggedOut = rest.exchange("/orders/" + oid + "/payment-check", HttpMethod.POST, HttpEntity.EMPTY, String.class);
+        var loggedOutGet = rest.exchange("/orders/" + oid, HttpMethod.GET, HttpEntity.EMPTY, String.class);
+        assertThat(loggedOut.getStatusCode().is4xxClientError()).isTrue();
+        assertThat(loggedOut.getStatusCode()).isEqualTo(loggedOutGet.getStatusCode());
+        verify(paymentProvider, never()).getPaymentDetails(any());
+    }
+
+    @Test
+    void customerCheckAndPaidWebhookTogether_confirmOnce() throws Exception {
+        long oid = placeOrder(null);
+        provider(oid, "paid", "banktransfer");
+        CountDownLatch bothAsked = new CountDownLatch(2);
+        doAnswer(call -> {
+            bothAsked.countDown();
+            bothAsked.await(10, java.util.concurrent.TimeUnit.SECONDS);
+            return call.callRealMethod();
+        }).when(paymentProvider).getPaymentDetails(paymentId(oid));
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<ResponseEntity<Map>> look = pool.submit(() -> check(customerToken, oid));
+            Future<Integer> hook = pool.submit(() -> webhook(oid));
+            assertThat(look.get().getBody().get("status")).isEqualTo("PAID");
+            assertThat(hook.get()).isEqualTo(200);
+        } finally {
+            pool.shutdown();
+        }
+
+        assertThat(orderPaymentRows(oid)).isEqualTo(1);
+        assertThat(stock()).isEqualTo(4);
+        mails(CONFIRMED, 1);
+        mails(BRAND_MAIL, 1);
+    }
+
     // ===== admin =====
 
     @Test
@@ -381,6 +527,12 @@ class BankTransferOrderIntegrationTest extends AbstractDiscountIntegrationTest {
         backdate(oid, age);
         doReturn(Instant.now().plus(age)).when(clock).instant();
         orderExpiryService.cancelExpiredPendingOrders();
+    }
+
+    @SuppressWarnings("rawtypes")
+    private ResponseEntity<Map> check(String token, long oid) {
+        return rest.exchange("/orders/" + oid + "/payment-check", HttpMethod.POST,
+                new HttpEntity<>(null, auth(token)), Map.class);
     }
 
     @SuppressWarnings("rawtypes")

@@ -24,6 +24,7 @@ public class OrderController {
 
     private final CheckoutService checkoutService;
     private final OrderService orderService;
+    private final OrderExpiryService orderExpiryService;
 
     @PostMapping
     @PreAuthorize("hasRole('CUSTOMER')")
@@ -55,6 +56,15 @@ public class OrderController {
             @PathVariable Long orderId,
             @AuthenticationPrincipal User buyer) {
         return ResponseEntity.ok(orderService.getMyOrderById(orderId, buyer));
+    }
+
+    /** Asks Mollie about the customer's own unpaid order, at most once a minute, and returns the order. */
+    @PostMapping("/{orderId}/payment-check")
+    @PreAuthorize("hasRole('CUSTOMER')")
+    public ResponseEntity<OrderResponseDto> checkPayment(
+            @PathVariable Long orderId,
+            @AuthenticationPrincipal User buyer) {
+        return ResponseEntity.ok(orderExpiryService.checkPayment(orderId, buyer));
     }
 
     @PostMapping("/{orderId}/return")
