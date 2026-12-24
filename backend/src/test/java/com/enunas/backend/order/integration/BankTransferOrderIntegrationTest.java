@@ -213,6 +213,32 @@ class BankTransferOrderIntegrationTest extends AbstractDiscountIntegrationTest {
         verify(paymentProvider, times(2)).getPaymentDetails(paymentId(oid));
     }
 
+    /** The later order must not push back the turn of the earlier one. */
+    @Test
+    void twoWaitingOrders_askedAtDifferentTimes_theEarlierDueTimeCounts() {
+        long early = placeOrder(null);
+        long late = placeOrder(null);
+        provider(early, "open", "banktransfer");
+        provider(late, "open", "banktransfer");
+        Instant start = Instant.now();
+        doReturn(start).when(clock).instant();
+        OrderExpiryScheduler scheduler = new OrderExpiryScheduler(orderExpiryService, clock);
+        backdate(early, Duration.ofMinutes(31));
+        scheduler.cancelExpiredOrders();
+        doReturn(start.plus(Duration.ofMinutes(30))).when(clock).instant();
+        backdate(late, Duration.ofMinutes(31));
+        scheduler.cancelExpiredOrders();
+        verify(paymentProvider, times(1)).getPaymentDetails(paymentId(early));
+        verify(paymentProvider, times(1)).getPaymentDetails(paymentId(late));
+
+        assertThat(orderExpiryService.cancelExpiredPendingOrders()).contains(start.plus(Duration.ofHours(6)));
+        doReturn(start.plus(Duration.ofHours(6))).when(clock).instant();
+        scheduler.cancelExpiredOrders();
+
+        verify(paymentProvider, times(2)).getPaymentDetails(paymentId(early));
+        verify(paymentProvider, times(1)).getPaymentDetails(paymentId(late));
+    }
+
     @Test
     void waitingOrder_whoseLaterCheckFails_isAskedAgainWithinAnHour() {
         long oid = placeOrder(null);
