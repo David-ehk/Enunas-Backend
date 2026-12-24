@@ -70,8 +70,9 @@ public class EmailTemplates {
     // ---- Fragments for the repeated parts (item lists, label/value rows) ----
 
     // League Spartan and Cormorant Garamond are the shop's fonts; mails load no web fonts, so most
-    // clients show the fallbacks. Every colour also has a class (t text, m muted, l line, s surface)
-    // that layout.html overrides in dark mode; class serif picks the serif in Outlook.
+    // clients show the fallbacks. Every colour also has a class (t text, m muted, l line, s surface,
+    // b button) that layout.html overrides in dark mode; class serif picks the serif in Outlook.
+    // Explain the HTML here, not in the HTML: comments there are sent to customers.
     private static final String SANS = "font-family:'League Spartan','Avenir Next','Helvetica Neue',Arial,sans-serif;";
     private static final String SERIF = "font-family:'Cormorant Garamond',Garamond,Baskerville,'Times New Roman',serif;";
     /** Every row and section starts with this hairline, so none is left over after the last one. */

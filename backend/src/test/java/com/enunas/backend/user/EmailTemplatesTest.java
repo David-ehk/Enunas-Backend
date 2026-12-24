@@ -162,6 +162,16 @@ class EmailTemplatesTest {
     }
 
     @Test
+    void customersReceiveNoInternalComments() {
+        // Outlook conditionals are the only comments that may be sent.
+        Pattern comment = Pattern.compile("<!--(?!\\[if )|/\\*|TODO|ISS-\\d");
+        for (var sample : samples().entrySet()) {
+            assertThat(templates.render(sample.getKey(), sample.getValue())).as(sample.getKey())
+                    .doesNotContainPattern(comment);
+        }
+    }
+
+    @Test
     void plainValuesAreEscapedButCustomerTextCannotInjectPlaceholders() {
         String html = templates.render("refund-completed", Map.of(
                 "orderNumber", "{{baseUrl}}", "returnNumber", "R-1", "brand", "<script>x</script>", "amount", "1 €"));

@@ -54,6 +54,8 @@ public class OrderConfirmationEmailListener {
                     + (event.shippingAddressBlock() == null || event.shippingAddressBlock().isBlank() ? ""
                     : EmailTemplates.block("Lieferadresse", event.shippingAddressBlock()));
 
+            // TODO(ISS-0026): harmonised warranty notice, Implementing Regulation (EU) 2025/1960, official
+            // German template, supplied by owner. Do not invent.
             String html = templates.render("order-confirmation", Map.of(
                     "orderNumber", event.orderNumber(),
                     "date", EmailTemplates.today(),
