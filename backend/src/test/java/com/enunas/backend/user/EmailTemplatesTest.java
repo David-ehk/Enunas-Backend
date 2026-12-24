@@ -66,7 +66,7 @@ class EmailTemplatesTest {
                         "addressHtml", EmailTemplates.block("Lieferadresse", "Lena Vogt\nTorstraße 44\n10119 Berlin"))),
                 Map.entry("shipping-confirmation", Map.of(
                         "orderNumber", "ENU-2026-04812",
-                        "introHtml", "Ein Teil deiner Bestellung ist unterwegs — die Artikel von <strong>StreetLabel</strong>. Bestellung <strong>ENU-2026-04812</strong>.",
+                        "introHtml", "Ein Teil deiner Bestellung ist unterwegs — die Artikel von <strong>StreetLabel</strong>. Bestellung <strong style=\"white-space:nowrap\">ENU-2026-04812</strong>.",
                         "infoHtml", EmailTemplates.row("Versanddienstleister", "DHL", false)
                                 + EmailTemplates.row("Sendungsnummer", "00340434156809123456", false),
                         "itemsHtml", SHIP_ITEMS)),

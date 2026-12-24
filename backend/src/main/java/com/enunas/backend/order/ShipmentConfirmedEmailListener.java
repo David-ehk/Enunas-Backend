@@ -43,7 +43,7 @@ public class ShipmentConfirmedEmailListener {
                     + event.orderNumber() + (brand != null ? " von " + brand : "") + " ist unterwegs";
             String intro = (event.moreToShip() ? "Ein Teil deiner Bestellung" : "Deine Bestellung") + " ist unterwegs"
                     + (brand != null ? " — die Artikel von <strong>" + HtmlUtils.htmlEscape(brand) + "</strong>" : "")
-                    + ". Bestellung <strong>";
+                    + ". Bestellung <strong style=\"white-space:nowrap\">";
             intro += HtmlUtils.htmlEscape(event.orderNumber()) + "</strong>.";
 
             String items = event.items() == null ? "" : event.items().stream()
