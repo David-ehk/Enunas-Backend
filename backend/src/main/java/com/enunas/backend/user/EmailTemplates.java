@@ -14,6 +14,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.Currency;
+import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -29,7 +30,7 @@ import java.util.regex.Pattern;
  * <li>{@code title:}, {@code preheader:} and {@code footer:} (why the reader gets this mail), always
  * <li>{@code buttonText:} and {@code buttonPath:}, when the body has a {@code {{button}}}
  * <li>{@code contact:}, another sentence above the {@code {{signoff}}}
- * <li>{@code accountPath:}, where "Mein Konto" in the footer leads; {@code /account} without it, {@code none} leaves the link out
+ * <li>{@code accountPath:}, where "Mein Konto" in the footer leads; {@code /account} without it, empty leaves the link out
  * </ul>
  * In the body a bare {@code <h1>} or {@code <p>} gets the style of the mail heading or body text.
  *
@@ -59,18 +60,23 @@ public class EmailTemplates {
     public String render(String template, Map<String, String> vars) {
         String file = read("templates/" + template + ".html");
         int split = file.indexOf("\n\n");
+        Map<String, String> header = new LinkedHashMap<>();
+        for (String line : file.substring(0, split).split("\n")) {
+            int colon = line.indexOf(':');
+            header.put(line.substring(0, colon).strip(), line.substring(colon + 1).strip());
+        }
+        // Brand and admin templates set accountPath in their header; everyone else is a shopper.
+        header.putIfAbsent("accountPath", "/account");
+        header.putIfAbsent("contact", CONTACT);
         String doc = read("layout.html").replace("{{bodyHtml}}", file.substring(split + 2))
                 .replace("{{button}}", read("button.html").strip())
                 .replace("{{signoff}}", read("signoff.html").strip())
-                .replace("{{accountLink}}", file.substring(0, split).contains("\naccountPath: none") ? "" : read("account-link.html").strip())
+                .replace("{{accountLink}}", header.get("accountPath").isEmpty() ? "" : read("account-link.html").strip())
                 .replace("<h1>", HEADING).replace("<p>", PARAGRAPH);
-        for (String line : file.substring(0, split).split("\n")) {
-            int colon = line.indexOf(':');
-            String key = line.substring(0, colon).strip();
-            doc = doc.replace("{{" + (key.equals("footer") ? "footerNote" : key) + "}}", line.substring(colon + 1).strip());
+        for (var entry : header.entrySet()) {
+            String key = entry.getKey();
+            doc = doc.replace("{{" + (key.equals("footer") ? "footerNote" : key) + "}}", entry.getValue());
         }
-        // Brand and admin templates set accountPath in their header; everyone else is a shopper.
-        doc = doc.replace("{{accountPath}}", "/account").replace("{{contact}}", CONTACT);
         Matcher m = VAR.matcher(doc);
         StringBuilder out = new StringBuilder();
         while (m.find()) {
