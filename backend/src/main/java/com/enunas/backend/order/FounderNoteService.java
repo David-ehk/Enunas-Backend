@@ -188,7 +188,7 @@ public class FounderNoteService {
                 Du hast einer neuen Plattform vertraut, die noch ganz am Anfang steht. Das \
                 bedeutet mir sehr viel.
 
-                Als ich Enunas gestartet habe, hatte ich eine Mission: kreative Marken zu stärken und \
+                Als ich Enunas gestartet habe, hatte ich die Mission, kreative Marken zu stärken und \
                 Menschen dabei zu helfen, Mode zu finden, die wirklich zu ihnen passt. Kein Corposlop \
                 ohne Bedeutung und ohne Geschichte. Das treibt mich bis heute an. Und jetzt bist du \
                 ein Teil dieser Geschichte.
