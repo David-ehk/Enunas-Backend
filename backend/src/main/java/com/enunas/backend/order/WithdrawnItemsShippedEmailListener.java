@@ -40,8 +40,7 @@ public class WithdrawnItemsShippedEmailListener {
 
             String address = event.returnAddress() != null
                     ? EmailTemplates.block("Rücksendeadresse", event.returnAddress())
-                    : "<tr><td class=\"px\" style=\"padding:0 40px 40px\"><p class=\"t\" style=\"margin:0;" + EmailTemplates.PARAGRAPH + "\">"
-                            + "Schreib uns an info@enunas.com, wir nennen dir die Rücksendeadresse.</p></td></tr>";
+                    : EmailTemplates.paragraph("Schreib uns an info@enunas.com, wir nennen dir die Rücksendeadresse.");
 
             String html = templates.render("withdrawal-shipped", Map.of(
                     "orderNumber", event.orderNumber(),

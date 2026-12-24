@@ -4,7 +4,8 @@ footer: Du erhältst diese E-Mail im Zusammenhang mit deiner Bestellung bei enun
 buttonText: Bestellung ansehen
 buttonPath: /account?bestellung={{orderNumber}}
 
-<tr><td class="px" style="padding:48px 40px 40px"><h1 class="t h1" style="margin:0 0 20px;font-family:'Cormorant Garamond',Garamond,Baskerville,'Times New Roman',serif;font-weight:normal;font-size:42px;mso-line-height-rule:exactly;line-height:46px;color:#0A0A0A">Deine Bestellung wurde storniert.</h1><p class="t" style="margin:0;font-family:'League Spartan','Avenir Next','Helvetica Neue',Arial,sans-serif;font-size:15px;mso-line-height-rule:exactly;line-height:25px;color:#2D2D2D">Wir haben Bestellung <strong style="white-space:nowrap">{{orderNumber}}</strong> storniert.</p></td></tr>
+<tr><td class="px" style="padding:48px 40px 40px"><h1>Deine Bestellung wurde storniert.</h1><p>Wir haben Bestellung <strong style="white-space:nowrap">{{orderNumber}}</strong> storniert.</p></td></tr>
 <tr><td class="px" style="padding:0px 40px 32px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">{{infoHtml}}</table></td></tr>
-<tr><td class="px" style="padding:0px 40px 40px">{{refundNoteHtml}}{{button}}</td></tr>
+{{refundNoteHtml}}
+<tr><td class="px" style="padding:0px 40px 40px">{{button}}</td></tr>
 {{signoff}}

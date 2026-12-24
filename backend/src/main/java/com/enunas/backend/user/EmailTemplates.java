@@ -23,15 +23,21 @@ import java.util.regex.Pattern;
  * Renders the transactional emails from {@code resources/email/}: one shared {@code layout.html}
  * (logo header + legal footer) wrapped around a per-email {@code templates/<name>.html}.
  *
- * <p>A template file starts with {@code title:}, {@code preheader:} and {@code footer:} lines, a
- * blank line, then its body rows. In the body, {@code {{button}}} inserts {@code button.html} (header
- * lines {@code buttonText:} and {@code buttonPath:}) and {@code {{signoff}}} inserts {@code signoff.html}
- * (optional header line {@code contact:} for another sentence above it).
- * {@code {{baseUrl}}} (the frontend origin) is always available; any other {@code {{key}}} is replaced with the HTML-escaped value from {@code vars}, except a key
- * ending in {@code Html}, which is inserted as-is — for fragments built by the helpers below from
- * already-escaped parts. Substitution is one pass over the assembled document, so a value that
- * contains {@code {{...}}} (customer-entered text) is never re-interpreted. A key the template
- * needs but the caller didn't pass fails loudly instead of mailing a literal placeholder.
+ * <p>A template file is a header, a blank line, then the body rows. Header lines:
+ * <ul>
+ * <li>{@code title:}, {@code preheader:} and {@code footer:} (why the reader gets this mail), always
+ * <li>{@code buttonText:} and {@code buttonPath:}, when the body has a {@code {{button}}}
+ * <li>{@code contact:}, another sentence above the {@code {{signoff}}}
+ * <li>{@code accountPath:}, where "Mein Konto" in the footer leads; {@code /account} without it
+ * </ul>
+ * In the body a bare {@code <h1>} or {@code <p>} gets the style of the mail heading or body text.
+ *
+ * <p>{@code {{baseUrl}}} (the frontend origin) is always available; any other {@code {{key}}} is
+ * replaced with the HTML-escaped value from {@code vars}, except a key ending in {@code Html}, which
+ * is inserted as-is — for fragments built by the helpers below from already-escaped parts.
+ * Substitution is one pass over the assembled document, so a value that contains {@code {{...}}}
+ * (customer-entered text) is never re-interpreted. A key the template needs but the caller didn't
+ * pass fails loudly instead of mailing a literal placeholder.
  */
 @Component
 public class EmailTemplates {
@@ -52,7 +58,8 @@ public class EmailTemplates {
         int split = file.indexOf("\n\n");
         String doc = read("layout.html").replace("{{bodyHtml}}", file.substring(split + 2))
                 .replace("{{button}}", read("button.html").strip())
-                .replace("{{signoff}}", read("signoff.html").strip());
+                .replace("{{signoff}}", read("signoff.html").strip())
+                .replace("<h1>", HEADING).replace("<p>", PARAGRAPH);
         for (String line : file.substring(0, split).split("\n")) {
             int colon = line.indexOf(':');
             String key = line.substring(0, colon).strip();
@@ -88,9 +95,10 @@ public class EmailTemplates {
     private static final String BOLD_CELL =
             "padding:18px 0 4px;" + LINE + SANS + "mso-line-height-rule:exactly;line-height:26px;color:#0A0A0A;";
     private static final String ITEM_CELL = "padding:20px 0;" + LINE;
-    /** Body copy, for the few paragraphs a listener adds itself. */
-    public static final String PARAGRAPH =
-            SANS + "font-size:15px;mso-line-height-rule:exactly;line-height:25px;color:#2D2D2D";
+    private static final String HEADING = "<h1 class=\"t h1\" style=\"margin:0 0 20px;" + SERIF
+            + "font-weight:normal;font-size:42px;mso-line-height-rule:exactly;line-height:46px;color:#0A0A0A\">";
+    private static final String PARAGRAPH = "<p class=\"t\" style=\"margin:0;" + SANS
+            + "font-size:15px;mso-line-height-rule:exactly;line-height:25px;color:#2D2D2D\">";
 
     /**
      * A label/value row of an info or summary table. Both arguments are plain text (escaped here).
@@ -116,16 +124,21 @@ public class EmailTemplates {
      */
     public static String itemRow(String name, String meta, String priceOrNull, String imageUrl) {
         boolean hasImage = imageUrl != null && !imageUrl.isBlank();
-        String image = !hasImage ? "" : "<td class=\"l\" width=\"1\" valign=\"top\" style=\"" + ITEM_CELL + "\">"
+        String cells = !hasImage ? "<td class=\"l\" colspan=\"2\" valign=\"top\" style=\"" + ITEM_CELL
+                : "<td class=\"l\" width=\"1\" valign=\"top\" style=\"" + ITEM_CELL + "\">"
                 + "<img src=\"" + HtmlUtils.htmlEscape(imageUrl) + "\" class=\"pi\" width=\"132\" alt=\"" + HtmlUtils.htmlEscape(name)
-                + "\" style=\"display:block;width:132px;height:auto;border:0;background-color:#F5F5F0;" + SANS + "font-size:12px;color:#6B6B6B\"></td>";
-        return "<tr>" + image
-                + "<td class=\"l" + (hasImage ? " pt" : "") + "\"" + (hasImage ? "" : " colspan=\"2\"") + " valign=\"top\" style=\"" + ITEM_CELL
-                + (hasImage ? "padding-left:24px;" : "") + "word-break:break-word\">"
+                + "\" style=\"display:block;width:132px;height:auto;border:0;background-color:#F5F5F0;" + SANS + "font-size:12px;color:#6B6B6B\"></td>"
+                + "<td class=\"l pt\" valign=\"top\" style=\"" + ITEM_CELL + "padding-left:24px;";
+        return "<tr>" + cells + "word-break:break-word\">"
                 + "<p class=\"t serif\" style=\"margin:0 0 6px;" + SERIF + "font-size:22px;mso-line-height-rule:exactly;line-height:26px;color:#0A0A0A\">" + HtmlUtils.htmlEscape(name) + "</p>"
                 + "<p class=\"m\" style=\"margin:0;" + SANS + "font-size:14px;mso-line-height-rule:exactly;line-height:21px;color:#6B6B6B\">" + HtmlUtils.htmlEscape(meta) + "</p>"
                 + (priceOrNull == null ? "" : "<p class=\"t\" style=\"margin:10px 0 0;" + SANS + "font-size:16px;mso-line-height-rule:exactly;line-height:22px;color:#0A0A0A\">" + HtmlUtils.htmlEscape(priceOrNull) + "</p>")
                 + "</td></tr>";
+    }
+
+    /** A full-width row of body text, for a sentence only some of the mails of a kind have. */
+    public static String paragraph(String text) {
+        return "<tr><td class=\"px\" style=\"padding:0 40px 32px\">" + PARAGRAPH + HtmlUtils.htmlEscape(text) + "</p></td></tr>";
     }
 
     /** A full-width labeled paragraph block (e.g. an address); newlines in {@code text} become line breaks. */

@@ -30,8 +30,8 @@ public class OrderCancelledEmailListener {
             String refundNote = "";
             if (event.refundAmount() != null) {
                 info.append(EmailTemplates.row("Erstattung", EmailTemplates.money(event.refundAmount(), event.currency()), true));
-                refundNote = "<p class=\"t\" style=\"margin:0 0 32px;" + EmailTemplates.PARAGRAPH + "\">"
-                        + "Wir erstatten den Betrag auf dein ursprüngliches Zahlungsmittel. Das dauert je nach Bank 5–10 Werktage.</p>";
+                refundNote = EmailTemplates.paragraph(
+                        "Wir erstatten den Betrag auf dein ursprüngliches Zahlungsmittel. Das dauert je nach Bank 5–10 Werktage.");
             }
 
             emailService.sendHtmlEmail(

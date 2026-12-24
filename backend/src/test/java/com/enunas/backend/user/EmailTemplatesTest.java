@@ -79,14 +79,18 @@ class EmailTemplatesTest {
                         "orderNumber", "ENU-2026-04812",
                         "infoHtml", EmailTemplates.row("Grund", "Artikel nicht mehr verfügbar", false)
                                 + EmailTemplates.row("Erstattung", EmailTemplates.money(new BigDecimal("2310"), "EUR"), true),
-                        "refundNoteHtml", "<p>Wir erstatten den Betrag.</p>")),
+                        "refundNoteHtml", EmailTemplates.paragraph("Wir erstatten den Betrag."))),
                 Map.entry("bank-transfer-pending", Map.of("orderNumber", "ENU-2026-04812", "amount", "123,99 €")),
                 Map.entry("order-expired", Map.of("orderNumber", "ENU-2026-04812")),
                 Map.entry("refund-completed", Map.of(
-                        "orderNumber", "ENU-2026-04812", "returnNumber", "R-2026-0193", "brand", "StreetLabel",
-                        "amount", EmailTemplates.money(new BigDecimal("1890"), "EUR"))),
+                        "orderNumber", "ENU-2026-04812", "amount", "1.890,00 €",
+                        "infoHtml", EmailTemplates.row("Retourennummer", "R-2026-0193", false)
+                                + EmailTemplates.row("Marke", "StreetLabel", false)
+                                + EmailTemplates.row("Erstatteter Betrag", "1.890,00 €", true))),
                 Map.entry("return-approved", Map.of(
-                        "orderNumber", "ENU-2026-04812", "returnNumber", "R-2026-0193", "brand", "StreetLabel",
+                        "orderNumber", "ENU-2026-04812", "brand", "StreetLabel",
+                        "infoHtml", EmailTemplates.row("Marke", "StreetLabel", false)
+                                + EmailTemplates.row("Retourennummer", "R-2026-0193", true),
                         "addressHtml", EmailTemplates.block("Rücksendeadresse", "StreetLabel GmbH\nHauptstraße 1\n10115 Berlin"))));
     }
 
@@ -185,6 +189,14 @@ class EmailTemplatesTest {
     }
 
     @Test
+    void templatesDoNotStyleTheirOwnHeadingOrBodyText() throws IOException {
+        for (String name : samples().keySet()) {
+            assertThat(new ClassPathResource("email/templates/" + name + ".html").getContentAsString(StandardCharsets.UTF_8))
+                    .as(name).doesNotContain("<h1 class=\"t h1\"", "font-size:15px;mso-line-height-rule:exactly;line-height:25px");
+        }
+    }
+
+    @Test
     void logosNeedNoCropping() throws IOException {
         // Yahoo and AOL ignore object-fit: a logo cropped by CSS is stretched there. So the file has the
         // shape it is shown in, at double resolution, and fits a 320 px phone with 24 px margins.
@@ -203,8 +215,8 @@ class EmailTemplatesTest {
 
     @Test
     void plainValuesAreEscapedButCustomerTextCannotInjectPlaceholders() {
-        String html = templates.render("refund-completed", Map.of(
-                "orderNumber", "{{baseUrl}}", "returnNumber", "R-1", "brand", "<script>x</script>", "amount", "1 €"));
+        String html = templates.render("return-approved", Map.of(
+                "orderNumber", "{{baseUrl}}", "brand", "<script>x</script>", "infoHtml", "", "addressHtml", ""));
 
         assertThat(html).doesNotContain("<script>").contains("&lt;script&gt;")
                 .contains("{{baseUrl}}"); // literal text, not re-substituted

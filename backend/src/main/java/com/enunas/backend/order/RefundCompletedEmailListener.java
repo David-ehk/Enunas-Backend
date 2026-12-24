@@ -28,14 +28,16 @@ public class RefundCompletedEmailListener {
     public void onRefundCompleted(RefundCompletedEvent event) {
         try {
             String brand = event.brandName() != null ? event.brandName() : "dem Verkäufer";
+            String amount = EmailTemplates.money(event.refundAmount(), event.currency());
             emailService.sendHtmlEmail(
                     event.buyerEmail(),
                     "Rückerstattung für Bestellung " + event.orderNumber() + " abgeschlossen",
                     templates.render("refund-completed", Map.of(
                             "orderNumber", event.orderNumber(),
-                            "returnNumber", event.returnNumber(),
-                            "brand", brand,
-                            "amount", EmailTemplates.money(event.refundAmount(), event.currency()))));
+                            "amount", amount,
+                            "infoHtml", EmailTemplates.row("Retourennummer", event.returnNumber(), false)
+                                    + EmailTemplates.row("Marke", brand, false)
+                                    + EmailTemplates.row("Erstatteter Betrag", amount, true))));
         } catch (Exception ex) {
             // EMAIL_DELIVERY_FAILURE — stable marker for a log-based alert (e.g. CloudWatch Logs
             // metric filter). The refund is already persisted; only the customer notification failed.
