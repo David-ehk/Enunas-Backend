@@ -23,6 +23,7 @@ class CancellationFieldsDtoTest extends AbstractDiscountIntegrationTest {
         String cust = login("customer@it.local", "Customer123!");
         String admin = login("admin@it.local", "Admin123!");
         long oid = orderId(postOrder(cust, null, List.of(item(listing, 1))));
+        confirmPaid(oid); // a brand only ever sees orders that were really paid
 
         ResponseEntity<Map> cancelled = rest.exchange("/admin/orders/" + oid + "/cancel", HttpMethod.POST,
                 new HttpEntity<>(Map.of("reason", "CUSTOMER_REQUEST", "note", "internal wording"), auth(admin)),
