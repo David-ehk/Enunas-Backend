@@ -4,11 +4,14 @@ import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.MatchResult;
@@ -179,6 +182,23 @@ class EmailTemplatesTest {
             assertThat(new ClassPathResource("email/templates/" + name + ".html").getContentAsString(StandardCharsets.UTF_8))
                     .as(name).doesNotContain("class=\"b\"", "Viele Grüße");
         }
+    }
+
+    @Test
+    void logosNeedNoCropping() throws IOException {
+        // Yahoo and AOL ignore object-fit: a logo cropped by CSS is stretched there. So the file has the
+        // shape it is shown in, at double resolution, and fits a 320 px phone with 24 px margins.
+        String html = templates.render("order-expired", samples().get("order-expired"));
+        List<MatchResult> logos = Pattern.compile("<img [^>]*src=\"cid:(logo-[^\"]+)\" width=\"(\\d+)\" height=\"(\\d+)\"")
+                .matcher(html).results().toList();
+        assertThat(logos).extracting(m -> m.group(1)).containsExactly("logo-header.png", "logo-footer.png");
+        for (MatchResult logo : logos) {
+            BufferedImage file = ImageIO.read(new ClassPathResource("email/images/" + logo.group(1)).getInputStream());
+            int width = Integer.parseInt(logo.group(2));
+            assertThat(width).as(logo.group(1)).isEqualTo(file.getWidth() / 2).isLessThanOrEqualTo(272);
+            assertThat(Integer.parseInt(logo.group(3))).as(logo.group(1)).isEqualTo(file.getHeight() / 2);
+        }
+        assertThat(html).doesNotContain(".logo{height", ".lf{");
     }
 
     @Test
