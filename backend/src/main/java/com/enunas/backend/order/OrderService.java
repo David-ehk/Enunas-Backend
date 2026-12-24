@@ -1055,7 +1055,7 @@ public class OrderService {
         discountService.releaseUsageOnce(order);
 
         eventPublisher.publishEvent(new OrderCancelledEvent(
-                order.getBuyer().getEmail(), order.getOrderNumber(), dto.getReason(), dto.getNote(),
+                order.getBuyer().getEmail(), order.getOrderNumber(), dto.getReason(),
                 refundedAmount, order.getCurrency()));
 
         log.info("Order {} cancelled by admin {} — reason: {}{}", order.getOrderNumber(), admin.getEmail(),

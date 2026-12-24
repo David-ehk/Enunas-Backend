@@ -27,9 +27,6 @@ public class OrderCancelledEmailListener {
     public void onOrderCancelled(OrderCancelledEvent event) {
         try {
             StringBuilder info = new StringBuilder(EmailTemplates.row("Grund", reasonLabel(event.reason()), false));
-            if (event.note() != null && !event.note().isBlank()) {
-                info.append(EmailTemplates.row("Hinweis", event.note(), false));
-            }
             String refundNote = "";
             if (event.refundAmount() != null) {
                 info.append(EmailTemplates.row("Erstattung", EmailTemplates.money(event.refundAmount(), event.currency()), true));

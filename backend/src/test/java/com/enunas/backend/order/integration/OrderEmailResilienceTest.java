@@ -3,6 +3,7 @@ package com.enunas.backend.order.integration;
 import com.enunas.backend.discount.integration.AbstractDiscountIntegrationTest;
 import com.enunas.backend.user.EmailService;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
@@ -88,6 +89,26 @@ class OrderEmailResilienceTest extends AbstractDiscountIntegrationTest {
                 Map.class);
 
         verify(emailService).sendHtmlEmail(eq("customer@it.local"), anyString(), anyString());
+    }
+
+    @Test
+    void cancelOrder_neverMailsTheAdminsInternalNoteToTheCustomer() {
+        BrandFixture brand = seedBrand("BrandA", "brand-a", "0.18");
+        seedAdmin();
+        seedCustomer();
+        long listingId = seedListing(brand.brand(), brand.user(), "50.00", 5);
+        String customerToken = login("customer@it.local", "Customer123!");
+        String adminToken = login("admin@it.local", "Admin123!");
+        long orderId = orderId(postOrder(customerToken, null, List.of(item(listingId, 1))));
+
+        rest.exchange("/admin/orders/" + orderId + "/cancel", HttpMethod.POST,
+                new HttpEntity<>(Map.of("reason", "FRAUD_SUSPICION", "note", "Betrug erkannt"), auth(adminToken)),
+                Map.class);
+
+        ArgumentCaptor<String> html = ArgumentCaptor.forClass(String.class);
+        verify(emailService).sendHtmlEmail(eq("customer@it.local"), anyString(), html.capture());
+        assertThat(html.getValue()).contains("storniert").doesNotContain("Betrug", "Hinweis");
+        assertThat(orderRow(orderId).get("cancellation_note")).isEqualTo("Betrug erkannt"); // still kept for the admin
     }
 
     @Test
