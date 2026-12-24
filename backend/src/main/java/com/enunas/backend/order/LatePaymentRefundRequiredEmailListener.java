@@ -1,6 +1,7 @@
 package com.enunas.backend.order;
 
 import com.enunas.backend.user.EmailService;
+import com.enunas.backend.user.EmailTemplates;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -22,7 +23,7 @@ public class LatePaymentRefundRequiredEmailListener {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onLatePayment(LatePaymentRefundRequiredEvent event) {
         try {
-            String body = "Deine Zahlung über " + event.amount() + " " + event.currency()
+            String body = "Deine Zahlung über " + EmailTemplates.money(event.amount(), event.currency())
                     + " für die Bestellung " + event.orderNumber() + " ist bei uns eingegangen.\n"
                     + "Leider konnten wir die Bestellung nicht ausführen. " + event.reason() + "\n\n"
                     + "Wir erstatten dir den vollen Betrag auf dein ursprüngliches Zahlungsmittel. "
