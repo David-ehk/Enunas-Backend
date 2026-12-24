@@ -1,7 +1,9 @@
 package com.enunas.backend.ai;
 
+import com.enunas.backend.brandpartner.BrandPartnerRepository;
 import com.enunas.backend.product.Gender;
 import com.enunas.backend.product.ProductCategory;
+import com.enunas.backend.product.ProductEditAccess;
 import com.enunas.backend.user.User;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -25,6 +27,7 @@ import java.util.List;
 public class ProductSuggestionController {
 
     private final ProductSuggestionService service;
+    private final BrandPartnerRepository brandPartnerRepository;
 
     public record RequestDto(@NotBlank @Size(min = 3, max = 200) String query,
                              ProductCategory category,
@@ -37,6 +40,7 @@ public class ProductSuggestionController {
 
     @PostMapping
     public ResponseDto suggest(@Valid @RequestBody RequestDto dto, @AuthenticationPrincipal User user) {
+        ProductEditAccess.requireNotSuspended(brandPartnerRepository.requireByUser(user));
         return new ResponseDto(service.suggest(user, dto));
     }
 }

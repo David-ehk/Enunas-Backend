@@ -3,6 +3,7 @@ package com.enunas.backend.product.productlisting;
 import com.enunas.backend.common.MoneyMath;
 import com.enunas.backend.exception.ProductNotFoundException;
 import com.enunas.backend.product.Product;
+import com.enunas.backend.product.ProductEditAccess;
 import com.enunas.backend.product.ProductRepository;
 import com.enunas.backend.product.ProductVisibility;
 import com.enunas.backend.product.productlisting.dto.CreateListingDto;
@@ -36,7 +37,7 @@ public class ProductListingService {
 
     @Transactional
     public ListingResponseDto createListing(Long productId, CreateListingDto dto, User creator) {
-        Product product = findProductAndVerifyOwnership(productId, creator);
+        Product product = ProductEditAccess.requireEditable(productRepository, productId, creator);
         ProductVariant variant = variantRepository.findById(dto.getVariantId())
                 .orElseThrow(() -> new ProductNotFoundException("Variant not found with id: " + dto.getVariantId()));
 
@@ -124,7 +125,7 @@ public class ProductListingService {
 
     @Transactional
     public ListingResponseDto updateListing(Long productId, Long listingId, UpdateListingDto dto, User creator) {
-        findProductAndVerifyOwnership(productId, creator);
+        ProductEditAccess.requireEditable(productRepository, productId, creator);
         ProductListing productListing = findInProduct(productId, listingId);
 
         // Recompute the gross/net pair whenever a price field OR the input mode changes, so a
@@ -228,7 +229,7 @@ public class ProductListingService {
 
     @Transactional
     public void deleteListing(Long productId, Long listingId, User creator) {
-        findProductAndVerifyOwnership(productId, creator);
+        ProductEditAccess.requireEditable(productRepository, productId, creator);
         productListingRepository.delete(findInProduct(productId, listingId));
     }
 
@@ -244,14 +245,5 @@ public class ProductListingService {
             throw new SecurityException("Listing does not belong to this product");
         }
         return listing;
-    }
-
-    private Product findProductAndVerifyOwnership(Long productId, User creator) {
-        Product product = productRepository.findById(productId)
-                .orElseThrow(() -> new ProductNotFoundException("Product not found with id: " + productId));
-        if (!product.getCreator().getId().equals(creator.getId())) {
-            throw new SecurityException("You do not own this product");
-        }
-        return product;
     }
 }

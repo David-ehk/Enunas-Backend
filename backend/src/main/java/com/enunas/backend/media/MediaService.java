@@ -6,6 +6,7 @@ import com.enunas.backend.media.storage.MediaPurpose;
 import com.enunas.backend.media.storage.MediaStorageService;
 import com.enunas.backend.media.storage.MediaUrlResolver;
 import com.enunas.backend.product.Product;
+import com.enunas.backend.product.ProductEditAccess;
 import com.enunas.backend.product.ProductRepository;
 import com.enunas.backend.product.ProductVisibility;
 import com.enunas.backend.product.productvariant.ProductColor;
@@ -32,7 +33,7 @@ public class MediaService {
     private final ProductVisibility productVisibility;
 
     public PresignUploadResponseDto presignUpload(Long productId, PresignUploadRequestDto dto, User owner) {
-        findProductAndVerifyOwnership(productId, owner);
+        ProductEditAccess.requireEditable(productRepository, productId, owner);
         if (dto.getPurpose().scope() != MediaPurpose.Scope.PRODUCT) {
             throw new IllegalArgumentException(
                     "purpose " + dto.getPurpose() + " is not valid for product media upload");
@@ -44,7 +45,7 @@ public class MediaService {
 
     @Transactional
     public ProductImageResponseDto addImage(Long productId, ProductImageDto dto, User owner) {
-        Product product = findProductAndVerifyOwnership(productId, owner);
+        Product product = ProductEditAccess.requireEditable(productRepository, productId, owner);
         mediaStorageService.verifyUploaded(dto.getStorageKey(), MediaPurpose.PRODUCT_IMAGE, productId);
 
         ProductColor colour = resolveColourForProduct(dto.getProductColorId(), productId);
@@ -82,7 +83,7 @@ public class MediaService {
     @Transactional
     public ProductImageResponseDto updateImage(Long productId, Long imageId,
                                                UpdateProductImageDto dto, User owner) {
-        findProductAndVerifyOwnership(productId, owner);
+        ProductEditAccess.requireEditable(productRepository, productId, owner);
         ProductImage image = imageRepository.findById(imageId)
                 .orElseThrow(() -> new ProductNotFoundException("Image not found with id: " + imageId));
         if (!image.getProduct().getId().equals(productId)) {
@@ -182,14 +183,14 @@ public class MediaService {
     public void deleteImage(Long imageId, User owner) {
         ProductImage image = imageRepository.findById(imageId)
                 .orElseThrow(() -> new ProductNotFoundException("Image not found with id: " + imageId));
-        verifyProductOwnership(image.getProduct(), owner);
+        ProductEditAccess.requireEditable(image.getProduct(), owner);
         mediaStorageService.deleteAfterCommit(image.getStorageKey());
         imageRepository.delete(image);
     }
 
     @Transactional
     public ProductVideoResponseDto addVideo(Long productId, ProductVideoDto dto, User owner) {
-        Product product = findProductAndVerifyOwnership(productId, owner);
+        Product product = ProductEditAccess.requireEditable(productRepository, productId, owner);
         // ponytail: check-then-insert, two parallel requests could both pass; unique index on product_id if it happens.
         if (videoRepository.existsByProductId(productId)) {
             throw new IllegalStateException("Dieses Produkt hat bereits ein Video. Bitte zuerst das alte löschen.");
@@ -222,7 +223,7 @@ public class MediaService {
     public void deleteVideo(Long videoId, User owner) {
         ProductVideo video = videoRepository.findById(videoId)
                 .orElseThrow(() -> new ProductNotFoundException("Video not found with id: " + videoId));
-        verifyProductOwnership(video.getProduct(), owner);
+        ProductEditAccess.requireEditable(video.getProduct(), owner);
         removeVideo(video);
     }
 
@@ -239,18 +240,5 @@ public class MediaService {
         mediaStorageService.deleteAfterCommit(video.getStorageKey());
         mediaStorageService.deleteAfterCommit(video.getThumbnailStorageKey());
         videoRepository.delete(video);
-    }
-
-    private Product findProductAndVerifyOwnership(Long productId, User owner) {
-        Product product = productRepository.findById(productId)
-                .orElseThrow(() -> new ProductNotFoundException("Product not found with id: " + productId));
-        verifyProductOwnership(product, owner);
-        return product;
-    }
-
-    private void verifyProductOwnership(Product product, User creator) {
-        if (!product.getCreator().getId().equals(creator.getId())) {
-            throw new SecurityException("You do not own this product");
-        }
     }
 }

@@ -4,6 +4,7 @@ import com.enunas.backend.brandpartner.BrandPartner;
 import com.enunas.backend.brandpartner.BrandPartnerRepository;
 import com.enunas.backend.product.Gender;
 import com.enunas.backend.product.Product;
+import com.enunas.backend.product.ProductEditAccess;
 import com.enunas.backend.sizechart.dto.SizeChartRequestDto;
 import com.enunas.backend.sizechart.dto.SizeChartResponseDto;
 import com.enunas.backend.sizechart.dto.SizeChartRowDto;
@@ -38,8 +39,10 @@ public class SizeChartService {
 
     @Transactional
     public SizeChartResponseDto create(User user, SizeChartRequestDto dto) {
+        BrandPartner brand = brandOf(user);
+        ProductEditAccess.requireNotSuspended(brand);
         SizeChart chart = new SizeChart();
-        chart.setBrand(brandOf(user));
+        chart.setBrand(brand);
         apply(chart, dto);
         return SizeChartResponseDto.from(repository.save(chart));
     }
@@ -47,6 +50,7 @@ public class SizeChartService {
     @Transactional
     public SizeChartResponseDto update(User user, Long id, SizeChartRequestDto dto) {
         SizeChart chart = own(user, id);
+        ProductEditAccess.requireNotSuspended(chart.getBrand());
         apply(chart, dto);
         return SizeChartResponseDto.from(chart);
     }
@@ -54,6 +58,7 @@ public class SizeChartService {
     @Transactional
     public void delete(User user, Long id) {
         SizeChart chart = own(user, id);
+        ProductEditAccess.requireNotSuspended(chart.getBrand());
         long products = repository.countProductsUsing(id);
         if (products > 0) throw new SizeChartInUseException(products);
         repository.delete(chart);

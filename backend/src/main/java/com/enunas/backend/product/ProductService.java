@@ -56,6 +56,7 @@ public class ProductService {
     @Transactional
     public ProductResponseDto createProduct(CreateProductDto dto, User creator) {
         BrandPartner brand = brandPartnerRepository.requireByUser(creator);
+        ProductEditAccess.requireNotSuspended(brand);
 
         validateCatalogueCategoryForUpdate(dto.getCategory(), dto.getCatalogueCategory());
 
@@ -200,8 +201,7 @@ public class ProductService {
 
     @Transactional
     public ProductResponseDto updateProduct(Long id, UpdateProductDto dto, User creator) {
-        Product product = findById(id);
-        verifyOwnership(product, creator);
+        Product product = ProductEditAccess.requireEditable(productRepository, id, creator);
 
         applyProductUpdates(product, dto);
 
@@ -247,8 +247,7 @@ public class ProductService {
      */
     @Transactional
     public void deleteProduct(Long id, User creator) {
-        Product product = findById(id);
-        verifyOwnership(product, creator);
+        Product product = ProductEditAccess.requireEditable(productRepository, id, creator);
 
         if (orderItemRepository.existsByVariant_Product_Id(id)) {
             throw new ProductDeletionBlockedException(ErrorCode.PRODUCT_HAS_ORDERS,
@@ -572,11 +571,5 @@ public class ProductService {
             candidate = base + "-" + n++;
         }
         return candidate;
-    }
-
-    private void verifyOwnership(Product product, User creator) {
-        if (!product.getCreator().getId().equals(creator.getId())) {
-            throw new SecurityException("You do not own this product");
-        }
     }
 }

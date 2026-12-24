@@ -2,6 +2,7 @@ package com.enunas.backend.product.productvariant;
 
 import com.enunas.backend.exception.ProductNotFoundException;
 import com.enunas.backend.product.Product;
+import com.enunas.backend.product.ProductEditAccess;
 import com.enunas.backend.product.ProductRepository;
 import com.enunas.backend.product.ProductVisibility;
 import com.enunas.backend.product.dto.ProductVariantDto;
@@ -29,7 +30,7 @@ public class ProductVariantService {
 
     @Transactional
     public ProductVariantResponseDto addVariant(Long productId, ProductVariantDto dto, User creator) {
-        Product product = findProductAndVerifyOwnership(productId, creator);
+        Product product = ProductEditAccess.requireEditable(productRepository, productId, creator);
 
         ProductColor productColor = findOrCreateColor(product, dto.getColor(), dto.getColorFamily());
 
@@ -60,7 +61,7 @@ public class ProductVariantService {
 
     @Transactional
     public ProductVariantResponseDto updateVariant(Long productId, Long variantId, UpdateProductVariantDto dto, User creator) {
-        Product product = findProductAndVerifyOwnership(productId, creator);
+        Product product = ProductEditAccess.requireEditable(productRepository, productId, creator);
         ProductVariant variant = findInProduct(productId, variantId);
 
         String targetColor = dto.getColor() != null ? dto.getColor() : variant.getColor();
@@ -97,7 +98,7 @@ public class ProductVariantService {
 
     @Transactional
     public void deleteVariant(Long productId, Long variantId, User creator) {
-        findProductAndVerifyOwnership(productId, creator);
+        ProductEditAccess.requireEditable(productRepository, productId, creator);
         variantRepository.delete(findInProduct(productId, variantId));
     }
 
@@ -113,15 +114,6 @@ public class ProductVariantService {
                         .colorFamily(colorFamily)
                         .product(product)
                         .build()));
-    }
-
-    private Product findProductAndVerifyOwnership(Long productId, User creator) {
-        Product product = productRepository.findById(productId)
-                .orElseThrow(() -> new ProductNotFoundException("Product not found with id: " + productId));
-        if (!product.getCreator().getId().equals(creator.getId())) {
-            throw new SecurityException("You do not own this product");
-        }
-        return product;
     }
 
     /** Owning {@code productId} says nothing about the variant id in the same URL — check both. */

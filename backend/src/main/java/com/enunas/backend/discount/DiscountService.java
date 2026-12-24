@@ -10,6 +10,7 @@ import com.enunas.backend.discount.dto.UpdateDiscountDto;
 import com.enunas.backend.order.Order;
 import com.enunas.backend.order.OrderItem;
 import com.enunas.backend.order.OrderRepository;
+import com.enunas.backend.product.ProductEditAccess;
 import com.enunas.backend.user.User;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -70,6 +71,7 @@ public class DiscountService {
     @Transactional
     public DiscountResponseDto createBrandDiscount(CreateDiscountDto dto, User brandPartner) {
         BrandPartner brand = brandPartnerService.findByUser(brandPartner);
+        ProductEditAccess.requireNotSuspended(brand);
         DiscountCode code = buildNew(dto, DiscountType.BRAND, brand, brandPartner.getId());
         return DiscountResponseDto.from(discountCodeRepository.save(code));
     }
@@ -89,6 +91,7 @@ public class DiscountService {
     public DiscountResponseDto updateAsBrand(Long id, UpdateDiscountDto dto, User brandPartner) {
         DiscountCode code = findById(id);
         verifyBrandOwnership(code, brandPartner);
+        ProductEditAccess.requireNotSuspended(code.getBrand());
         applyUpdates(code, dto);
         return forBrand(discountCodeRepository.save(code));
     }
