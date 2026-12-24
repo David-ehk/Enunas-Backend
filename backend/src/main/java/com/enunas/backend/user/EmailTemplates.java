@@ -69,43 +69,73 @@ public class EmailTemplates {
 
     // ---- Fragments for the repeated parts (item lists, label/value rows) ----
 
+    // League Spartan and Cormorant Garamond are the shop's fonts; mails load no web fonts, so most
+    // clients show the fallbacks. Every colour also has a class (t text, m muted, l line, s surface)
+    // that layout.html overrides in dark mode; class serif picks the serif in Outlook.
+    private static final String SANS = "font-family:'League Spartan','Avenir Next','Helvetica Neue',Arial,sans-serif;";
+    private static final String SERIF = "font-family:'Cormorant Garamond',Garamond,Baskerville,'Times New Roman',serif;";
+    /** Every row and section starts with this hairline, so none is left over after the last one. */
+    private static final String LINE = "border-top:1px solid #E8E8E8;";
     private static final String CELL =
-            "padding:12px 0;border-bottom:1px solid #EEECE8;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:20px;";
+            "padding:14px 0;" + LINE + SANS + "font-size:14px;mso-line-height-rule:exactly;line-height:20px;";
+    private static final String BOLD_CELL =
+            "padding:18px 0 4px;" + LINE + SANS + "mso-line-height-rule:exactly;line-height:26px;color:#0A0A0A;";
+    private static final String ITEM_CELL = "padding:20px 0;" + LINE;
+    /** Body copy, for the few paragraphs a listener adds itself. */
+    public static final String PARAGRAPH =
+            SANS + "font-size:15px;mso-line-height-rule:exactly;line-height:25px;color:#2D2D2D";
 
-    /** A label/value row of an info or summary table. Both arguments are plain text (escaped here). */
+    /**
+     * A label/value row of an info or summary table. Both arguments are plain text (escaped here).
+     * {@code bold} is the closing row the reader looks for (total, payout, refund): larger.
+     */
     public static String row(String label, String value, boolean bold) {
-        return "<tr><td style=\"" + CELL + "color:#6B6B6B\">" + HtmlUtils.htmlEscape(label)
-                + "</td><td align=\"right\" style=\"" + CELL + "color:#0A0A0A;" + (bold ? "font-weight:bold" : "")
-                + "\">" + HtmlUtils.htmlEscape(value) + "</td></tr>";
+        String labelCell = bold ? "<td class=\"t l\" valign=\"top\" style=\"" + BOLD_CELL + "font-size:15px\">"
+                : "<td class=\"m l\" valign=\"top\" style=\"" + CELL + "color:#6B6B6B\">";
+        String valueCell = bold ? "<td class=\"t l\" align=\"right\" valign=\"top\" style=\"" + BOLD_CELL + "padding-left:24px;font-size:20px\">"
+                : "<td class=\"t l\" align=\"right\" valign=\"top\" style=\"" + CELL + "padding-left:24px;word-break:break-word;color:#0A0A0A\">";
+        return "<tr>" + labelCell + HtmlUtils.htmlEscape(label) + "</td>" + valueCell + HtmlUtils.htmlEscape(value) + "</td></tr>";
     }
 
-    /** One article row: name + muted meta line, and a right-aligned price (null = empty price cell). */
+    /** {@link #itemRow(String, String, String, String)} for an article without an image. */
     public static String itemRow(String name, String meta, String priceOrNull) {
-        return "<tr><td valign=\"top\" style=\"padding:16px 0;border-bottom:1px solid #EEECE8;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:20px;color:#0A0A0A\">"
-                + "<strong>" + HtmlUtils.htmlEscape(name) + "</strong><br><span style=\"color:#6B6B6B\">" + HtmlUtils.htmlEscape(meta) + "</span></td>"
-                + "<td align=\"right\" valign=\"top\" style=\"padding:16px 0;border-bottom:1px solid #EEECE8;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:20px;color:#0A0A0A;white-space:nowrap\">"
-                + (priceOrNull == null ? "" : HtmlUtils.htmlEscape(priceOrNull)) + "</td></tr>";
+        return itemRow(name, meta, priceOrNull, null);
     }
 
     /**
-     * {@link #itemRow} with an 80×100 product thumbnail on the left. The image is a hosted https URL
-     * (the product's S3 image), not an inline part; {@code imageUrl == null} gives the plain row.
+     * One article like a product card in the shop: 3:4 image left, then name, muted meta line and
+     * price (null = no price). The image is a hosted https URL (the product's S3 image), not an
+     * inline part; without one the text takes the full width.
      */
-    public static String itemRow(String name, String meta, String price, String imageUrl) {
-        if (imageUrl == null || imageUrl.isBlank()) {
-            return itemRow(name, meta, price);
-        }
-        return "<tr><td width=\"80\" valign=\"top\" style=\"padding:16px 16px 16px 0;border-bottom:1px solid #EEECE8\">"
-                + "<img src=\"" + HtmlUtils.htmlEscape(imageUrl) + "\" width=\"80\" height=\"100\" alt=\"" + HtmlUtils.htmlEscape(name)
-                + "\" style=\"display:block;width:80px;height:100px;object-fit:cover;border:0;background-color:#E6E4DF\"></td>"
-                + itemRow(name, meta, price).substring(4);
+    public static String itemRow(String name, String meta, String priceOrNull, String imageUrl) {
+        boolean hasImage = imageUrl != null && !imageUrl.isBlank();
+        String image = !hasImage ? "" : "<td class=\"l\" width=\"1\" valign=\"top\" style=\"" + ITEM_CELL + "\">"
+                + "<img src=\"" + HtmlUtils.htmlEscape(imageUrl) + "\" class=\"pi\" width=\"132\" alt=\"" + HtmlUtils.htmlEscape(name)
+                + "\" style=\"display:block;width:132px;height:auto;border:0;background-color:#F5F5F0;" + SANS + "font-size:12px;color:#6B6B6B\"></td>";
+        return "<tr>" + image
+                + "<td class=\"l" + (hasImage ? " pt" : "") + "\"" + (hasImage ? "" : " colspan=\"2\"") + " valign=\"top\" style=\"" + ITEM_CELL
+                + (hasImage ? "padding-left:24px;" : "") + "word-break:break-word\">"
+                + "<p class=\"t serif\" style=\"margin:0 0 6px;" + SERIF + "font-size:22px;mso-line-height-rule:exactly;line-height:26px;color:#0A0A0A\">" + HtmlUtils.htmlEscape(name) + "</p>"
+                + "<p class=\"m\" style=\"margin:0;" + SANS + "font-size:14px;mso-line-height-rule:exactly;line-height:21px;color:#6B6B6B\">" + HtmlUtils.htmlEscape(meta) + "</p>"
+                + (priceOrNull == null ? "" : "<p class=\"t\" style=\"margin:10px 0 0;" + SANS + "font-size:16px;mso-line-height-rule:exactly;line-height:22px;color:#0A0A0A\">" + HtmlUtils.htmlEscape(priceOrNull) + "</p>")
+                + "</td></tr>";
     }
 
     /** A full-width labeled paragraph block (e.g. an address); newlines in {@code text} become line breaks. */
     public static String block(String label, String text) {
-        return "<tr><td class=\"px\" style=\"padding:0 40px 28px\"><p style=\"margin:0 0 6px;font-family:Arial,Helvetica,sans-serif;font-size:12px;font-weight:bold;letter-spacing:1px;text-transform:uppercase;color:#6B6B6B\">"
-                + HtmlUtils.htmlEscape(label) + "</p><p style=\"margin:0;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:21px;color:#2D2D2D\">"
-                + HtmlUtils.htmlEscape(text.strip()).replace("\n", "<br>") + "</p></td></tr>";
+        return section(label, "<p class=\"t\" style=\"margin:0;" + SANS + "font-size:15px;mso-line-height-rule:exactly;line-height:25px;color:#0A0A0A\">"
+                + HtmlUtils.htmlEscape(text.strip()).replace("\n", "<br>") + "</p>");
+    }
+
+    /** A labeled table of {@link #row}s; {@code rowsHtml} is inserted as-is. */
+    public static String table(String label, String rowsHtml) {
+        return section(label, "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\">" + rowsHtml + "</table>");
+    }
+
+    private static String section(String label, String contentHtml) {
+        return "<tr><td class=\"px\" style=\"padding:0 40px 32px\"><table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr><td class=\"l\" style=\"padding:28px 0 0;" + LINE + "\"><p class=\"m\" style=\"margin:0 0 10px;" + SANS
+                + "font-size:12px;mso-line-height-rule:exactly;line-height:18px;letter-spacing:2px;text-transform:uppercase;color:#6B6B6B\">"
+                + HtmlUtils.htmlEscape(label) + "</p>" + contentHtml + "</td></tr></table></td></tr>";
     }
 
     // ---- Formatting ----

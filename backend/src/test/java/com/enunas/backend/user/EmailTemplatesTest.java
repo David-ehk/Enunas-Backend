@@ -151,6 +151,15 @@ class EmailTemplatesTest {
     }
 
     @Test
+    void fragmentsEscapeTheirText() {
+        String evil = "<b>\"x\"</b>";
+        String html = EmailTemplates.row(evil, evil, true) + EmailTemplates.row(evil, evil, false)
+                + EmailTemplates.itemRow(evil, evil, evil, "https://x/\"><b>") + EmailTemplates.block(evil, evil);
+
+        assertThat(html).doesNotContain("<b>").doesNotContain("\"x\"").contains("&lt;b&gt;&quot;x&quot;");
+    }
+
+    @Test
     void missingVariableFailsLoudly() {
         assertThatThrownBy(() -> templates.render("password-reset", Map.of()))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("code");
