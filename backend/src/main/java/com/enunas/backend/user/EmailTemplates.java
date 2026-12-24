@@ -9,8 +9,9 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
-import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.Currency;
 import java.util.Locale;
@@ -166,9 +167,15 @@ public class EmailTemplates {
         return String.format(Locale.GERMANY, "%,.2f", amount == null ? BigDecimal.ZERO : amount) + " " + symbol;
     }
 
-    /** Today in Berlin, e.g. {@code 4. September 2026}. */
+    /** The day in Berlin of a stored UTC time, e.g. {@code 4. September 2026}. */
+    public static String date(LocalDateTime utc) {
+        return utc.atOffset(ZoneOffset.UTC).atZoneSameInstant(BERLIN)
+                .format(DateTimeFormatter.ofPattern("d. MMMM yyyy", Locale.GERMANY));
+    }
+
+    /** Today in Berlin, written like {@link #date}. */
     public static String today() {
-        return LocalDate.now(BERLIN).format(DateTimeFormatter.ofPattern("d. MMMM yyyy", Locale.GERMANY));
+        return date(LocalDateTime.now(ZoneOffset.UTC));
     }
 
     private static String read(String path) {

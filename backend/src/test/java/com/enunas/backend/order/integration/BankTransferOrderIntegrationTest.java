@@ -111,6 +111,19 @@ class BankTransferOrderIntegrationTest extends AbstractDiscountIntegrationTest {
     }
 
     @Test
+    void mailsNameTheDayOfTheOrder_notTheDayTheMoneyArrived() {
+        long oid = placeOrder(null);
+        // Stored in UTC; in Berlin this is already the 20th.
+        jdbc.update("UPDATE orders SET created_at = TIMESTAMP '2026-12-19 23:30:00' WHERE id = ?", oid);
+        provider(oid, "paid", "banktransfer");
+
+        webhook(oid);
+
+        verify(emailService).sendHtmlEmail(anyString(), contains(CONFIRMED), contains("20. Dezember 2026"));
+        verify(emailService).sendHtmlEmail(anyString(), contains(BRAND_MAIL), contains("20. Dezember 2026"));
+    }
+
+    @Test
     void waitingMail_namesOrderAndAmount() {
         long oid = placeOrder(null);
         provider(oid, "open", "banktransfer");

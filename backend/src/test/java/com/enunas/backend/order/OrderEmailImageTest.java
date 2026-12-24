@@ -7,6 +7,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -31,7 +32,7 @@ class OrderEmailImageTest {
     @Test
     void orderConfirmationShowsTheProductImage() {
         new OrderConfirmationEmailListener(emailService, templates).onOrderConfirmed(new OrderConfirmationEvent(
-                "a@b.de", "EN-1", items, BigDecimal.TEN, BigDecimal.ZERO, List.of(), null,
+                "a@b.de", "EN-1", LocalDateTime.now(), items, BigDecimal.TEN, BigDecimal.ZERO, List.of(), null,
                 BigDecimal.TEN, "EUR", ""));
 
         assertImageSent();
@@ -48,7 +49,7 @@ class OrderEmailImageTest {
     @Test
     void shippingPerBrandIsListedWithGermanAmounts() {
         new OrderConfirmationEmailListener(emailService, templates).onOrderConfirmed(new OrderConfirmationEvent(
-                "a@b.de", "EN-1", items, BigDecimal.TEN, new BigDecimal("13.90"),
+                "a@b.de", "EN-1", LocalDateTime.now(), items, BigDecimal.TEN, new BigDecimal("13.90"),
                 List.of(new OrderConfirmationEvent.ShippingLine("Marke A", new BigDecimal("5.00"), "EUR"),
                         new OrderConfirmationEvent.ShippingLine("<b>Marke B</b>", new BigDecimal("8.90"), "EUR")),
                 null, new BigDecimal("23.90"), "EUR", ""));

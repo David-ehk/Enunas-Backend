@@ -58,7 +58,7 @@ public class OrderConfirmationEmailListener {
             // German template, supplied by owner. Do not invent.
             String html = templates.render("order-confirmation", Map.of(
                     "orderNumber", event.orderNumber(),
-                    "date", EmailTemplates.today(),
+                    "date", EmailTemplates.date(event.orderedAt()),
                     "itemsHtml", items,
                     "summaryHtml", summary.toString(),
                     "extraHtml", extra));

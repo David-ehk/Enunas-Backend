@@ -719,6 +719,7 @@ public class OrderService {
         eventPublisher.publishEvent(new OrderConfirmationEvent(
                 order.getBuyer().getEmail(),
                 order.getOrderNumber(),
+                order.getCreatedAt(),
                 items,
                 order.getSubtotal(),
                 order.getShippingTotal(),
@@ -753,7 +754,7 @@ public class OrderService {
                 return;
             }
             eventPublisher.publishEvent(new BrandNewOrderEvent(
-                    to, brand.getBrandName(), order.getOrderNumber(),
+                    to, brand.getBrandName(), order.getOrderNumber(), order.getCreatedAt(),
                     items.stream().map(i -> new BrandNewOrderEvent.Line(
                             i.getProductSnapshotName(), i.getVariantSnapshotColor(), i.getVariantSnapshotSize(),
                             i.getVariantSnapshotSku(), i.getQuantity(), i.getCustomerGrossAfterDiscount(),

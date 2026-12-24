@@ -1,6 +1,7 @@
 package com.enunas.backend.order;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 
 /**
@@ -13,6 +14,8 @@ import java.util.List;
 public record OrderConfirmationEvent(
         String buyerEmail,
         String orderNumber,
+        // UTC, like every stored time. The payment can come days after the order.
+        LocalDateTime orderedAt,
         List<OrderItemLine> items,
         BigDecimal subtotal,
         BigDecimal shippingTotal,
