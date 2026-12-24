@@ -181,6 +181,18 @@ class WithdrawalBrandAnswerIntegrationTest extends AbstractReturnRefundIntegrati
     }
 
     @Test
+    void lastOpenBrandConfirmsAfterTheOtherShipped_orderIsShipped() {
+        Fixture f = paidTwoBrandOrder(null);
+        withdraw(f.orderId(), f.a1(), f.a2(), f.a3());
+        assertThat(ship(f.brandBToken(), f.orderId()).getStatusCode().value()).isEqualTo(200);
+        assertThat(orderStatus(f.orderId())).isEqualTo("PARTIALLY_SHIPPED");
+
+        assertThat(notShipped(f.brandAToken(), f.orderId()).getStatusCode().value()).isEqualTo(200);
+
+        assertThat(orderStatus(f.orderId())).isEqualTo("SHIPPED");
+    }
+
+    @Test
     void confirmedItem_cannotBeReturned() {
         Fixture f = paidTwoBrandOrder(null);
         withdraw(f.orderId(), f.a1());
@@ -250,6 +262,10 @@ class WithdrawalBrandAnswerIntegrationTest extends AbstractReturnRefundIntegrati
         Mail mail = customerMails(1).get(0);
         assertThat(mail.subject()).contains("war schon unterwegs").doesNotContain("ist unterwegs");
         assertThat(mail.html()).contains("T-" + f.orderId(), "Lager A", "Lagerweg 7", "10115 Berlin");
+        assertThat(mail.html())
+                .contains("oder du nachgewiesen hast, dass du sie abgeschickt hast",
+                        "Die direkten Kosten der Rücksendung trägst du.")
+                .doesNotContain("mehrerer Marken");
         verify(paymentProvider, never()).refundPayment(any());
     }
 
@@ -299,5 +315,55 @@ class WithdrawalBrandAnswerIntegrationTest extends AbstractReturnRefundIntegrati
                 .contains(productName(f.a2()), "keine Nummer vor").doesNotContain(productName(f.a3()));
         assertThat(mails.stream().filter(m -> !m.subject().endsWith("war schon unterwegs")))
                 .noneMatch(m -> m.html().contains(productName(f.a2())));
+    }
+
+    @Test
+    void ship_withFlagButNothingOpen_is409() {
+        Fixture f = paidTwoBrandOrder(null);
+        withdraw(f.orderId(), f.a1());
+        assertThat(notShipped(f.brandAToken(), f.orderId()).getStatusCode().value()).isEqualTo(200);
+
+        ResponseEntity<Map> r = shipWithdrawn(f.brandAToken(), f.orderId());
+
+        assertThat(r.getStatusCode().value()).isEqualTo(409);
+        assertThat(r.getBody().toString()).contains("kein offener Widerruf");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM order_shipments", Integer.class)).isZero();
+
+        assertThat(ship(f.brandAToken(), f.orderId()).getStatusCode().value()).isEqualTo(200);
+    }
+
+    @Test
+    void adminMarksShipped_skipsBrandWithAllItemsConfirmed() {
+        Fixture f = paidTwoBrandOrder(null);
+        withdraw(f.orderId(), f.a1(), f.a2(), f.a3());
+        assertThat(notShipped(f.brandAToken(), f.orderId()).getStatusCode().value()).isEqualTo(200);
+        clearInvocations(emailService);
+
+        assertThat(adminSetStatus(f.adminToken(), f.orderId(), "SHIPPED").getStatusCode().value()).isEqualTo(200);
+
+        assertThat(jdbc.queryForList("SELECT b.brand_name FROM order_shipments s "
+                + "JOIN brand_partners b ON b.id = s.brand_partner_id", String.class)).containsExactly("BrandB");
+        assertThat(customerMails(1).get(0).html()).contains(productName(f.b1()));
+    }
+
+    /** Order number plus email is all the public withdrawal form asks for, so a brand must not get the email. */
+    @Test
+    void brandResponses_carryNoBuyerEmail_adminAndCustomerKeepIt() {
+        Fixture f = paidTwoBrandOrder(null);
+        withdraw(f.orderId(), f.a1());
+
+        for (ResponseEntity<Map> r : List.of(
+                get("/brand/orders", f.brandAToken()),
+                notShipped(f.brandAToken(), f.orderId()),
+                rest.exchange("/brand/orders/" + f.orderId() + "/problem", HttpMethod.POST,
+                        new HttpEntity<>(Map.of("description", "Karton fehlt"), auth(f.brandAToken())), Map.class),
+                ship(f.brandAToken(), f.orderId()))) {
+            assertThat(r.getStatusCode().value()).isEqualTo(200);
+            assertThat(r.getBody().toString()).contains("orderNumber").doesNotContain("customer@it.local");
+        }
+        assertThat(get("/orders/" + f.orderId(), f.customerToken()).getBody())
+                .containsEntry("buyerEmail", "customer@it.local");
+        assertThat(get("/admin/orders/" + f.orderId(), f.adminToken()).getBody())
+                .containsEntry("buyerEmail", "customer@it.local");
     }
 }

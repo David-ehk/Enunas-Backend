@@ -79,6 +79,14 @@ public class OrderResponseDto {
      * customer something false.
      */
     private LocalDateTime paidAt;
+
+    /**
+     * True while the order is PENDING because the customer chose bank transfer and the money has not
+     * arrived: it may take days and the order is not cancelled after 30 minutes. False otherwise.
+     * Follows Mollie's last answer, so it can lag behind a choice made on Mollie's page. Null where
+     * payment data is not part of the response (brand view, answer to placing the order).
+     */
+    private Boolean awaitingBankTransfer;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 

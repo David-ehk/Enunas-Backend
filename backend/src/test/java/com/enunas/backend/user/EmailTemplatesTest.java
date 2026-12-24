@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -75,6 +76,7 @@ class EmailTemplatesTest {
                         "infoHtml", EmailTemplates.row("Grund", "Artikel nicht mehr verfügbar", false)
                                 + EmailTemplates.row("Erstattung", EmailTemplates.money(new BigDecimal("2310"), "EUR"), true),
                         "refundNoteHtml", "<p>Wir erstatten den Betrag.</p>")),
+                Map.entry("bank-transfer-pending", Map.of("orderNumber", "ENU-2026-04812", "amount", "123,99 €")),
                 Map.entry("order-expired", Map.of("orderNumber", "ENU-2026-04812")),
                 Map.entry("refund-completed", Map.of(
                         "orderNumber", "ENU-2026-04812", "returnNumber", "R-2026-0193", "brand", "StreetLabel",
@@ -138,6 +140,24 @@ class EmailTemplatesTest {
         try (var files = Files.list(new ClassPathResource("email/templates").getFile().toPath())) {
             assertThat(files.map(f -> f.getFileName().toString().replace(".html", "")))
                     .containsExactlyInAnyOrderElementsOf(samples().keySet());
+        }
+    }
+
+    @Test
+    void expiredOrderDoesNotNameADeadline() {
+        // The mail also goes out for bank transfers, whose deadline is days, not 30 minutes.
+        assertThat(templates.render("order-expired", samples().get("order-expired")))
+                .contains("nicht rechtzeitig abgeschlossen").doesNotContain("30 Minuten");
+    }
+
+    @Test
+    void darkTextIsReadableInDarkMode() {
+        // The card turns black in dark mode, so every dark text needs a class that layout.html recolours.
+        Pattern fixedDarkText = Pattern.compile(
+                "<(?:h1|h2|p|a|td)\\b(?![^>]*class=\"(?:[^\"]* )?t[ \"])[^>]*[;\"]color:#(?:0A0A0A|2D2D2D)[^>]*>");
+        for (var sample : samples().entrySet()) {
+            assertThat(fixedDarkText.matcher(templates.render(sample.getKey(), sample.getValue())).results()
+                    .map(MatchResult::group)).as(sample.getKey()).isEmpty();
         }
     }
 

@@ -338,6 +338,10 @@ public class OrderService {
                     + " liegt ein Widerruf vor. Bitte beantworte zuerst den Widerruf: "
                     + "\"Nicht versendet\" oder \"Schon versendet\".");
         }
+        if (withdrawn.isEmpty() && dto.isWithdrawnItemsShipped()) {
+            throw new IllegalStateException("Zu Bestellung " + order.getOrderNumber()
+                    + " liegt kein offener Widerruf mehr vor. Bitte lade die Bestellung neu.");
+        }
         shipment.setCarrier(dto.getCarrier());
         shipment.setTrackingNumber(dto.getTrackingNumber());
         shipment.setShippedAt(LocalDateTime.now());
@@ -384,9 +388,7 @@ public class OrderService {
 
     /** This brand's withdrawn items still waiting for its answer. */
     private List<OrderItem> openWithdrawnItems(Order order, Long brandId) {
-        boolean brandShipped = orderShipmentRepository.findByOrder_IdOrderByIdAsc(order.getId()).stream()
-                .anyMatch(s -> brandId.equals(s.getBrand().getId()) && s.getStatus() == ShipmentStatus.SHIPPED);
-        if (brandShipped) return List.of();
+        if (orderShipmentRepository.brandShipped(order.getId(), brandId)) return List.of();
         Set<Long> withdrawn = withdrawalRepository.findWithdrawnItemIds(order.getId());
         return order.shippableItemsOf(brandId).stream().filter(i -> withdrawn.contains(i.getId())).toList();
     }
@@ -1425,6 +1427,10 @@ public class OrderService {
             Payment payment = payments.get(orderId);
             return payment == null ? null : payment.getPaidAt();
         }
+
+        Payment paymentOf(Long orderId) {
+            return payments.get(orderId);
+        }
     }
 
     /**
@@ -1479,6 +1485,7 @@ public class OrderService {
         return dto.toBuilder()
                 .molliePaymentId(payment == null ? null : payment.getTransactionId())
                 .paidAt(payment == null ? null : payment.getPaidAt())
+                .awaitingBankTransfer(awaitingBankTransfer(dto.getStatus(), payment))
                 .build();
     }
 
@@ -1504,7 +1511,13 @@ public class OrderService {
                 .shipments(relations.shipmentsOf(order.getId()).stream().map(OrderShipmentDto::from).toList())
                 .molliePaymentId(relations.paymentIdOf(order.getId()))
                 .paidAt(relations.paidAtOf(order.getId()))
+                .awaitingBankTransfer(awaitingBankTransfer(order.getStatus(), relations.paymentOf(order.getId())))
                 .build();
+    }
+
+    /** The payment row keeps its last answer after the order moved on, so the order status decides too. */
+    private static boolean awaitingBankTransfer(OrderStatus status, Payment payment) {
+        return status == OrderStatus.PENDING && payment != null && payment.isAwaitingBankTransfer();
     }
 
     private static void markWithdrawn(OrderResponseDto dto, Set<Long> withdrawnItemIds) {
@@ -1572,7 +1585,7 @@ public class OrderService {
                 .id(order.getId())
                 .orderNumber(order.getOrderNumber())
                 .buyerId(order.getBuyer().getId())
-                .buyerEmail(order.getBuyer().getEmail())
+                // No buyerEmail: with the order number it is enough to submit the public withdrawal form.
                 .status(brandScopedStatus(order.getStatus(), ownShipment.getStatus()))
                 .shippingAddress(order.getShippingAddress())
                 .items(ownItems.stream().map(item -> OrderItemResponseDto.from(item, mediaUrlResolver)).toList())

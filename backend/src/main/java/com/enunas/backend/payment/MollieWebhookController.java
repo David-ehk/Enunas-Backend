@@ -1,6 +1,6 @@
 package com.enunas.backend.payment;
 
-import com.enunas.backend.order.OrderService;
+import com.enunas.backend.order.OrderExpiryService;
 import com.enunas.backend.order.ReturnRefundService;
 import com.enunas.backend.payment.alert.PaymentAlertService;
 import lombok.RequiredArgsConstructor;
@@ -11,6 +11,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.math.BigDecimal;
+
 @Slf4j
 @RestController
 @RequestMapping("/webhooks/mollie")
@@ -19,7 +21,7 @@ public class MollieWebhookController {
 
     private final PaymentRepository paymentRepository;
     private final PaymentProvider paymentProvider;
-    private final OrderService orderService;
+    private final OrderExpiryService orderExpiryService;
     private final ReturnRefundService returnRefundService;
     private final PaymentAlertService paymentAlertService;
 
@@ -71,6 +73,7 @@ public class MollieWebhookController {
         // Read before the calls below: they can clear the session, and the lazy order can't be loaded afterwards.
         Long orderId = payment.getOrder().getId();
         String orderNumber = payment.getOrder().getOrderNumber();
+        BigDecimal expected = payment.getAmount();
 
         // Refund status changes arrive on the payment webhook too — handle them before the PAID no-op.
         try {
@@ -93,30 +96,24 @@ public class MollieWebhookController {
             }
         }
 
-        if (!details.isPaid()) {
-            log.info("Mollie webhook: payment {} not paid — no confirmation", id);
-            // A payment captured earlier (e.g. since refunded) can still be charged back.
-            return checkReversals(id);
-        }
-
-        if (amountMismatch(payment, id, details)) {
-            return ResponseEntity.badRequest().build();
-        }
-
         try {
-            orderService.confirmPaymentByWebhook(orderId);
-            log.info("Mollie webhook: order {} marked PAID via payment {}", orderNumber, id);
+            if (!orderExpiryService.apply(orderId, id, expected, details)) {
+                return ResponseEntity.badRequest().build();
+            }
+            log.info("Mollie webhook: payment {} is {}, applied to order {}", id, details.status(), orderNumber);
         } catch (Exception e) {
-            log.error("Mollie webhook: failed to confirm payment {} for order {}: {}",
-                    id, orderNumber, e.getMessage());
+            log.error("Mollie webhook: failed to apply status {} of payment {} to order {}: {}",
+                    details.status(), id, orderNumber, e.getMessage());
             return ResponseEntity.internalServerError().build();
         }
 
+        // Also when unpaid: a payment captured earlier (e.g. since refunded) can still be charged back.
         return checkReversals(id);
     }
 
+    /** Before an unknown payment is linked to an order: a wrong amount must not even be stored. */
     private boolean amountMismatch(Payment payment, String id, PaymentDetails details) {
-        if (payment.getAmount().compareTo(details.amount()) == 0) return false;
+        if (details.hasAmount(payment.getAmount())) return false;
         log.error("Mollie webhook: AMOUNT MISMATCH for payment {} — expected {} {}, got {} {}",
                 id, payment.getAmount(), payment.getCurrency(),
                 details.amount(), payment.getCurrency());

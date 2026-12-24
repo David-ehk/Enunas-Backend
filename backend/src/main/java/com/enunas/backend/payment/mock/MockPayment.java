@@ -14,6 +14,9 @@ public class MockPayment {
     private final BigDecimal amount;
     private PaymentStatus status;
     private String refundId;
+    /** What the provider would answer, in Mollie's words (see PaymentDetails). */
+    private String providerStatus = "open";
+    private String method;
 
     public MockPayment(String id, BigDecimal amount) {
         this.id = id;
