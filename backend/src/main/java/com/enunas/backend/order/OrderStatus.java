@@ -4,6 +4,15 @@ import java.util.Collections;
 import java.util.EnumSet;
 import java.util.Set;
 
+/**
+ * "Paid" is two questions, and the status alone answers neither for a CANCELLED order:
+ * <ul>
+ *   <li>Was money captured? {@code Payment.paidAt}. Also set when money arrives for an order that is
+ *       already over or sold out; that money goes back.</li>
+ *   <li>Was the order confirmed as paid? {@link OrderRepository#CONFIRMED_PAID}. Only such an order was
+ *       ever shown to a brand.</li>
+ * </ul>
+ */
 public enum OrderStatus {
     PENDING,           // placed, awaiting payment
     PAID,              // payment confirmed
@@ -22,7 +31,6 @@ public enum OrderStatus {
     REFUNDED,          // money returned to customer
     CANCELLED;         // never fulfilled — expired/cancelled while PENDING, OR cancelled after payment
                        // (admin cancel of a PAID order, payment landing late / on a sold-out line).
-                       // Status alone does NOT say whether money was taken: read Payment.paidAt.
 
     /**
      * Every status in which the order stands as a completed sale — i.e. everything except PENDING

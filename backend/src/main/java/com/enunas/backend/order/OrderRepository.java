@@ -22,17 +22,14 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 
     /**
      * JPQL condition on {@code o}: the order was really confirmed as paid once, whatever happened to it
-     * later. The one rule for everything a brand may see. PENDING was never paid and every status after
-     * it can only be reached through PAID, except CANCELLED: there the ORDER_PAYMENT booking decides. It
-     * is written in the same transaction as PAID and is append-only. {@code paidAt} would not do: it is
-     * also set when money arrives for an order that is over or sold out.
+     * later. The one rule for everything a brand may see. The {@link OrderStatus#PAID_ORDER_STATUSES} are
+     * only reached through PAID; for a CANCELLED order the ORDER_PAYMENT booking decides. It is written in
+     * the same transaction as PAID and is append-only. Not the same as captured money, see {@link OrderStatus}.
      */
     String CONFIRMED_PAID = """
-            (o.status NOT IN (com.enunas.backend.order.OrderStatus.PENDING,
-                              com.enunas.backend.order.OrderStatus.CANCELLED)
-             OR (o.status = com.enunas.backend.order.OrderStatus.CANCELLED
-                 AND EXISTS (SELECT 1 FROM LedgerEntry l WHERE l.orderId = o.id
-                     AND l.entryType = com.enunas.backend.ledger.LedgerEntryType.ORDER_PAYMENT)))
+            (o.status IN :#{T(com.enunas.backend.order.OrderStatus).PAID_ORDER_STATUSES}
+             OR EXISTS (SELECT 1 FROM LedgerEntry l WHERE l.orderId = o.id
+                 AND l.entryType = com.enunas.backend.ledger.LedgerEntryType.ORDER_PAYMENT))
             """;
 
     Page<Order> findByBuyerOrderByCreatedAtDesc(User buyer, Pageable pageable);
@@ -107,9 +104,7 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     /**
      * Powers the customer-facing BESTELLUNGEN/AUSGEGEBEN tiles (GET /customer/me) — computed on
      * read, not a denormalized counter (see Customer entity / CustomerOrderStatsDto javadoc for
-     * why). PENDING (never paid) and CANCELLED (only reachable from PENDING) are the only
-     * exclusions: everything else — including REFUNDED — reflects an order that was actually
-     * placed and paid for, same convention as {@code OrderItemRepository.findVat22fLineItems}.
+     * why). Callers pass {@link OrderStatus#PAID_ORDER_STATUSES}, which says what counts and why.
      * COUNT/SUM without GROUP BY always returns exactly one row, so this never returns null even
      * for a buyer with zero qualifying orders.
      */
