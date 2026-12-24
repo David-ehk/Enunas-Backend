@@ -706,15 +706,15 @@ public class OrderService {
 
         // Per-brand breakdown only when there's more than one shipping line — a single-brand
         // order's shipping is already fully explained by the one shippingTotal figure.
-        List<String> shippingBreakdown = List.of();
+        List<OrderConfirmationEvent.ShippingLine> shippingBreakdown = List.of();
         if (shippingSnapshots.size() > 1) {
             Map<Long, String> brandNames = brandPartnerRepository
                     .findAllById(shippingSnapshots.stream().map(OrderShippingSnapshot::getBrandPartnerId).toList())
                     .stream()
                     .collect(Collectors.toMap(BrandPartner::getId, BrandPartner::getBrandName));
             shippingBreakdown = shippingSnapshots.stream()
-                    .map(s -> "  - " + brandNames.getOrDefault(s.getBrandPartnerId(), "Marke")
-                            + ": " + s.getAmount() + " " + s.getCurrency())
+                    .map(s -> new OrderConfirmationEvent.ShippingLine(
+                            brandNames.getOrDefault(s.getBrandPartnerId(), "Marke"), s.getAmount(), s.getCurrency()))
                     .toList();
         }
 

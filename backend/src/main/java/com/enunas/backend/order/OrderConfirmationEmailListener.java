@@ -47,8 +47,10 @@ public class OrderConfirmationEmailListener {
 
             // Per-brand shipping breakdown only exists (non-empty) on a multi-brand order; the
             // address block only when the order has one. Both are optional full rows.
-            String extra = (event.shippingBreakdown().isEmpty() ? "" : EmailTemplates.block("Versand nach Marke",
-                    String.join("\n", event.shippingBreakdown().stream().map(String::strip).toList())))
+            String extra = (event.shippingBreakdown().isEmpty() ? "" : EmailTemplates.table("Versand nach Marke",
+                    event.shippingBreakdown().stream()
+                            .map(s -> EmailTemplates.row(s.brandName(), EmailTemplates.money(s.amount(), s.currency()), false))
+                            .collect(Collectors.joining())))
                     + (event.shippingAddressBlock() == null || event.shippingAddressBlock().isBlank() ? ""
                     : EmailTemplates.block("Lieferadresse", event.shippingAddressBlock()));
 

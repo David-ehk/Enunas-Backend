@@ -16,10 +16,13 @@ public record OrderConfirmationEvent(
         List<OrderItemLine> items,
         BigDecimal subtotal,
         BigDecimal shippingTotal,
-        List<String> shippingBreakdown,
+        List<ShippingLine> shippingBreakdown,
         BigDecimal discountAmount,
         BigDecimal total,
         String currency,
         String shippingAddressBlock,
         String orderLink
-) {}
+) {
+    /** What one brand charges for shipping; only listed when more than one brand ships. */
+    public record ShippingLine(String brandName, BigDecimal amount, String currency) {}
+}
