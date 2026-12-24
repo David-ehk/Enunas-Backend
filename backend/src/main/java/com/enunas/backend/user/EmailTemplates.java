@@ -24,8 +24,10 @@ import java.util.regex.Pattern;
  * (logo header + legal footer) wrapped around a per-email {@code templates/<name>.html}.
  *
  * <p>A template file starts with {@code title:}, {@code preheader:} and {@code footer:} lines, a
- * blank line, then its body rows. {@code {{baseUrl}}} (the frontend origin) is always available;
- * any other {@code {{key}}} is replaced with the HTML-escaped value from {@code vars}, except a key
+ * blank line, then its body rows. In the body, {@code {{button}}} inserts {@code button.html} (header
+ * lines {@code buttonText:} and {@code buttonPath:}) and {@code {{signoff}}} inserts {@code signoff.html}
+ * (optional header line {@code contact:} for another sentence above it).
+ * {@code {{baseUrl}}} (the frontend origin) is always available; any other {@code {{key}}} is replaced with the HTML-escaped value from {@code vars}, except a key
  * ending in {@code Html}, which is inserted as-is — for fragments built by the helpers below from
  * already-escaped parts. Substitution is one pass over the assembled document, so a value that
  * contains {@code {{...}}} (customer-entered text) is never re-interpreted. A key the template
@@ -37,6 +39,8 @@ public class EmailTemplates {
     private static final Pattern VAR = Pattern.compile("\\{\\{(\\w+)}}");
     private static final Map<String, String> CACHE = new ConcurrentHashMap<>();
     private static final ZoneId BERLIN = ZoneId.of("Europe/Berlin");
+    private static final String CONTACT = "Fragen? Schreib uns an <a class=\"t\" href=\"mailto:info@enunas.com\" "
+            + "style=\"color:#370E4D;text-decoration:underline\">info@enunas.com</a> – wir melden uns innerhalb eines Werktags.";
 
     // Frontend origin for every link in the mails (order page, login, footer) — the same property
     // OrderLinks uses to build the order link, so all of them stay pointed at one frontend.
@@ -46,14 +50,16 @@ public class EmailTemplates {
     public String render(String template, Map<String, String> vars) {
         String file = read("templates/" + template + ".html");
         int split = file.indexOf("\n\n");
-        String doc = read("layout.html").replace("{{bodyHtml}}", file.substring(split + 2));
+        String doc = read("layout.html").replace("{{bodyHtml}}", file.substring(split + 2))
+                .replace("{{button}}", read("button.html").strip())
+                .replace("{{signoff}}", read("signoff.html").strip());
         for (String line : file.substring(0, split).split("\n")) {
             int colon = line.indexOf(':');
             String key = line.substring(0, colon).strip();
             doc = doc.replace("{{" + (key.equals("footer") ? "footerNote" : key) + "}}", line.substring(colon + 1).strip());
         }
         // Brand and admin templates set accountPath in their header; everyone else is a shopper.
-        doc = doc.replace("{{accountPath}}", "/account");
+        doc = doc.replace("{{accountPath}}", "/account").replace("{{contact}}", CONTACT);
         Matcher m = VAR.matcher(doc);
         StringBuilder out = new StringBuilder();
         while (m.find()) {

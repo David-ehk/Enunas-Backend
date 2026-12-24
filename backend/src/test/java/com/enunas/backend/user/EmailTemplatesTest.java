@@ -6,6 +6,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
@@ -168,6 +169,15 @@ class EmailTemplatesTest {
         for (var sample : samples().entrySet()) {
             assertThat(templates.render(sample.getKey(), sample.getValue())).as(sample.getKey())
                     .doesNotContainPattern(comment);
+        }
+    }
+
+    @Test
+    void templatesDoNotCarryTheirOwnButtonOrSignOff() throws IOException {
+        // Both live once, in button.html and signoff.html, so no mail can be left behind in an old design.
+        for (String name : samples().keySet()) {
+            assertThat(new ClassPathResource("email/templates/" + name + ".html").getContentAsString(StandardCharsets.UTF_8))
+                    .as(name).doesNotContain("class=\"b\"", "Viele Grüße");
         }
     }
 
