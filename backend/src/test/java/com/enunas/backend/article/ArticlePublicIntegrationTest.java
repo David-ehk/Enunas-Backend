@@ -152,6 +152,19 @@ class ArticlePublicIntegrationTest extends AbstractDiscountIntegrationTest {
     }
 
     @Test
+    void publicDetail_hidesTheProductOfASuspendedBrand() {
+        BrandFixture gone = seedBrand("Gone", "gone", "20.00");
+        long goneProduct = productOf(seedListing(gone.brand(), gone.user(), "49.95", 5));
+        publish("Alpha Story", List.of(brandA), List.of(goneProduct, product1));
+        assertThat(get("/articles/alpha-story", null).getBody().get("productIds"))
+                .isEqualTo(List.of((int) goneProduct, (int) product1));
+
+        jdbc.update("UPDATE brand_partners SET status = 'SUSPENDED' WHERE id = ?", gone.brand().getId());
+
+        assertThat(get("/articles/alpha-story", null).getBody().get("productIds")).isEqualTo(List.of((int) product1));
+    }
+
+    @Test
     void publicDetail_draftIs404() {
         admin(HttpMethod.POST, "/admin/articles", Map.of("title", "Entwurf"));
 
