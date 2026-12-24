@@ -188,8 +188,8 @@ public class FounderNoteService {
                 Du hast einer neuen Plattform vertraut, die noch ganz am Anfang steht. Das \
                 bedeutet mir sehr viel.
 
-                Als ich Enunas gestartet habe, hatte ich eine Mission: kreative Marken stärken und \
-                Menschen dabei helfen, Mode zu finden, die wirklich zu ihnen passt. Kein Corposlop \
+                Als ich Enunas gestartet habe, hatte ich eine Mission: kreative Marken zu stärken und \
+                Menschen dabei zu helfen, Mode zu finden, die wirklich zu ihnen passt. Kein Corposlop \
                 ohne Bedeutung und ohne Geschichte. Das treibt mich bis heute an. Und jetzt bist du \
                 ein Teil dieser Geschichte.
 
@@ -198,7 +198,7 @@ public class FounderNoteService {
                 Wenn du mir antworten möchtest, schreib mir gern an info@enunas.com. Ich freue \
                 mich über jede Nachricht.
 
-                Danke, dass du dabei bist :)
+                Danke, dass du dabei bist. WE LIIIITTTT :)
 
                 Bleib gesund,
                 David

@@ -50,6 +50,13 @@ class FounderNoteServiceTest {
     }
 
     @Test
+    void statesTheMissionInCorrectGermanAndClosesWithTheFoundersWords() {
+        assertThat(FounderNoteService.text("Lena", List.of("StreetLabel"), URL))
+                .contains("hatte ich eine Mission: kreative Marken zu stärken und Menschen dabei zu helfen, Mode zu finden,")
+                .contains("\n\nDanke, dass du dabei bist. WE LIIIITTTT :)\n\n");
+    }
+
+    @Test
     void namesEveryBrandOfAMultiBrandOrder() {
         assertThat(FounderNoteService.text("Lena", List.of("A", "B", "C"), URL))
                 .contains("A, B und C kümmern sich gerade mit viel Sorgfalt um dein Paket.");
