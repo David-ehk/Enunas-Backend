@@ -47,6 +47,16 @@ public class Payment {
 
     private LocalDateTime paidAt;
 
+    /** Mollie's last answer: bank transfer chosen, money not here yet. Only meaningful while the order is PENDING. */
+    @Column(nullable = false)
+    @Builder.Default
+    private boolean awaitingBankTransfer = false;
+
+    /** The "we wait for your transfer" mail goes out once, even if the customer switches back and forth. */
+    @Column(nullable = false)
+    @Builder.Default
+    private boolean bankTransferMailSent = false;
+
     @Column(updatable = false)
     private LocalDateTime createdAt;
 

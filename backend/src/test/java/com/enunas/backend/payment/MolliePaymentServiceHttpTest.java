@@ -79,10 +79,14 @@ class MolliePaymentServiceHttpTest {
 
     /** Answers with one payment; returns the body of the last request. */
     private AtomicReference<String> mollieReturnsPayment(int status, String metadata) {
+        return mollieReturnsPayment(status, "paid", metadata);
+    }
+
+    private AtomicReference<String> mollieReturnsPayment(int status, String paymentStatus, String metadata) {
         var requestBody = new AtomicReference<String>();
         server.createContext("/", exchange -> {
             requestBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
-            byte[] body = ("{\"resource\":\"payment\",\"id\":\"tr_1\",\"mode\":\"test\",\"status\":\"paid\","
+            byte[] body = ("{\"resource\":\"payment\",\"id\":\"tr_1\",\"mode\":\"test\",\"status\":\"" + paymentStatus + "\","
                     + "\"createdAt\":\"2026-12-20T10:00:00+00:00\",\"description\":\"d\",\"profileId\":\"pfl_1\","
                     + "\"sequenceType\":\"oneoff\",\"amount\":{\"currency\":\"EUR\",\"value\":\"10.00\"},"
                     + metadata
@@ -122,6 +126,42 @@ class MolliePaymentServiceHttpTest {
         mollieReturnsPayment(200, metadata);
 
         assertThat(service.getPaymentDetails("tr_1").orderNumber()).isNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"open", "pending"})
+    void getPaymentDetails_readsStatusAndMethodOfAWaitingTransfer(String status) {
+        mollieReturnsPayment(200, status, "\"method\":\"banktransfer\",");
+
+        PaymentDetails details = service.getPaymentDetails("tr_1");
+
+        assertThat(details.status()).isEqualTo(status);
+        assertThat(details.method()).isEqualTo("banktransfer");
+        assertThat(details.awaitsBankTransfer()).isTrue();
+        assertThat(details.hasEnded()).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"canceled", "expired", "failed"})
+    void getPaymentDetails_definitiveStatus_hasEnded(String status) {
+        mollieReturnsPayment(200, status, "\"method\":\"banktransfer\",");
+
+        PaymentDetails details = service.getPaymentDetails("tr_1");
+
+        assertThat(details.hasEnded()).isTrue();
+        assertThat(details.awaitsBankTransfer()).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "\"method\":null,"})
+    void getPaymentDetails_openWithoutAMethod_isNeitherEndedNorAWaitingTransfer(String method) {
+        mollieReturnsPayment(200, "open", method);
+
+        PaymentDetails details = service.getPaymentDetails("tr_1");
+
+        assertThat(details.method()).isNull();
+        assertThat(details.hasEnded()).isFalse();
+        assertThat(details.awaitsBankTransfer()).isFalse();
     }
 
     /** The 503 attempt may have charged the card: a retry's 422 must not turn that into "declined". */

@@ -135,6 +135,8 @@ class LatePaymentAutoRefundIntegrationTest extends AbstractDiscountIntegrationTe
     /** Backdates the order past the hold window and runs the real expiry job. */
     private void expire(long oid) {
         jdbc.update("UPDATE orders SET created_at = ? WHERE id = ?", LocalDateTime.now().minusMinutes(31), oid);
+        // Mollie ended the payment too: since 2026-12-24 an order whose payment is still open there is kept.
+        mockPaymentStore.setProviderState((String) paymentRow(oid).get("transaction_id"), "expired", null);
         orderExpiryService.cancelExpiredPendingOrders();
     }
 

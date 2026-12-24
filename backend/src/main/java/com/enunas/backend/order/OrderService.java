@@ -1427,6 +1427,10 @@ public class OrderService {
             Payment payment = payments.get(orderId);
             return payment == null ? null : payment.getPaidAt();
         }
+
+        Payment paymentOf(Long orderId) {
+            return payments.get(orderId);
+        }
     }
 
     /**
@@ -1481,6 +1485,7 @@ public class OrderService {
         return dto.toBuilder()
                 .molliePaymentId(payment == null ? null : payment.getTransactionId())
                 .paidAt(payment == null ? null : payment.getPaidAt())
+                .awaitingBankTransfer(awaitingBankTransfer(dto.getStatus(), payment))
                 .build();
     }
 
@@ -1506,7 +1511,13 @@ public class OrderService {
                 .shipments(relations.shipmentsOf(order.getId()).stream().map(OrderShipmentDto::from).toList())
                 .molliePaymentId(relations.paymentIdOf(order.getId()))
                 .paidAt(relations.paidAtOf(order.getId()))
+                .awaitingBankTransfer(awaitingBankTransfer(order.getStatus(), relations.paymentOf(order.getId())))
                 .build();
+    }
+
+    /** The payment row keeps its last answer after the order moved on, so the order status decides too. */
+    private static boolean awaitingBankTransfer(OrderStatus status, Payment payment) {
+        return status == OrderStatus.PENDING && payment != null && payment.isAwaitingBankTransfer();
     }
 
     private static void markWithdrawn(OrderResponseDto dto, Set<Long> withdrawnItemIds) {

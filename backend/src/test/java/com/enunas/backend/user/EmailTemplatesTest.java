@@ -75,6 +75,7 @@ class EmailTemplatesTest {
                         "infoHtml", EmailTemplates.row("Grund", "Artikel nicht mehr verfügbar", false)
                                 + EmailTemplates.row("Erstattung", EmailTemplates.money(new BigDecimal("2310"), "EUR"), true),
                         "refundNoteHtml", "<p>Wir erstatten den Betrag.</p>")),
+                Map.entry("bank-transfer-pending", Map.of("orderNumber", "ENU-2026-04812", "amount", "123,99 €")),
                 Map.entry("order-expired", Map.of("orderNumber", "ENU-2026-04812")),
                 Map.entry("refund-completed", Map.of(
                         "orderNumber", "ENU-2026-04812", "returnNumber", "R-2026-0193", "brand", "StreetLabel",

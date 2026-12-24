@@ -7,7 +7,6 @@ import com.enunas.backend.payment.CreatePaymentCommand;
 import com.enunas.backend.payment.PaymentDetails;
 import com.enunas.backend.payment.PaymentProvider;
 import com.enunas.backend.payment.PaymentResult;
-import com.enunas.backend.payment.PaymentStatus;
 import com.enunas.backend.payment.RefundCommand;
 import com.enunas.backend.payment.RefundResult;
 import com.enunas.backend.payment.RefundStatusResult;
@@ -100,6 +99,6 @@ public class MockPaymentService implements PaymentProvider {
         if (payment == null) {
             throw new IllegalStateException("MockPaymentService: payment not found: " + paymentId);
         }
-        return new PaymentDetails(payment.getStatus() == PaymentStatus.PAID, payment.getAmount(), null);
+        return new PaymentDetails(payment.getProviderStatus(), payment.getMethod(), payment.getAmount(), null);
     }
 }

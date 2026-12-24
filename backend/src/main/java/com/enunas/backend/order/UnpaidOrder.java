@@ -1,0 +1,6 @@
+package com.enunas.backend.order;
+
+import java.math.BigDecimal;
+
+/** A PENDING order as the expiry job needs it. {@code transactionId} is null when no provider payment is known. */
+public record UnpaidOrder(Long orderId, String orderNumber, String transactionId, BigDecimal amount) {}

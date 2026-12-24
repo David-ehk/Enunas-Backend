@@ -94,6 +94,13 @@ public class MockPaymentStore {
         payments.put(payment.getId(), payment);
     }
 
+    /** Test hook: what the provider answers from now on, in Mollie's words; {@code method} may be null. */
+    public void setProviderState(String id, String providerStatus, String method) {
+        MockPayment p = payments.get(id);
+        p.setProviderStatus(providerStatus);
+        p.setMethod(method);
+    }
+
     public MockPayment find(String id) {
         return payments.get(id);
     }
@@ -102,6 +109,7 @@ public class MockPaymentStore {
         MockPayment p = payments.get(id);
         if (p != null) {
             p.setStatus(PaymentStatus.PAID);
+            p.setProviderStatus("paid");
         } else {
             log.warn("MockPaymentStore.markPaid: no payment for id={}", id);
         }

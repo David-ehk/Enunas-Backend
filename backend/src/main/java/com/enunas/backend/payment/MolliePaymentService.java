@@ -253,12 +253,13 @@ public class MolliePaymentService implements PaymentProvider {
             var payment = response.paymentResponse()
                     .orElseThrow(() -> new PaymentException("Mollie payment not found: " + paymentId));
 
-            boolean isPaid = PaymentResponseStatus.PAID.equals(payment.status());
+            var method = payment.method() == null ? null : payment.method().orElse(null);
             BigDecimal amount = new BigDecimal(payment.amount().value());
             var metadata = payment.metadata() == null ? null : payment.metadata().orElse(null);
             String orderNumber = metadata != null && metadata.value() instanceof Map<?, ?> map
                     && map.get("orderNumber") instanceof String s ? s : null;
-            return new PaymentDetails(isPaid, amount, orderNumber);
+            return new PaymentDetails(
+                    payment.status().value(), method == null ? null : method.value(), amount, orderNumber);
         } catch (PaymentException e) {
             throw e;
         } catch (Exception e) {

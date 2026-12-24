@@ -7,6 +7,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -63,5 +64,53 @@ class OrderExpirySchedulerTest {
         at(orderPlaced.plus(WINDOW).plusSeconds(1));
         scheduler.cancelExpiredOrders();
         verify(expiryService, times(1)).cancelExpiredPendingOrders();
+    }
+
+    /** An order waiting for a bank transfer outlives the window; its paid webhook may get lost. */
+    @Test
+    void anOrderStillUnpaid_isCheckedEverySixHoursOutsideTheWindow() {
+        when(expiryService.cancelExpiredPendingOrders()).thenReturn(true);
+        Instant lastRun = START.plus(WINDOW);
+        at(lastRun);
+        scheduler.cancelExpiredOrders();
+
+        at(lastRun.plus(Duration.ofHours(6)).minusSeconds(1));
+        scheduler.cancelExpiredOrders();
+        verify(expiryService, times(1)).cancelExpiredPendingOrders();
+
+        at(lastRun.plus(Duration.ofHours(6)));
+        scheduler.cancelExpiredOrders();
+        verify(expiryService, times(2)).cancelExpiredPendingOrders();
+    }
+
+    @Test
+    void onceNoOrderIsUnpaid_theDatabaseIsLeftAloneAgain() {
+        when(expiryService.cancelExpiredPendingOrders()).thenReturn(true, false);
+        Instant lastRun = START.plus(WINDOW);
+        at(lastRun);
+        scheduler.cancelExpiredOrders();
+        at(lastRun.plus(Duration.ofHours(6)));
+        scheduler.cancelExpiredOrders();
+
+        at(lastRun.plus(Duration.ofDays(3)));
+        scheduler.cancelExpiredOrders();
+
+        verify(expiryService, times(2)).cancelExpiredPendingOrders();
+    }
+
+    @Test
+    void aFailedLaterCheck_isRepeatedAtTheNextRun() {
+        when(expiryService.cancelExpiredPendingOrders()).thenReturn(true)
+                .thenThrow(new IllegalStateException("database down")).thenReturn(false);
+        Instant lastRun = START.plus(WINDOW);
+        at(lastRun);
+        scheduler.cancelExpiredOrders();
+        at(lastRun.plus(Duration.ofHours(6)));
+        assertThatThrownBy(scheduler::cancelExpiredOrders).isInstanceOf(IllegalStateException.class);
+
+        at(lastRun.plus(Duration.ofHours(6)).plus(Duration.ofMinutes(5)));
+        scheduler.cancelExpiredOrders();
+
+        verify(expiryService, times(3)).cancelExpiredPendingOrders();
     }
 }

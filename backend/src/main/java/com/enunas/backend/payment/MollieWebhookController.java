@@ -1,5 +1,6 @@
 package com.enunas.backend.payment;
 
+import com.enunas.backend.order.OrderExpiryService;
 import com.enunas.backend.order.OrderService;
 import com.enunas.backend.order.ReturnRefundService;
 import com.enunas.backend.payment.alert.PaymentAlertService;
@@ -20,6 +21,7 @@ public class MollieWebhookController {
     private final PaymentRepository paymentRepository;
     private final PaymentProvider paymentProvider;
     private final OrderService orderService;
+    private final OrderExpiryService orderExpiryService;
     private final ReturnRefundService returnRefundService;
     private final PaymentAlertService paymentAlertService;
 
@@ -94,7 +96,14 @@ public class MollieWebhookController {
         }
 
         if (!details.isPaid()) {
-            log.info("Mollie webhook: payment {} not paid — no confirmation", id);
+            log.info("Mollie webhook: payment {} is {} — no confirmation", id, details.status());
+            try {
+                orderExpiryService.applyUnpaid(orderId, id, details);
+            } catch (Exception e) {
+                log.error("Mollie webhook: failed to apply status {} of payment {} to order {}: {}",
+                        details.status(), id, orderNumber, e.getMessage());
+                return ResponseEntity.internalServerError().build();
+            }
             // A payment captured earlier (e.g. since refunded) can still be charged back.
             return checkReversals(id);
         }
@@ -116,7 +125,7 @@ public class MollieWebhookController {
     }
 
     private boolean amountMismatch(Payment payment, String id, PaymentDetails details) {
-        if (payment.getAmount().compareTo(details.amount()) == 0) return false;
+        if (details.hasAmount(payment.getAmount())) return false;
         log.error("Mollie webhook: AMOUNT MISMATCH for payment {} — expected {} {}, got {} {}",
                 id, payment.getAmount(), payment.getCurrency(),
                 details.amount(), payment.getCurrency());

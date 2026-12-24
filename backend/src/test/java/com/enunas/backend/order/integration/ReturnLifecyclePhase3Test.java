@@ -341,6 +341,9 @@ class ReturnLifecyclePhase3Test extends AbstractDiscountIntegrationTest {
         assertThat(usedCount("REL60")).isEqualTo(1);
 
         jdbc.update("UPDATE orders SET created_at = now() - interval '31 minutes' WHERE id = ?", orderId);
+        // Mollie ended the payment too: since 2026-12-24 an order whose payment is still open there is kept.
+        mockPaymentStore.setProviderState(jdbc.queryForObject(
+                "SELECT transaction_id FROM payments WHERE order_id = ?", String.class, orderId), "expired", null);
         orderExpiryService.cancelExpiredPendingOrders();
 
         assertThat(orderRow(orderId).get("status")).isEqualTo("CANCELLED");
