@@ -51,13 +51,14 @@ class OrderEmailImageTest {
         new OrderConfirmationEmailListener(emailService, templates).onOrderConfirmed(new OrderConfirmationEvent(
                 "a@b.de", "EN-1", LocalDateTime.now(), items, BigDecimal.TEN, new BigDecimal("13.90"),
                 List.of(new OrderConfirmationEvent.ShippingLine("Marke A", new BigDecimal("5.00"), "EUR"),
-                        new OrderConfirmationEvent.ShippingLine("<b>Marke B</b>", new BigDecimal("8.90"), "EUR")),
+                        new OrderConfirmationEvent.ShippingLine("<b>Marke B</b>", new BigDecimal("8.90"), "EUR"),
+                        new OrderConfirmationEvent.ShippingLine("Marke C", new BigDecimal("0.00"), "EUR")),
                 null, new BigDecimal("23.90"), "EUR", ""));
 
         ArgumentCaptor<String> html = ArgumentCaptor.forClass(String.class);
         verify(emailService).sendHtmlEmail(eq("a@b.de"), any(), html.capture());
-        assertThat(html.getValue()).contains("Versand nach Marke", ">Marke A<", ">5,00 &euro;<",
-                ">&lt;b&gt;Marke B&lt;/b&gt;<", ">8,90 &euro;<");
+        assertThat(html.getValue()).contains("Versand je Marke", ">Marke A<", ">5,00 &euro;<",
+                ">&lt;b&gt;Marke B&lt;/b&gt;<", ">8,90 &euro;<", ">Kostenlos<").doesNotContain(">0,00 &euro;<");
     }
 
     private void assertImageSent() {

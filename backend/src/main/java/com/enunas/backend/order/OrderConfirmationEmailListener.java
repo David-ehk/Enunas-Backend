@@ -8,6 +8,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
+import java.math.BigDecimal;
 import java.util.Map;
 import java.util.stream.Collectors;
 
@@ -38,8 +39,7 @@ public class OrderConfirmationEmailListener {
 
             StringBuilder summary = new StringBuilder();
             summary.append(EmailTemplates.row("Zwischensumme", EmailTemplates.money(event.subtotal(), currency), false));
-            summary.append(EmailTemplates.row("Versand", event.shippingTotal() == null || event.shippingTotal().signum() == 0
-                    ? "Kostenlos" : EmailTemplates.money(event.shippingTotal(), currency), false));
+            summary.append(EmailTemplates.row("Versand", shippingCost(event.shippingTotal(), currency), false));
             if (event.discountAmount() != null && event.discountAmount().signum() > 0) {
                 summary.append(EmailTemplates.row("Rabatt", "−" + EmailTemplates.money(event.discountAmount(), currency), false));
             }
@@ -47,9 +47,9 @@ public class OrderConfirmationEmailListener {
 
             // Per-brand shipping breakdown only exists (non-empty) on a multi-brand order; the
             // address block only when the order has one. Both are optional full rows.
-            String extra = (event.shippingBreakdown().isEmpty() ? "" : EmailTemplates.table("Versand nach Marke",
+            String extra = (event.shippingBreakdown().isEmpty() ? "" : EmailTemplates.table("Versand je Marke",
                     event.shippingBreakdown().stream()
-                            .map(s -> EmailTemplates.row(s.brandName(), EmailTemplates.money(s.amount(), s.currency()), false))
+                            .map(s -> EmailTemplates.row(s.brandName(), shippingCost(s.amount(), s.currency()), false))
                             .collect(Collectors.joining())))
                     + (event.shippingAddressBlock() == null || event.shippingAddressBlock().isBlank() ? ""
                     : EmailTemplates.block("Lieferadresse", event.shippingAddressBlock()));
@@ -73,5 +73,9 @@ public class OrderConfirmationEmailListener {
             log.error("EMAIL_DELIVERY_FAILURE type=order-confirmation order={} reason={}",
                     event.orderNumber(), ex.getMessage());
         }
+    }
+
+    private static String shippingCost(BigDecimal amount, String currency) {
+        return amount == null || amount.signum() == 0 ? "Kostenlos" : EmailTemplates.money(amount, currency);
     }
 }
