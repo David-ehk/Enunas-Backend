@@ -9,6 +9,7 @@ import com.enunas.backend.discount.dto.DiscountResponseDto;
 import com.enunas.backend.discount.dto.UpdateDiscountDto;
 import com.enunas.backend.order.Order;
 import com.enunas.backend.order.OrderItem;
+import com.enunas.backend.order.OrderRepository;
 import com.enunas.backend.user.User;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -36,6 +37,7 @@ public class DiscountService {
 
     private final DiscountCodeRepository discountCodeRepository;
     private final BrandPartnerService brandPartnerService;
+    private final OrderRepository orderRepository;
 
     // ===== Admin CRUD =====
 
@@ -76,8 +78,9 @@ public class DiscountService {
     @Transactional(readOnly = true)
     public List<DiscountResponseDto> getMyDiscounts(User brandPartner) {
         BrandPartner brand = brandPartnerService.findByUser(brandPartner);
+        // ponytail: one count per code; a brand has a handful. Batch it if that changes.
         return discountCodeRepository.findByBrand_IdOrderByCreatedAtDesc(brand.getId()).stream()
-                .map(DiscountResponseDto::from)
+                .map(this::forBrand)
                 .toList();
     }
 
@@ -87,7 +90,11 @@ public class DiscountService {
         DiscountCode code = findById(id);
         verifyBrandOwnership(code, brandPartner);
         applyUpdates(code, dto);
-        return DiscountResponseDto.from(discountCodeRepository.save(code));
+        return forBrand(discountCodeRepository.save(code));
+    }
+
+    private DiscountResponseDto forBrand(DiscountCode code) {
+        return DiscountResponseDto.from(code, orderRepository.countPaidDiscountUses(code.getCode()));
     }
 
     // ===== Checkout: validate + compute shares + reserve usage =====

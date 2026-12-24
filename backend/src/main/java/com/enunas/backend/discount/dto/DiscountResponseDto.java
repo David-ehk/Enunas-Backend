@@ -27,6 +27,11 @@ public class DiscountResponseDto {
     private LocalDateTime updatedAt;
 
     public static DiscountResponseDto from(DiscountCode d) {
+        return from(d, d.getUsedCount());
+    }
+
+    /** {@code usedCount} as this reader may see it: a brand does not see uses reserved by unpaid orders. */
+    public static DiscountResponseDto from(DiscountCode d, Integer usedCount) {
         return DiscountResponseDto.builder()
                 .id(d.getId())
                 .code(d.getCode())
@@ -37,7 +42,7 @@ public class DiscountResponseDto {
                 .validFrom(d.getValidFrom())
                 .validUntil(d.getValidUntil())
                 .maxUses(d.getMaxUses())
-                .usedCount(d.getUsedCount())
+                .usedCount(usedCount)
                 .active(d.isActive())
                 .createdAt(d.getCreatedAt())
                 .updatedAt(d.getUpdatedAt())

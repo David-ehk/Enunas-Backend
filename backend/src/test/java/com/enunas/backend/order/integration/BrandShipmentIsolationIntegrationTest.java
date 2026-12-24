@@ -162,6 +162,8 @@ class BrandShipmentIsolationIntegrationTest extends AbstractDiscountIntegrationT
      * since PARTIALLY_SHIPPED is now a legitimate state to ship from — but an earlier revision
      * dropped it entirely instead of widening it, letting a brand mark items shipped on an UNPAID
      * order and fire a dispatch email for it.
+     *
+     * <p>404 since 2026-12-24 (owner decision): for the brand an unpaid order does not exist.
      */
     @Test
     void brandCannotShip_anUnpaidOrder() {
@@ -177,7 +179,7 @@ class BrandShipmentIsolationIntegrationTest extends AbstractDiscountIntegrationT
 
         ResponseEntity<Map> resp = ship(tokenA, orderId, "TRACK-A");
 
-        assertThat(resp.getStatusCode().value()).as("body: %s", resp.getBody()).isEqualTo(409);
+        assertThat(resp.getStatusCode().value()).as("body: %s", resp.getBody()).isEqualTo(404);
         assertThat(orderStatus(orderId)).isEqualTo("PENDING");
         Long shipmentRows = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM order_shipments WHERE order_id = ?", Long.class, orderId);

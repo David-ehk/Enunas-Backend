@@ -321,7 +321,7 @@ public class OrderService {
     @PreAuthorize("hasRole('BRAND_PARTNER')")
     @Transactional
     public OrderResponseDto confirmShipment(Long orderId, ShipmentConfirmationDto dto, User brandPartner) {
-        Order order = orderLock.lockFresh(orderId);
+        Order order = lockForBrand(orderId);
         BrandPartner brand = resolveOwnBrand(order, brandPartner);
         shipmentRollup.assertBrandHasActiveItems(order, brand);
 
@@ -366,7 +366,7 @@ public class OrderService {
     @PreAuthorize("hasRole('BRAND_PARTNER')")
     @Transactional
     public OrderResponseDto confirmWithdrawnNotShipped(Long orderId, User brandPartner) {
-        Order order = orderLock.lockFresh(orderId);
+        Order order = lockForBrand(orderId);
         BrandPartner brand = resolveOwnBrand(order, brandPartner);
         assertInShippingWindow(order, "Withdrawn items can only be confirmed as not shipped");
         List<OrderItem> open = openWithdrawnItems(order, brand.getId());
@@ -384,6 +384,15 @@ public class OrderService {
         log.info("BrandPartner {} confirmed withdrawn items on order {} as not shipped",
                 brandPartner.getEmail(), order.getOrderNumber());
         return toBrandScopedDto(saved, brandPartner, loadRelations(List.of(saved)));
+    }
+
+    /** For a brand, an order that was never really paid does not exist: same answer as an unknown id. */
+    private Order lockForBrand(Long orderId) {
+        Order order = orderLock.lockFresh(orderId);
+        if (!orderRepository.wasConfirmedPaid(orderId)) {
+            throw new OrderNotFoundException("Order not found with id: " + orderId);
+        }
+        return order;
     }
 
     /** This brand's withdrawn items still waiting for its answer. */
@@ -413,7 +422,7 @@ public class OrderService {
     @PreAuthorize("hasRole('BRAND_PARTNER')")
     @Transactional
     public OrderResponseDto reportShippingProblem(Long orderId, ShippingProblemDto dto, User brandPartner) {
-        Order order = orderLock.lockFresh(orderId);
+        Order order = lockForBrand(orderId);
         BrandPartner brand = resolveOwnBrand(order, brandPartner);
         shipmentRollup.assertBrandHasActiveItems(order, brand);
 

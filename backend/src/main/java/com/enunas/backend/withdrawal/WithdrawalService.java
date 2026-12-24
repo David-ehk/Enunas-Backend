@@ -98,6 +98,8 @@ public class WithdrawalService {
         List<String> returnNumbers = delivered.isEmpty() ? List.of()
                 : orderService.requestWithdrawalReturns(order, delivered);
 
+        // paidAt is also set for late money on an expired order. The brand never got such an order: no mail.
+        boolean brandKnowsOrder = orderRepository.wasConfirmedPaid(order.getId());
         List<WithdrawalReceivedEvent.Line> lines = new ArrayList<>();
         for (OrderItem i : order.getItems()) {
             if (!ids.contains(i.getId())) continue;
@@ -105,7 +107,7 @@ public class WithdrawalService {
             var brand = i.getVariant().getProduct().getBrand();
             lines.add(new WithdrawalReceivedEvent.Line(i.getProductSnapshotName() + " (" + i.getVariantSnapshotColor()
                     + ", " + i.getVariantSnapshotSize() + ") × " + i.getQuantity(),
-                    brand.getBrandName(), brand.notificationEmail(), status));
+                    brand.getBrandName(), brandKnowsOrder ? brand.notificationEmail() : null, status));
         }
         eventPublisher.publishEvent(new WithdrawalReceivedEvent(
                 order.getBuyer().getEmail(), order.getOrderNumber(), now, lines));

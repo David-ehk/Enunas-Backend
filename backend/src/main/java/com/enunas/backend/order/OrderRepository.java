@@ -20,6 +20,21 @@ import java.util.Optional;
 @Repository
 public interface OrderRepository extends JpaRepository<Order, Long> {
 
+    /**
+     * JPQL condition on {@code o}: the order was really confirmed as paid once, whatever happened to it
+     * later. The one rule for everything a brand may see. PENDING was never paid and every status after
+     * it can only be reached through PAID, except CANCELLED: there the ORDER_PAYMENT booking decides. It
+     * is written in the same transaction as PAID and is append-only. {@code paidAt} would not do: it is
+     * also set when money arrives for an order that is over or sold out.
+     */
+    String CONFIRMED_PAID = """
+            (o.status NOT IN (com.enunas.backend.order.OrderStatus.PENDING,
+                              com.enunas.backend.order.OrderStatus.CANCELLED)
+             OR (o.status = com.enunas.backend.order.OrderStatus.CANCELLED
+                 AND EXISTS (SELECT 1 FROM LedgerEntry l WHERE l.orderId = o.id
+                     AND l.entryType = com.enunas.backend.ledger.LedgerEntryType.ORDER_PAYMENT)))
+            """;
+
     Page<Order> findByBuyerOrderByCreatedAtDesc(User buyer, Pageable pageable);
 
     /**
@@ -37,12 +52,21 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 
     Page<Order> findByStatus(OrderStatus status, Pageable pageable);
 
+    /** Only orders the brand may see, see {@link #CONFIRMED_PAID}. */
     @Query("SELECT DISTINCT o FROM Order o " +
             "JOIN o.items i " +
             "JOIN i.variant v " +
             "JOIN v.product p " +
-            "WHERE p.creator.id = :creatorId")
+            "WHERE p.creator.id = :creatorId AND " + CONFIRMED_PAID)
     Page<Order> findByBrandPartnerCreatorId(@Param("creatorId") Long creatorId, Pageable pageable);
+
+    @Query("SELECT COUNT(o) > 0 FROM Order o WHERE o.id = :id AND " + CONFIRMED_PAID)
+    boolean wasConfirmedPaid(@Param("id") Long id);
+
+    /** How often a code was used by paid orders and not given back by a cancellation or refund. */
+    @Query("SELECT COUNT(o) FROM Order o WHERE o.discountCode = :code AND o.discountUsageReleased = false AND "
+            + CONFIRMED_PAID)
+    int countPaidDiscountUses(@Param("code") String code);
 
     /** Left join: an order without a payment row must still expire. */
     @Query("SELECT new com.enunas.backend.order.UnpaidOrder(o.id, o.orderNumber, p.transactionId, p.amount)"
