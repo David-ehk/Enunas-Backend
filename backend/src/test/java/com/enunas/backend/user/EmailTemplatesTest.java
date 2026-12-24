@@ -111,7 +111,16 @@ class EmailTemplatesTest {
             if (previewDir != null) {
                 Files.createDirectories(Path.of(previewDir));
                 Files.writeString(Path.of(previewDir, sample.getKey() + ".html"), html);
+                Files.writeString(Path.of(previewDir, sample.getKey() + ".txt"), PlainText.of(html));
             }
+        }
+    }
+
+    @Test
+    void plainTextOfEveryMailHasNoMarkupLeft() {
+        for (var sample : samples().entrySet()) {
+            assertThat(PlainText.of(templates.render(sample.getKey(), sample.getValue()))).as(sample.getKey())
+                    .contains("enunas.com/datenschutzerklaerung").doesNotContainPattern("[<>]|\\{\\{|&\\w+;|cid:|\u034F");
         }
     }
 
