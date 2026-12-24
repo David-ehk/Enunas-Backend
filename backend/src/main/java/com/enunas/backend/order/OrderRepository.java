@@ -92,23 +92,19 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
      * True while this buyer has an order neither side is finished with — the gate on erasing their
      * account (DSGVO Art. 17(3)(e): processing still needed to exercise or defend legal claims).
      *
-     * <p>Settled means CANCELLED, REFUNDED, or DELIVERED with the 14-day Widerruf window closed.
-     * Everything else counts as in flight, which is deliberately wider than "unpaid or unshipped":
-     * a RETURN_REQUESTED order needs the customer's identity to refund against, and a DELIVERED
-     * one still inside its return window can become that at any moment. A null deliveredAt is
-     * treated as still open rather than assumed old.
+     * <p>Settled means CANCELLED, REFUNDED or DELIVERED. Everything else counts as in flight, which is
+     * deliberately wider than "unpaid or unshipped": a RETURN_REQUESTED order needs the customer's
+     * identity to refund against. A DELIVERED order is only settled once its withdrawal period is over;
+     * holidays make that a rule for {@link Order#isWithdrawalPeriodOver}, so the caller checks it.
      */
     @Query("""
             SELECT COUNT(o) > 0 FROM Order o
             WHERE o.buyer = :buyer
               AND o.status <> com.enunas.backend.order.OrderStatus.CANCELLED
               AND o.status <> com.enunas.backend.order.OrderStatus.REFUNDED
-              AND NOT (o.status = com.enunas.backend.order.OrderStatus.DELIVERED
-                       AND o.deliveredAt IS NOT NULL
-                       AND o.deliveredAt <= :returnWindowClosedBefore)
+              AND o.status <> com.enunas.backend.order.OrderStatus.DELIVERED
             """)
-    boolean hasUnsettledOrders(@Param("buyer") User buyer,
-                               @Param("returnWindowClosedBefore") LocalDateTime returnWindowClosedBefore);
+    boolean hasUnsettledOrders(@Param("buyer") User buyer);
 
     /**
      * Powers the customer-facing BESTELLUNGEN/AUSGEGEBEN tiles (GET /customer/me) — computed on

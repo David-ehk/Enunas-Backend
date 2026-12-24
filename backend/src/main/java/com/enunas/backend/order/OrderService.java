@@ -41,6 +41,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import com.enunas.backend.withdrawal.WithdrawalDeclarationRepository;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -173,19 +174,12 @@ public class OrderService {
                     "Return can only be requested for DELIVERED orders. Current status: " + order.getStatus());
         }
 
-        // 14-day Widerruf window (§355 BGB), anchored on delivered_at — NOT order creation date and
-        // NOT carrier delivery, since delivered_at itself is admin-set (see Order.deliveredAt). This
-        // is a simplified gate on the return REQUEST, not a full compliance calculation (e.g. it
-        // does not special-case weekends/holidays) — confirm the edge cases with counsel before
-        // relying on it as the sole enforcement. A null deliveredAt (should not happen going
-        // forward; defensive only) is treated as no time limit rather than blocking everyone.
-        if (enforceReturnWindow && order.getDeliveredAt() != null) {
-            LocalDateTime deadline = order.withdrawalDeadline();
-            if (LocalDateTime.now().isAfter(deadline)) {
-                throw new IllegalStateException(
-                        "The 14-day Widerruf window for this order expired on " + deadline
-                                + ". Contact support about a goodwill return.");
-            }
+        // Withdrawal period (§ 355 BGB), see WithdrawalPeriod. A null deliveredAt (should not happen
+        // going forward; defensive only) means no time limit rather than blocking everyone.
+        if (enforceReturnWindow && order.isWithdrawalPeriodOver(Instant.now())) {
+            throw new IllegalStateException(
+                    "The 14-day Widerruf window for this order expired on " + order.withdrawalDeadline()
+                            + ". Contact support about a goodwill return.");
         }
 
         // Which items, and how many units of each? (null orderItemId = the whole order's remaining

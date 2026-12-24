@@ -23,7 +23,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -36,10 +36,6 @@ public class CustomerService {
 
     /** A customer who has never completed an order — what the batch stats query returns no row for. */
     private static final CustomerOrderStatsDto NO_ORDERS = new CustomerOrderStatsDto(0L, BigDecimal.ZERO);
-
-    /** §355 BGB Widerruf window — an order delivered less than this long ago can still become a
-     *  return, so the account behind it is not finished with. Mirrors OrderService's own guard. */
-    private static final int RETURN_WINDOW_DAYS = 14;
 
     private final CustomerRepository customerRepository;
     private final OrderItemRepository orderItemRepository;
@@ -138,7 +134,7 @@ public class CustomerService {
     public void eraseMyAccount(User user) {
         Customer customer = findByUser(user);
 
-        if (orderRepository.hasUnsettledOrders(user, LocalDateTime.now().minusDays(RETURN_WINDOW_DAYS))) {
+        if (orderRepository.hasUnsettledOrders(user) || hasOpenWithdrawalPeriod(user)) {
             throw new IllegalStateException(
                     "Dein Konto kann nicht gelöscht werden, solange noch Bestellungen offen sind. "
                     + "Bitte warte, bis sie abgeschlossen, storniert oder erstattet sind.");
@@ -170,6 +166,13 @@ public class CustomerService {
 
         log.info("ACCOUNT_ERASED userId={} customerId={} — profile, addresses and OAuth links removed;"
                 + " order history retained per §257 HGB", user.getId(), customer.getId());
+    }
+
+    /** A delivered order can still become a return, so the account behind it is not finished with. */
+    private boolean hasOpenWithdrawalPeriod(User user) {
+        Instant now = Instant.now();
+        return orderRepository.findByBuyer_IdAndStatusInOrderByCreatedAtAscIdAsc(user.getId(), List.of(OrderStatus.DELIVERED))
+                .stream().anyMatch(order -> !order.isWithdrawalPeriodOver(now));
     }
 
     /** Clears every field on the profile that identifies or describes a person. Collections are

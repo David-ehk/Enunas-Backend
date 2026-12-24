@@ -15,8 +15,9 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-// Fixtures log in several times per test from one IP; keep login out of the way.
-@TestPropertySource(properties = {"app.rate-limit.enabled=true", "app.rate-limit.rules.login.limit=1000"})
+// Fixtures log in and order several times per test from one IP; keep those limits out of the way.
+@TestPropertySource(properties = {"app.rate-limit.enabled=true", "app.rate-limit.rules.login.limit=1000",
+        "app.rate-limit.rules.checkout.limit=1000"})
 @SuppressWarnings({"rawtypes", "unchecked"})
 class WithdrawalLookupIntegrationTest extends AbstractReturnRefundIntegrationTest {
 
@@ -74,9 +75,9 @@ class WithdrawalLookupIntegrationTest extends AbstractReturnRefundIntegrationTes
     }
 
     @Test
-    void deliveredFifteenDaysAgo_deadlinePassed() {
+    void deliveredThirtyDaysAgo_deadlinePassed() {
         ReturnFixture f = deliveredOrder(null);
-        jdbc.update("UPDATE orders SET delivered_at = now() - interval '15 days' WHERE id = ?", f.orderId());
+        jdbc.update("UPDATE orders SET delivered_at = now() - interval '30 days' WHERE id = ?", f.orderId());
         ResponseEntity<Map> r = lookup("198.51.100.4", numberOf(f.orderId()), "customer@it.local");
 
         Map a1 = item(r, f.a1());
@@ -87,15 +88,29 @@ class WithdrawalLookupIntegrationTest extends AbstractReturnRefundIntegrationTes
     }
 
     @Test
+    void onDay14_stillWithdrawable_whateverTheTimeOfDelivery() {
+        ReturnFixture f = deliveredOrder(null);
+        ZoneId berlin = ZoneId.of("Europe/Berlin");
+        jdbc.update("UPDATE orders SET delivered_at = ? WHERE id = ?", java.time.LocalDateTime.ofInstant(
+                LocalDate.now(berlin).minusDays(14).atStartOfDay(berlin).toInstant(), java.time.ZoneOffset.UTC),
+                f.orderId());
+
+        assertThat(item(lookup("198.51.100.8", numberOf(f.orderId()), "customer@it.local"), f.a1())
+                .get("withdrawable")).isEqualTo(true);
+    }
+
+    @Test
     void deliveredPartiallyReturned_stillWithdrawable_fullyReturned_alreadyReturned() {
         ReturnFixture f = deliveredOrder(null);
         requestReturn(f.customerToken(), f.orderId(), f.a1(), 1);   // 1 of 2 units
         requestReturn(f.customerToken(), f.orderId(), f.a2(), null); // all units
+        // Fixed, so that no weekend or holiday moves the end: Monday, 2 March 2099.
+        jdbc.update("UPDATE orders SET delivered_at = '2099-03-02 12:00' WHERE id = ?", f.orderId());
         ResponseEntity<Map> r = lookup("198.51.100.5", numberOf(f.orderId()), "customer@it.local");
 
         assertThat(item(r, f.a1()).get("withdrawable")).isEqualTo(true);
         assertThat(item(r, f.a2()).get("reasonNotWithdrawable")).isEqualTo("ALREADY_RETURNED");
-        assertThat(item(r, f.b1()).get("deadline")).isEqualTo(LocalDate.now(ZoneId.of("Europe/Berlin")).plusDays(14).toString());
+        assertThat(item(r, f.b1()).get("deadline")).isEqualTo("2099-03-16");
     }
 
     @Test

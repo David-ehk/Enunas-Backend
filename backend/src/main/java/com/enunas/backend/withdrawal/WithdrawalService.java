@@ -31,9 +31,6 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
-import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.HexFormat;
@@ -46,9 +43,6 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class WithdrawalService {
-
-    private static final ZoneId BERLIN = ZoneId.of("Europe/Berlin");
-    private static final ZoneId UTC = ZoneId.of("UTC");
 
     static final String NOT_FOUND = "Bestellung nicht gefunden.";
     static final String NOT_PAID = "Diese Bestellung ist noch nicht bezahlt.";
@@ -200,10 +194,7 @@ public class WithdrawalService {
         Long orderId = order.getId();
         Set<Long> withdrawn = declarationRepository.findWithdrawnItemIds(orderId);
         Map<Long, Integer> returned = returnOrderRepository.returnedUnits(orderId);
-        LocalDateTime deadline = order.withdrawalDeadline();
-        LocalDate deadlineDay = deadline == null ? null
-                : deadline.atZone(UTC).withZoneSameInstant(BERLIN).toLocalDate();
-        boolean passed = deadline != null && LocalDateTime.now().isAfter(deadline);
+        boolean passed = order.isWithdrawalPeriodOver(Instant.now());
 
         return order.getItems().stream().map(i -> {
             Status status = !orderShipmentRepository.brandShipped(orderId, i.getBrandId()) ? Status.NOT_SHIPPED
@@ -211,7 +202,7 @@ public class WithdrawalService {
             Reason reason = reasonFor(i, withdrawn, returned, passed);
             return new WithdrawalItemDto(i.getId(), i.getProductSnapshotName(), i.getBrandSnapshotName(),
                     i.getVariantSnapshotSize(), i.getVariantSnapshotColor(), i.getQuantity(), status,
-                    deadlineDay, reason == null, reason);
+                    order.withdrawalDeadline(), reason == null, reason);
         }).toList();
     }
 

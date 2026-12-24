@@ -123,6 +123,26 @@ class AccountErasureIntegrationTest extends AbstractDiscountIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT enabled FROM users WHERE id = ?", Boolean.class, uid)).isTrue();
     }
 
+    @Test
+    void erasure_ofADeliveredOrder_waitsForTheEndOfTheWithdrawalPeriod() {
+        var brand = seedBrand("Acme", "acme", "0.15");
+        seedCustomer();
+        String customerToken = login("customer@it.local", "Customer123!");
+        long listing = seedListing(brand.brand(), brand.user(), "50.00", 5);
+        long oid = orderId(postOrder(customerToken, null, List.of(item(listing, 1))));
+        confirmPaid(oid);
+
+        // Day 14 lasts until midnight in Berlin, whatever the time of delivery.
+        java.time.ZoneId berlin = java.time.ZoneId.of("Europe/Berlin");
+        jdbc.update("UPDATE orders SET status = 'DELIVERED', delivered_at = ? WHERE id = ?",
+                java.time.LocalDateTime.ofInstant(java.time.LocalDate.now(berlin).minusDays(14)
+                        .atStartOfDay(berlin).toInstant(), java.time.ZoneOffset.UTC), oid);
+        assertThat(erase(customerToken).getStatusCode().value()).isEqualTo(409);
+
+        jdbc.update("UPDATE orders SET delivered_at = now() - interval '30 days' WHERE id = ?", oid);
+        assertThat(erase(customerToken).getStatusCode().value()).isEqualTo(204);
+    }
+
     /** Saved addresses are a live convenience copy, not part of the retained record. */
     @SuppressWarnings("unchecked")
     @Test

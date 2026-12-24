@@ -128,9 +128,31 @@ class ReturnLifecyclePhase3Test extends AbstractDiscountIntegrationTest {
 
         long orderId = orderId(postOrder(customerToken, null, List.of(item(listingA, 1))));
         deliver(orderId, brandAToken, adminToken);
-        backdateDelivery(orderId, 15); // past the 14-day window
+        backdateDelivery(orderId, 30); // past the window, however many holidays follow day 14
 
         assertThat(requestReturn(customerToken, orderId).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+    }
+
+    @Test
+    @DisplayName("On day 14 a return is accepted until midnight in Berlin, whatever the time of delivery")
+    void returnOnDay14IsAccepted() {
+        BrandFixture a = brandWithReturnWarehouse("BrandA", "brand-a");
+        seedAdmin();
+        seedCustomer();
+        long listingA = seedListing(a.brand(), a.user(), "100.00", 5);
+
+        String customerToken = login("customer@it.local", "Customer123!");
+        String adminToken = login("admin@it.local", "Admin123!");
+        String brandAToken = login("brand-a@it.local", "Brand123!");
+
+        long orderId = orderId(postOrder(customerToken, null, List.of(item(listingA, 1))));
+        deliver(orderId, brandAToken, adminToken);
+        java.time.ZoneId berlin = java.time.ZoneId.of("Europe/Berlin");
+        jdbc.update("UPDATE orders SET delivered_at = ? WHERE id = ?", java.time.LocalDateTime.ofInstant(
+                java.time.LocalDate.now(berlin).minusDays(14).atStartOfDay(berlin).toInstant(),
+                java.time.ZoneOffset.UTC), orderId);
+
+        assertThat(requestReturn(customerToken, orderId).getStatusCode().is2xxSuccessful()).isTrue();
     }
 
     @Test

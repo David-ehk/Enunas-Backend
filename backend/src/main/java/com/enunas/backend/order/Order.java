@@ -1,10 +1,13 @@
 package com.enunas.backend.order;
 
+import com.enunas.backend.business.shared.BerlinMonths;
 import com.enunas.backend.user.User;
 import jakarta.persistence.*;
 import lombok.*;
 
 import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -110,9 +113,14 @@ public class Order {
 
     private String cancelledByAdminEmail;
 
-    /** End of the 14-day Widerruf window, anchored on {@code deliveredAt}; null until delivered. */
-    public LocalDateTime withdrawalDeadline() {
-        return deliveredAt == null ? null : deliveredAt.plusDays(14);
+    /** Last day of the withdrawal period (Berlin), see {@link WithdrawalPeriod}; null until delivered. */
+    public LocalDate withdrawalDeadline() {
+        return deliveredAt == null ? null : WithdrawalPeriod.lastDay(deliveredAt);
+    }
+
+    /** False until delivered: the period starts when the last parcel has arrived. */
+    public boolean isWithdrawalPeriodOver(Instant now) {
+        return deliveredAt != null && LocalDate.ofInstant(now, BerlinMonths.BERLIN).isAfter(withdrawalDeadline());
     }
 
     /** Mollie refund id when this cancellation refunded a captured payment. Null otherwise. */
@@ -142,9 +150,9 @@ public class Order {
 
     /**
      * Set once, the moment this order first reaches DELIVERED (the only path in:
-     * SHIPPED → DELIVERED via {@code OrderService.updateOrderStatus}). Anchors the 14-day Widerruf
-     * window in {@code OrderService.requestReturn} — NOT carrier delivery confirmation, since
-     * DELIVERED itself is admin-set, not carrier-fed.
+     * SHIPPED → DELIVERED via {@code OrderService.updateOrderStatus}). Starts the withdrawal
+     * period, which runs from the LAST parcel: SHIPPED needs every brand's parcel, and the admin
+     * sets DELIVERED once all of them have arrived. There is no date per parcel and no carrier feed.
      */
     private LocalDateTime deliveredAt;
 

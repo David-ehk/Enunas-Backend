@@ -24,7 +24,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
-@TestPropertySource(properties = {"app.rate-limit.enabled=true", "app.rate-limit.rules.login.limit=1000"})
+@TestPropertySource(properties = {"app.rate-limit.enabled=true", "app.rate-limit.rules.login.limit=1000",
+        "app.rate-limit.rules.checkout.limit=1000"})
 @SuppressWarnings({"rawtypes", "unchecked"})
 class WithdrawalSubmitIntegrationTest extends AbstractReturnRefundIntegrationTest {
 
@@ -120,7 +121,7 @@ class WithdrawalSubmitIntegrationTest extends AbstractReturnRefundIntegrationTes
     @Test
     void deadlinePassed_is409() {
         ReturnFixture f = deliveredOrder(null);
-        jdbc.update("UPDATE orders SET delivered_at = now() - interval '15 days' WHERE id = ?", f.orderId());
+        jdbc.update("UPDATE orders SET delivered_at = now() - interval '30 days' WHERE id = ?", f.orderId());
         ResponseEntity<Map> r = submit("203.0.113.4", f.orderId(), List.of(f.a1()));
 
         assertThat(r.getStatusCode().value()).isEqualTo(409);
