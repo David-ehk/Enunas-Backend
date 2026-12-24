@@ -41,7 +41,7 @@ class OrderEmailImageTest {
     @Test
     void shippingConfirmationShowsTheProductImage() {
         new ShipmentConfirmedEmailListener(emailService, templates).onShipmentConfirmed(new ShipmentConfirmedEvent(
-                "a@b.de", "EN-1", "Marke", "DHL", "123", null, items));
+                "a@b.de", "EN-1", "Marke", "DHL", "123", null, false, items));
 
         assertImageSent();
     }

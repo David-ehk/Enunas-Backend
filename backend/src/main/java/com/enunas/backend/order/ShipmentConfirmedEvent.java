@@ -15,6 +15,8 @@ public record ShipmentConfirmedEvent(
         String carrier,
         String trackingNumber,
         String note,
+        // Something of the order still has to be shipped, so this parcel is only a part of it.
+        boolean moreToShip,
         // The order's line items belonging to THIS brand — already filtered by the publisher, so
         // the listener never sees another brand's articles. Without it the mail can only say "the
         // articles from X", which on a multi-brand order leaves the customer guessing which of

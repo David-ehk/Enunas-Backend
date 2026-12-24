@@ -351,7 +351,8 @@ public class OrderService {
 
         // Best-effort shipment-notification email, dispatched AFTER_COMMIT — never blocks/rolls
         // back the already-committed shipment record.
-        publishShipmentConfirmed(order, brand, dto.getCarrier(), dto.getTrackingNumber(), dto.getNote(), withdrawn);
+        publishShipmentConfirmed(order, brand, dto.getCarrier(), dto.getTrackingNumber(), dto.getNote(), withdrawn,
+                somethingLeftToShip(order));
 
         log.info("BrandPartner {} confirmed shipment for their items on order {} via {}",
                 brandPartner.getEmail(), order.getOrderNumber(), dto.getCarrier());
@@ -390,6 +391,13 @@ public class OrderService {
         if (orderShipmentRepository.brandShipped(order.getId(), brandId)) return List.of();
         Set<Long> withdrawn = withdrawalRepository.findWithdrawnItemIds(order.getId());
         return order.shippableItemsOf(brandId).stream().filter(i -> withdrawn.contains(i.getId())).toList();
+    }
+
+    /** A brand that has not shipped still holds items that are neither cancelled nor withdrawn. */
+    private boolean somethingLeftToShip(Order order) {
+        return shipmentRollup.brandsOnOrder(order).keySet().stream()
+                .filter(brandId -> !orderShipmentRepository.brandShipped(order.getId(), brandId))
+                .anyMatch(brandId -> openWithdrawnItems(order, brandId).size() < order.shippableItemsOf(brandId).size());
     }
 
     private List<OrderItemLine> emailLines(List<OrderItem> items) {
@@ -451,7 +459,7 @@ public class OrderService {
      */
     private void publishShipmentConfirmed(Order order, BrandPartner brand,
                                           String carrier, String trackingNumber, String note,
-                                          List<OrderItem> withdrawn) {
+                                          List<OrderItem> withdrawn, boolean moreToShip) {
         if (!withdrawn.isEmpty()) {
             BrandReturnAddress address = BrandReturnAddress.of(brand);
             eventPublisher.publishEvent(new WithdrawnItemsShippedEvent(
@@ -469,6 +477,7 @@ public class OrderService {
                 carrier,
                 trackingNumber,
                 note,
+                moreToShip,
                 // Only THIS brand's articles: the mail describes one parcel, and listing the whole
                 // order would tell the customer that items still sitting at another brand are on
                 // their way.
@@ -1367,7 +1376,7 @@ public class OrderService {
                 // its dispatch mail from confirmShipment and must not be told a second time; a
                 // brand force-shipped here has had no mail at all, which is the gap this closes.
                 publishShipmentConfirmed(order, entry.getValue(),
-                        shipment.getCarrier(), shipment.getTrackingNumber(), null, withdrawn);
+                        shipment.getCarrier(), shipment.getTrackingNumber(), null, withdrawn, false);
             }
         }
     }

@@ -35,18 +35,15 @@ public class ShipmentConfirmedEmailListener {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onShipmentConfirmed(ShipmentConfirmedEvent event) {
         try {
-            // Deliberately worded as a PART of the order, not the whole thing: on a multi-brand
-            // order each brand ships its own parcel and triggers its own email, so "Deine
-            // Bestellung ist unterwegs" would claim more than has actually shipped, and the
-            // tracking number would only ever cover this one brand's parcel.
+            // Each brand ships its own parcel and triggers its own email. While something still has
+            // to be shipped the mail must say "part", or it would claim more than has shipped; once
+            // nothing is left it must not, or the customer waits for another parcel.
             String brand = event.brandName();
-            String subject = brand != null
-                    ? "Teilsendung deiner Bestellung " + event.orderNumber() + " von " + brand + " ist unterwegs"
-                    : "Teilsendung deiner Bestellung " + event.orderNumber() + " ist unterwegs";
-            String intro = brand != null
-                    ? "Ein Teil deiner Bestellung ist unterwegs — die Artikel von <strong>"
-                            + HtmlUtils.htmlEscape(brand) + "</strong>. Bestellung <strong>"
-                    : "Ein Teil deiner Bestellung ist unterwegs. Bestellung <strong>";
+            String subject = (event.moreToShip() ? "Teilsendung deiner Bestellung " : "Deine Bestellung ")
+                    + event.orderNumber() + (brand != null ? " von " + brand : "") + " ist unterwegs";
+            String intro = (event.moreToShip() ? "Ein Teil deiner Bestellung" : "Deine Bestellung") + " ist unterwegs"
+                    + (brand != null ? " — die Artikel von <strong>" + HtmlUtils.htmlEscape(brand) + "</strong>" : "")
+                    + ". Bestellung <strong>";
             intro += HtmlUtils.htmlEscape(event.orderNumber()) + "</strong>.";
 
             String items = event.items() == null ? "" : event.items().stream()
@@ -63,7 +60,7 @@ public class ShipmentConfirmedEmailListener {
                 info.append(EmailTemplates.row("Versanddienstleister", event.carrier(), false));
             }
             info.append(EmailTemplates.row("Sendungsnummer",
-                    hasTracking ? event.trackingNumber() : "Für diese Teilsendung liegt uns keine Nummer vor.", false));
+                    hasTracking ? event.trackingNumber() : "Für dieses Paket liegt uns keine Nummer vor.", false));
             if (event.note() != null && !event.note().isBlank()) {
                 info.append(EmailTemplates.row("Hinweis", event.note(), false));
             }
