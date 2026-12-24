@@ -19,13 +19,10 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /**
@@ -61,11 +58,13 @@ public class OrderExpiryService {
     private final DiscountService discountService;
     private final Clock clock;
 
-    /** Provider payment id → last question to Mollie. In memory: after a restart every open order is asked once. */
-    private final Map<String, Asked> lastAsked = new ConcurrentHashMap<>();
+    // Two rules, two records, both provider payment id → time and in memory: after a restart every open
+    // order is asked once. Kept apart so that a customer's check can never delay the job.
 
-    /** {@code handled} is false until Mollie's answer was applied, so a failed attempt never holds up the job. */
-    private record Asked(Instant at, boolean handled) {}
+    /** Written after Mollie's answer was applied, so the job repeats a failed attempt on its next run. */
+    private final Map<String, Instant> handledByJob = new ConcurrentHashMap<>();
+    /** Written before Mollie is asked, so parallel requests and failed calls count too. */
+    private final Map<String, Instant> checkedByCustomer = new ConcurrentHashMap<>();
 
     /**
      * Asks Mollie about every order unpaid for more than 30 minutes and acts on the answer. Run by
@@ -83,8 +82,9 @@ public class OrderExpiryService {
                 if (order.transactionId() == null) {
                     // The customer never got a payment page for this order.
                     cancel(order.orderId(), null, "payment not confirmed within " + EXPIRY_MINUTES + " minutes");
-                } else {
-                    settle(order, asked -> jobMayAsk(order, asked));
+                } else if (isOver(handledByJob.get(order.transactionId()), RECHECK_INTERVAL)) {
+                    settle(order);
+                    handledByJob.put(order.transactionId(), clock.instant());
                 }
             } catch (Exception e) {
                 // Never cancel on doubt: Mollie unreachable or throttling says nothing about the payment.
@@ -106,50 +106,42 @@ public class OrderExpiryService {
         if (stored.getStatus() != OrderStatus.PENDING || stored.getMolliePaymentId() == null) return stored;
         try {
             UnpaidOrder order = orderRepository.findUnpaid(OrderStatus.PENDING, orderId).orElse(null);
-            boolean asked = order != null && settle(order, last -> isOlderThan(last, CUSTOMER_CHECK_INTERVAL));
-            return asked ? orderService.getMyOrderById(orderId, buyer) : stored;
+            if (order == null || !claimCustomerCheck(order.transactionId())) return stored;
+            settle(order);
+            return orderService.getMyOrderById(orderId, buyer);
         } catch (Exception e) {
             log.warn("Payment check: order {} answered as stored: {}", stored.getOrderNumber(), e.getMessage());
             return stored;
         }
     }
 
-    /** @return false when {@code mayAsk} refused, so Mollie was not asked */
-    private boolean settle(UnpaidOrder order, Predicate<Asked> mayAsk) {
-        Asked claim = claim(order.transactionId(), mayAsk);
-        if (claim == null) return false;
+    private void settle(UnpaidOrder order) {
         PaymentDetails details = paymentProvider.getPaymentDetails(order.transactionId());
+        if (details.isPaid()) {
+            // Normal once in a while. On every order it means that Mollie's webhooks do not reach us.
+            log.warn("Order {} was paid at Mollie but no webhook confirmed it", order.orderNumber());
+        }
         apply(order.orderId(), order.transactionId(), order.amount(), details);
-        lastAsked.replace(order.transactionId(), claim, new Asked(claim.at(), true));
-        return true;
     }
 
-    /** Taken before the call, so parallel requests and failed calls count too. Null when refused. */
-    private Asked claim(String transactionId, Predicate<Asked> mayAsk) {
-        Asked last = lastAsked.get(transactionId);
-        if (last != null && !mayAsk.test(last)) return null;
-        Asked claim = new Asked(clock.instant(), false);
-        boolean won = last == null
-                ? lastAsked.putIfAbsent(transactionId, claim) == null
-                : lastAsked.replace(transactionId, last, claim);
-        return won ? claim : null;
+    /** @return false when the customer's last check was less than a minute ago, or a parallel one won */
+    private boolean claimCustomerCheck(String transactionId) {
+        Instant last = checkedByCustomer.get(transactionId);
+        if (!isOver(last, CUSTOMER_CHECK_INTERVAL)) return false;
+        Instant now = clock.instant();
+        return last == null
+                ? checkedByCustomer.putIfAbsent(transactionId, now) == null
+                : checkedByCustomer.replace(transactionId, last, now);
     }
 
-    /** A customer's early look does not replace the job's first one, 30 minutes after the order. */
-    private boolean jobMayAsk(UnpaidOrder order, Asked last) {
-        Instant firstLook = order.createdAt().plusMinutes(EXPIRY_MINUTES).atZone(ZoneId.systemDefault()).toInstant();
-        return !last.handled() || last.at().isBefore(firstLook) || isOlderThan(last, RECHECK_INTERVAL);
+    private boolean isOver(Instant last, Duration interval) {
+        return last == null || !clock.instant().isBefore(last.plus(interval));
     }
 
-    private boolean isOlderThan(Asked last, Duration interval) {
-        return !clock.instant().isBefore(last.at().plus(interval));
-    }
-
-    /** Keeps the map small. Entries younger than a minute stay: they still limit the customer's check. */
+    /** Keeps both maps small. */
     private void forgetSettled(List<UnpaidOrder> unpaid) {
-        Set<String> open = unpaid.stream().map(UnpaidOrder::transactionId).collect(Collectors.toSet());
-        lastAsked.entrySet().removeIf(e -> !open.contains(e.getKey())
-                && isOlderThan(e.getValue(), CUSTOMER_CHECK_INTERVAL));
+        handledByJob.keySet().retainAll(unpaid.stream().map(UnpaidOrder::transactionId).collect(Collectors.toSet()));
+        checkedByCustomer.values().removeIf(last -> isOver(last, CUSTOMER_CHECK_INTERVAL));
     }
 
     /**

@@ -9,9 +9,12 @@ import com.enunas.backend.payment.RefundCommand;
 import com.enunas.backend.user.EmailService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -50,6 +53,7 @@ import static org.mockito.Mockito.verify;
  * Mollie decides when an unpaid order is over, not our 30 minutes: a bank transfer takes days. The job
  * asks Mollie and the webhook reports the same facts, so both must lead to one outcome, once.
  */
+@ExtendWith(OutputCaptureExtension.class)
 class BankTransferOrderIntegrationTest extends AbstractDiscountIntegrationTest {
 
     private static final String WAITING = "wartet auf deine Überweisung";
@@ -399,6 +403,43 @@ class BankTransferOrderIntegrationTest extends AbstractDiscountIntegrationTest {
         runJobAfter(oid, Duration.ofMinutes(31));
 
         assertThat(awaiting(customerToken, "/orders/" + oid)).isEqualTo(true);
+    }
+
+    /** The job keeps its own six hours: a customer who looks in between must not push its next question back. */
+    @Test
+    void customerCheck_betweenTwoJobRuns_doesNotDelayTheSecondOne() {
+        long oid = placeOrder(null);
+        provider(oid, "open", "banktransfer");
+        backdate(oid, Duration.ofMinutes(31));
+        Instant start = Instant.now();
+        doReturn(start).when(clock).instant();
+        orderExpiryService.cancelExpiredPendingOrders();
+
+        doReturn(start.plus(Duration.ofMinutes(10))).when(clock).instant();
+        check(customerToken, oid);
+        verify(paymentProvider, times(2)).getPaymentDetails(paymentId(oid));
+        provider(oid, "paid", "banktransfer"); // and its webhook gets lost
+
+        doReturn(start.plus(Duration.ofHours(6))).when(clock).instant();
+        orderExpiryService.cancelExpiredPendingOrders();
+
+        assertThat(status(oid)).isEqualTo("PAID");
+    }
+
+    /** Job and customer check hide a wrong webhook address, so the log has to say it. */
+    @Test
+    void paidWithoutAWebhook_isWarnedAbout_whetherJobOrCustomerFindsIt(CapturedOutput log) {
+        for (boolean byJob : new boolean[]{true, false}) {
+            long oid = placeOrder(null);
+            provider(oid, "paid", "creditcard");
+            if (byJob) runJobAfter(oid, Duration.ofMinutes(31));
+            else check(customerToken, oid);
+
+            assertThat(status(oid)).isEqualTo("PAID");
+            assertThat(log.getAll().lines().filter(l -> l.contains("WARN")
+                    && l.contains((String) orderRow(oid).get("order_number"))
+                    && l.contains("paid at Mollie but no webhook confirmed it"))).hasSize(1);
+        }
     }
 
     @Test

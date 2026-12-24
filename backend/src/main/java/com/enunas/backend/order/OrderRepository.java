@@ -45,14 +45,12 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     Page<Order> findByBrandPartnerCreatorId(@Param("creatorId") Long creatorId, Pageable pageable);
 
     /** Left join: an order without a payment row must still expire. */
-    @Query("SELECT new com.enunas.backend.order.UnpaidOrder(o.id, o.orderNumber, p.transactionId, p.amount,"
-            + " o.createdAt)"
+    @Query("SELECT new com.enunas.backend.order.UnpaidOrder(o.id, o.orderNumber, p.transactionId, p.amount)"
             + " FROM Order o LEFT JOIN Payment p ON p.order = o"
             + " WHERE o.status = :status AND o.createdAt < :cutoff ORDER BY o.id")
     List<UnpaidOrder> findUnpaidCreatedBefore(@Param("status") OrderStatus status, @Param("cutoff") LocalDateTime cutoff);
 
-    @Query("SELECT new com.enunas.backend.order.UnpaidOrder(o.id, o.orderNumber, p.transactionId, p.amount,"
-            + " o.createdAt)"
+    @Query("SELECT new com.enunas.backend.order.UnpaidOrder(o.id, o.orderNumber, p.transactionId, p.amount)"
             + " FROM Payment p JOIN p.order o WHERE o.status = :status AND o.id = :id")
     Optional<UnpaidOrder> findUnpaid(@Param("status") OrderStatus status, @Param("id") Long id);
 
