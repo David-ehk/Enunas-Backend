@@ -173,6 +173,21 @@ class BrandUnpaidOrderIntegrationTest extends AbstractItemCancellationIntegratio
         assertThat(updated.getBody().get("usedCount")).isEqualTo(1);
     }
 
+    @Test
+    void cancelledPaidOrder_countsAsAUse_untilTheUseIsGivenBack() {
+        createBrandDiscount(brand, Map.of("code", "MINE10", "percent", 0.10));
+        long givenBack = place("MINE10");
+        confirmPaid(givenBack);
+        cancelByAdmin(givenBack);
+        long stillReserved = place("MINE10");
+        confirmPaid(stillReserved);
+        // Every cancellation gives the use back today; an old row may not have.
+        jdbc.update("UPDATE orders SET status = 'CANCELLED' WHERE id = ?", stillReserved);
+
+        assertThat(shownUses(brand, "/brand/discounts", "MINE10")).isEqualTo(1);
+        assertThat(shownUses(admin, "/admin/discounts", "MINE10")).isEqualTo(1);
+    }
+
     // ===== mails =====
 
     /** Late money sets paidAt, but the order is over: there is nothing left to withdraw from. */
