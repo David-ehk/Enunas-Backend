@@ -276,6 +276,10 @@ class CheckoutPricing {
                 throw new IllegalStateException("Product " + pl.getProduct().getId()
                         + " is not yet released (releases " + releaseDate + ")");
             }
+            // Last on purpose: an item that is only not on sale yet must not be called gone.
+            if (!productListingRepository.existsAdmittedById(pl.getId())) {
+                throw new IllegalStateException("Listing " + pl.getId() + " is no longer available");
+            }
 
             listings.add(pl);
         }
