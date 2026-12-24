@@ -135,7 +135,7 @@ SUSPENDED       ──(admin approves)──→  ACTIVE (re-activation)
 - View all brand applications (paginated)
 - Approve brand: sets `status=ACTIVE`, `adminApproved=true`, sends approval email
 - Reject brand: sets `status=REJECTED`, no email
-- Suspend brand: sets `status=SUSPENDED`, blocks login, leaves products/orders intact
+- Suspend brand: sets `status=SUSPENDED`; its products are neither shown nor buyable until it is approved again. Login and existing orders are not affected; new payouts pause
 - Set brand payout profile: creates/updates IBAN and bank holder name
 
 **Product Moderation**

@@ -191,10 +191,10 @@ This design prevents **insecure direct object reference (IDOR)** attacks where a
 ### Brand Suspension
 
 When `BrandPartner.status = SUSPENDED`:
-- Brand cannot log in (login gate checks `adminApproved` — suspension is handled at status level; brand's `adminApproved` remains true but login is additionally blocked by `status != ACTIVE` check)
-- Existing products remain in the database (not cascade-deleted)
+- Brand can still log in (the login gate checks `enabled` and `adminApproved`, not the brand status), so it can finish open orders
+- Existing products remain in the database (not cascade-deleted) but are neither shown nor buyable (`ProductListingRepository.ADMITTED_PRODUCT`); approving the brand again brings them back
 - Existing orders continue to be fulfilled (order history intact)
-- Products may still be visible in admin view
+- The brand itself and admins still see the products
 
 ### Brand Rejection
 

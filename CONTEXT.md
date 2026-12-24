@@ -21,7 +21,7 @@ Everything a logged-out visitor can see and browse on Enunas.
 _Avoid_: Shop frontend, public site
 
 **Storefront-visible product**:
-A product that the storefront may show right now; anything else is hidden from visitors even when linked.
+A product of an Active brand that the storefront may show right now; anything else is hidden from visitors even when linked.
 _Avoid_: Public product, active product
 
 ### Editorial

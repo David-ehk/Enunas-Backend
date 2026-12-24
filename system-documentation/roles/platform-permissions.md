@@ -150,10 +150,13 @@ A platform operator with cross-tenant authority.
 
 | Status | Login Allowed | Dashboard Access | Products Visible |
 |--------|:---:|:---:|:---:|
-| `PENDING_REVIEW` | ❌ | ❌ | ✅ (pre-existing) |
+| `PENDING_REVIEW` | ❌ | ❌ | ❌ |
 | `ACTIVE` | ✅ | ✅ | ✅ |
-| `SUSPENDED` | ❌ | ❌ | ✅ (unaffected) |
-| `REJECTED` | ❌ | ❌ | ✅ (unaffected) |
+| `SUSPENDED` | ✅ (to finish open orders) | ✅ | ❌ (not shown, not buyable) |
+| `REJECTED` | ❌ (✅ if it was approved before) | ❌ (same) | ❌ (not shown, not buyable) |
+
+"Products Visible" means to customers. The brand itself and admins always see the products. Orders
+that exist already are not touched by a status change: they can be paid, shipped, returned and refunded.
 
 ---
 
