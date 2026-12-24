@@ -1,6 +1,7 @@
 package com.enunas.backend.payment;
 
 import com.enunas.backend.order.OrderExpiryService;
+import com.enunas.backend.order.PaymentConfirmation;
 import com.enunas.backend.order.ReturnRefundService;
 import com.enunas.backend.payment.alert.PaymentAlertService;
 import lombok.RequiredArgsConstructor;
@@ -97,7 +98,7 @@ public class MollieWebhookController {
         }
 
         try {
-            if (!orderExpiryService.apply(orderId, id, expected, details)) {
+            if (orderExpiryService.apply(orderId, id, expected, details) == PaymentConfirmation.AMOUNT_MISMATCH) {
                 return ResponseEntity.badRequest().build();
             }
             log.info("Mollie webhook: payment {} is {}, applied to order {}", id, details.status(), orderNumber);

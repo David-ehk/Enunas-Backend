@@ -504,16 +504,15 @@ public class OrderService {
      * {@link #REFUND_REQUIRED} flag and a {@code PAID} payment on a {@code CANCELLED} order are what
      * an admin works from.
      */
-    public void confirmPaymentByWebhook(Long orderId) {
-        boolean refundNeeded = Boolean.TRUE.equals(
-                transactionTemplate.execute(status -> applyWebhookPayment(orderId)));
-        if (refundNeeded) {
+    public PaymentConfirmation confirmPaymentByWebhook(Long orderId) {
+        PaymentConfirmation result = transactionTemplate.execute(status -> applyWebhookPayment(orderId));
+        if (result == PaymentConfirmation.REFUND_REQUIRED) {
             refundPaymentForCancelledOrder(orderId);
         }
+        return result;
     }
 
-    /** @return true when money was captured for an order that will not be fulfilled and must be refunded. */
-    private boolean applyWebhookPayment(Long orderId) {
+    private PaymentConfirmation applyWebhookPayment(Long orderId) {
         // Pessimistic lock serializes concurrent duplicate webhooks: the second caller blocks here
         // until the first commits, then reads status = PAID and no-ops below. Without this, two
         // webhooks could both read PENDING and both book the ledger → double payout. It also
@@ -522,7 +521,7 @@ public class OrderService {
         Order order = orderLock.lockFresh(orderId);
         OrderStatus current = order.getStatus();
 
-        if (current == OrderStatus.PAID) return false; // idempotent
+        if (current == OrderStatus.PAID) return PaymentConfirmation.NOT_CONFIRMED; // idempotent
 
         if (current == OrderStatus.CANCELLED) {
             return recordPaymentForCancelledOrder(order);
@@ -530,7 +529,7 @@ public class OrderService {
 
         if (current != OrderStatus.PENDING) {
             log.warn("Webhook: order {} in {} state, expected PENDING — ignoring", orderId, current);
-            return false;
+            return PaymentConfirmation.NOT_CONFIRMED;
         }
 
         // Mark payment captured regardless of stock outcome — money was taken by Mollie.
@@ -569,7 +568,7 @@ public class OrderService {
             log.error("REFUND_REQUIRED: order {} — Mollie payment captured but variant {} out of stock."
                     + " Refunding automatically.", order.getOrderNumber(), failedItem.getVariant().getId());
             publishLatePaymentRefund(order, "Ein Artikel war zum Zeitpunkt deiner Zahlung leider bereits ausverkauft.");
-            return true;
+            return PaymentConfirmation.REFUND_REQUIRED;
         }
 
         order.setStatus(OrderStatus.PAID);
@@ -588,7 +587,7 @@ public class OrderService {
         founderNoteService.schedule(order);
 
         log.info("Webhook: order {} PENDING → PAID", order.getOrderNumber());
-        return false;
+        return PaymentConfirmation.CONFIRMED;
     }
 
     /**
@@ -596,20 +595,20 @@ public class OrderService {
      * discount usage is already released, nothing was booked to the ledger and no stock was taken —
      * so only the payment itself is recorded, truthfully, with its {@code paidAt}.
      *
-     * @return true the first time; false for a duplicate webhook whose payment is already recorded
-     *         (PAID, or REFUNDED by an earlier run), so a retry can never refund twice.
+     * @return REFUND_REQUIRED the first time; NOT_CONFIRMED for a duplicate webhook whose payment is already
+     *         recorded (PAID, or REFUNDED by an earlier run), so a retry can never refund twice.
      */
-    private boolean recordPaymentForCancelledOrder(Order order) {
+    private PaymentConfirmation recordPaymentForCancelledOrder(Order order) {
         Payment payment = paymentRepository.findByOrderId(order.getId()).orElse(null);
         if (payment == null) {
             log.error("REFUND_REQUIRED: order {} is CANCELLED and was just paid, but has no payment row"
                     + " — refund manually in Mollie.", order.getOrderNumber());
-            return false;
+            return PaymentConfirmation.NOT_CONFIRMED;
         }
         if (payment.getStatus() == PaymentStatus.PAID || payment.getStatus() == PaymentStatus.REFUNDED) {
             log.info("Webhook: late payment for cancelled order {} already recorded ({}) — no-op",
                     order.getOrderNumber(), payment.getStatus());
-            return false;
+            return PaymentConfirmation.NOT_CONFIRMED;
         }
 
         payment.setStatus(PaymentStatus.PAID);
@@ -622,7 +621,7 @@ public class OrderService {
         log.error("REFUND_REQUIRED: order {} — payment {} captured after the order was cancelled."
                 + " Refunding automatically.", order.getOrderNumber(), payment.getTransactionId());
         publishLatePaymentRefund(order, "Die Bestellung war zu diesem Zeitpunkt bereits storniert.");
-        return true;
+        return PaymentConfirmation.REFUND_REQUIRED;
     }
 
     private void publishLatePaymentRefund(Order order, String reason) {

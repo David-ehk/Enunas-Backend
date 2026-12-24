@@ -351,6 +351,23 @@ class BankTransferOrderIntegrationTest extends AbstractDiscountIntegrationTest {
     }
 
     @Test
+    void webhookThatConfirmsWhileTheJobAsks_isNotReportedAsMissing(CapturedOutput log) {
+        long oid = placeOrder(null);
+        provider(oid, "paid", "creditcard");
+        doAnswer(call -> {
+            assertThat(webhook(oid)).isEqualTo(200);
+            return call.callRealMethod();
+        }).doCallRealMethod().when(paymentProvider).getPaymentDetails(paymentId(oid));
+        // The webhook asks Mollie itself: only the job's own call, the first one, triggers it.
+
+        runJobAfter(oid, Duration.ofMinutes(31));
+
+        assertThat(status(oid)).isEqualTo("PAID");
+        assertThat(log.getAll().lines().filter(l -> l.contains((String) orderRow(oid).get("order_number")))
+                .filter(l -> l.contains("no webhook confirmed it"))).isEmpty();
+    }
+
+    @Test
     void jobAndPaidWebhookTogether_confirmOnce() throws Exception {
         long oid = placeOrder(null);
         String pid = paymentId(oid);

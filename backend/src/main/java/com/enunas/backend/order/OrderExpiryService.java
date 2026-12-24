@@ -135,11 +135,10 @@ public class OrderExpiryService {
 
     private void settle(UnpaidOrder order) {
         PaymentDetails details = paymentProvider.getPaymentDetails(order.transactionId());
-        if (details.isPaid()) {
+        if (apply(order.orderId(), order.transactionId(), order.amount(), details) == PaymentConfirmation.CONFIRMED) {
             // Normal once in a while. On every order it means that Mollie's webhooks do not reach us.
             log.warn("Order {} was paid at Mollie but no webhook confirmed it", order.orderNumber());
         }
-        apply(order.orderId(), order.transactionId(), order.amount(), details);
     }
 
     /** @return false when the customer's last check was less than a minute ago, or a parallel one won */
@@ -166,23 +165,22 @@ public class OrderExpiryService {
      * The one place where a provider answer changes an unpaid order: job, webhook and customer check all
      * end here, in any order and repeatedly. An order that is no longer PENDING is not ended again, and
      * no mail goes twice.
-     *
-     * @return false when the payment is paid but not with the expected amount: nothing was confirmed
      */
-    public boolean apply(Long orderId, String transactionId, BigDecimal expected, PaymentDetails details) {
+    public PaymentConfirmation apply(Long orderId, String transactionId, BigDecimal expected, PaymentDetails details) {
         if (details.isPaid()) {
             if (!details.hasAmount(expected)) {
                 log.error("AMOUNT MISMATCH for payment {} of order {} — expected {}, got {}",
                         transactionId, orderId, expected, details.amount());
-                return false;
+                return PaymentConfirmation.AMOUNT_MISMATCH;
             }
-            orderService.confirmPaymentByWebhook(orderId);
-        } else if (details.hasEnded()) {
+            return orderService.confirmPaymentByWebhook(orderId);
+        }
+        if (details.hasEnded()) {
             cancel(orderId, transactionId, "payment " + details.status() + " at the payment provider");
         } else {
             recordWaiting(orderId, details.awaitsBankTransfer());
         }
-        return true;
+        return PaymentConfirmation.NOT_CONFIRMED;
     }
 
     private void cancel(Long orderId, String transactionId, String reason) {
