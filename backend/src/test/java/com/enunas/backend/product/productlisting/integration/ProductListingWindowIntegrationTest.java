@@ -5,6 +5,7 @@ import com.enunas.backend.product.productlisting.ProductListing;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDateTime;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -32,6 +33,12 @@ class ProductListingWindowIntegrationTest extends AbstractDiscountIntegrationTes
         return listing;
     }
 
+    /** The gate of the lists and the product page, which spells the window out on its own. */
+    private boolean shownInTheShop(ProductListing listing) {
+        Long productId = listing.getProduct().getId();
+        return productRepository.findStorefrontVisibleIds(Set.of(productId)).contains(productId);
+    }
+
     @Test
     void listingWithNoStartDate_isCurrentlySellableByVariant() {
         ProductListing listing = seedPlainListing();
@@ -56,7 +63,7 @@ class ProductListingWindowIntegrationTest extends AbstractDiscountIntegrationTes
 
     /**
      * The variant-scoped lookups and the product-scoped storefront gate must agree about what
-     * "currently sellable" means — they are the same predicate, and disagreeing would let the PDP
+     * "currently sellable" means — disagreeing would let the PDP
      * open on a product whose variants cannot be priced.
      */
     @Test
@@ -64,8 +71,7 @@ class ProductListingWindowIntegrationTest extends AbstractDiscountIntegrationTes
         ProductListing listing = seedPlainListing();
 
         assertThat(listing.isCurrentlyActive()).isTrue();
-        assertThat(productListingRepository
-                .existsCurrentlyActiveListingByProductId(listing.getProduct().getId())).isTrue();
+        assertThat(shownInTheShop(listing)).isTrue();
         assertThat(productListingRepository
                 .findCurrentlyActiveByVariantId(listing.getVariant().getId())).isPresent();
     }
@@ -80,8 +86,7 @@ class ProductListingWindowIntegrationTest extends AbstractDiscountIntegrationTes
         assertThat(listing.isCurrentlyActive()).isFalse();
         assertThat(productListingRepository.findCurrentlyActiveByVariantId(listing.getVariant().getId()))
                 .isEmpty();
-        assertThat(productListingRepository
-                .existsCurrentlyActiveListingByProductId(listing.getProduct().getId())).isFalse();
+        assertThat(shownInTheShop(listing)).isFalse();
     }
 
     /** A start date still in the future must not be sellable yet. */

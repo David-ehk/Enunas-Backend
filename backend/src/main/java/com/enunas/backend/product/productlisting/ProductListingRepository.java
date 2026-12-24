@@ -33,7 +33,7 @@ public interface ProductListingRepository extends JpaRepository<ProductListing, 
             + "AND (l.availableUntil IS NULL OR l.availableUntil >= CURRENT_TIMESTAMP) "
             // A product is not on sale until its releaseDate — the storefront's master switch. A
             // future releaseDate keeps the product visible as a "Coming Soon" preview (see the PLP
-            // queries in ProductRepository and ProductService.assertBrowsable) but every price- and
+            // queries in ProductRepository and ProductVisibility) but every price- and
             // listing-shaped read here must treat it as not-yet-sellable, whatever the window says.
             + "AND (l.product.releaseDate IS NULL OR l.product.releaseDate <= CURRENT_DATE)";
 
@@ -127,10 +127,4 @@ public interface ProductListingRepository extends JpaRepository<ProductListing, 
            + "l.product.id, l.price, l.discountPrice, l.referencePrice) "
            + "FROM ProductListing l WHERE l.product.id IN :productIds AND " + CURRENTLY_SELLABLE)
     List<ListingPriceRow> findSellableListingPricesByProductIds(@Param("productIds") Collection<Long> productIds);
-
-    /** True iff this product has at least one currently-active, in-window listing. Same predicate as
-     *  {@link #findLowestActivePriceByProductId}, as an existence check instead of a price. */
-    @Query("SELECT COUNT(l) > 0 FROM ProductListing l "
-           + "WHERE l.product.id = :productId AND " + CURRENTLY_SELLABLE)
-    boolean existsCurrentlyActiveListingByProductId(@Param("productId") Long productId);
 }
