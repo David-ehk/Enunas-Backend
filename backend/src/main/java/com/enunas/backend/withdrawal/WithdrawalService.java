@@ -13,6 +13,7 @@ import com.enunas.backend.order.OrderService;
 import com.enunas.backend.order.OrderItem;
 import com.enunas.backend.order.OrderRepository;
 import com.enunas.backend.order.OrderShipmentRepository;
+import com.enunas.backend.order.OrderStatus;
 import com.enunas.backend.order.ReturnOrderRepository;
 import com.enunas.backend.payment.PaymentRepository;
 import com.enunas.backend.user.EmailNormalizer;
@@ -92,8 +93,6 @@ public class WithdrawalService {
         List<String> returnNumbers = delivered.isEmpty() ? List.of()
                 : orderService.requestWithdrawalReturns(order, delivered);
 
-        // paidAt is also set for late money on an expired order. The brand never got such an order: no mail.
-        boolean brandKnowsOrder = orderRepository.wasConfirmedPaid(order.getId());
         List<WithdrawalReceivedEvent.Line> lines = new ArrayList<>();
         for (OrderItem i : order.getItems()) {
             if (!ids.contains(i.getId())) continue;
@@ -101,7 +100,7 @@ public class WithdrawalService {
             var brand = i.getVariant().getProduct().getBrand();
             lines.add(new WithdrawalReceivedEvent.Line(i.getProductSnapshotName() + " (" + i.getVariantSnapshotColor()
                     + ", " + i.getVariantSnapshotSize() + ") × " + i.getQuantity(),
-                    brand.getBrandName(), brandKnowsOrder ? brand.notificationEmail() : null, status));
+                    brand.getBrandName(), brand.notificationEmail(), status));
         }
         eventPublisher.publishEvent(new WithdrawalReceivedEvent(
                 order.getBuyer().getEmail(), order.getOrderNumber(), now, lines));
@@ -207,7 +206,8 @@ public class WithdrawalService {
     }
 
     private static Reason reasonFor(OrderItem i, Set<Long> withdrawn, Map<Long, Integer> returned, boolean passed) {
-        if (i.isCancelled()) return Reason.CANCELLED;
+        // Cancelling a whole order leaves its items unmarked.
+        if (i.isCancelled() || i.getOrder().getStatus() == OrderStatus.CANCELLED) return Reason.CANCELLED;
         if (withdrawn.contains(i.getId())) return Reason.ALREADY_WITHDRAWN;
         if (returned.getOrDefault(i.getId(), 0) >= i.getQuantity()) return Reason.ALREADY_RETURNED;
         return passed ? Reason.DEADLINE_PASSED : null;

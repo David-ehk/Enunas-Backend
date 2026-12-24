@@ -16,7 +16,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -175,24 +175,51 @@ class BrandUnpaidOrderIntegrationTest extends AbstractItemCancellationIntegratio
 
     // ===== mails =====
 
-    /** Late money sets paidAt, which is all the withdrawal form asks for. */
+    /** Late money sets paidAt, but the order is over: there is nothing left to withdraw from. */
     @Test
-    void withdrawalOfAnOrderNeverReallyPaid_isNotMailedToTheBrand() {
-        long oid = placeExpired();
+    void withdrawalOfACancelledOrder_isRefusedAsCancelled_andMailsNobody() {
+        long late = placeExpired();
+        confirmPaid(late);
+        long cancelledByAdmin = place(null);
+        confirmPaid(cancelledByAdmin);
+        cancelByAdmin(cancelledByAdmin);
+
+        for (long oid : new long[]{late, cancelledByAdmin}) {
+            ResponseEntity<Map> r = withdraw(oid);
+
+            assertThat(r.getStatusCode().value()).isEqualTo(409);
+            assertThat(((List<Map>) r.getBody().get("items")).get(0).get("reasonNotWithdrawable")).isEqualTo("CANCELLED");
+        }
+        verify(emailService, never()).sendPlainTextEmail(anyString(), contains("Widerruf"), anyString());
+    }
+
+    @Test
+    void withdrawalBeforeTheOrderIsCancelled_leavesTheAdminNothingToRefund() {
+        long oid = place(null);
         confirmPaid(oid);
+        assertThat(withdraw(oid).getStatusCode().value()).isEqualTo(201);
+        Map open = ((List<Map>) get(admin, "/admin/withdrawals").getBody().get("content")).get(0);
+        assertThat(open.get("refundOpen")).isEqualTo(true);
 
-        ResponseEntity<Map> r = rest.postForEntity("/public/withdrawals", Map.of(
-                "orderNumber", orderRow(oid).get("order_number"), "email", "customer@it.local",
-                "itemIds", List.of(itemIdOf(oid, listing))), Map.class);
+        cancelByAdmin(oid);
 
-        assertThat(r.getStatusCode().value()).isEqualTo(201);
-        verify(emailService).sendPlainTextEmail(eq("customer@it.local"),
-                eq("Eingangsbestätigung deines Widerrufs"), anyString());
-        verify(emailService, never()).sendPlainTextEmail(eq("brand-a@it.local"), anyString(), anyString());
-        verify(emailService, never()).sendHtmlEmail(eq("brand-a@it.local"), anyString(), anyString());
+        Map after = ((List<Map>) get(admin, "/admin/withdrawals").getBody().get("content")).get(0);
+        assertThat(after.get("refundOpen")).isEqualTo(false);
     }
 
     // ===== helpers =====
+
+    private ResponseEntity<Map> withdraw(long oid) {
+        return rest.postForEntity("/public/withdrawals", Map.of(
+                "orderNumber", orderRow(oid).get("order_number"), "email", "customer@it.local",
+                "itemIds", List.of(itemIdOf(oid, listing))), Map.class);
+    }
+
+    private void cancelByAdmin(long oid) {
+        assertThat(rest.exchange("/admin/orders/" + oid + "/cancel", HttpMethod.POST,
+                new HttpEntity<>(Map.of("reason", "CUSTOMER_REQUEST"), auth(admin)), Map.class)
+                .getStatusCode().value()).isEqualTo(200);
+    }
 
     private long place(String code) {
         return orderId(postOrder(customer, code, List.of(item(listing, 1))));
