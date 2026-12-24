@@ -503,7 +503,7 @@ class MultiBrandReturnTest extends AbstractDiscountIntegrationTest {
         assertThat(foreign.getBody().get("error")).isEqualTo(unknown.getBody().get("error"));
         assertThat(((String) foreign.getBody().get("message")).replace(returnA, "#"))
                 .isEqualTo(((String) unknown.getBody().get("message")).replace("RET-UNKNOWN", "#"));
-        assertThat(jdbc.queryForObject("SELECT label_status FROM return_orders WHERE return_number = ?",
+        assertThat(jdbc.queryForObject("SELECT label_status FROM returns WHERE return_number = ?",
                 String.class, returnA)).isEqualTo("PENDING");
     }
 
