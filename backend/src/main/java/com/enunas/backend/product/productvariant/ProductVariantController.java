@@ -33,8 +33,10 @@ ProductVariantController {
 
     // Public storefront read (no auth — see SecurityConfiguration GET /products/**)
     @GetMapping
-    public ResponseEntity<List<ProductVariantResponseDto>> getVariants(@PathVariable Long productId) {
-        return ResponseEntity.ok(variantService.getVariants(productId));
+    public ResponseEntity<List<ProductVariantResponseDto>> getVariants(
+            @PathVariable Long productId,
+            @AuthenticationPrincipal User viewer) {
+        return ResponseEntity.ok(variantService.getVariants(productId, viewer));
     }
 
     @PutMapping("/{variantId}")

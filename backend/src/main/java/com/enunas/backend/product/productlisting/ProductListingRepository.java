@@ -38,18 +38,23 @@ public interface ProductListingRepository extends JpaRepository<ProductListing, 
             + "AND (l.product.releaseDate IS NULL OR l.product.releaseDate <= CURRENT_DATE)";
 
     /**
-     * What an anonymous storefront caller is allowed to see: sellable <em>and</em> belonging to a
-     * product that passed moderation.
-     *
-     * <p>{@link #CURRENTLY_SELLABLE} alone is not enough. The listing tables know nothing about
-     * {@code products.status}, so a listing whose product an admin later SUSPENDED or REJECTED is
-     * still perfectly "sellable" by its own columns. Every other public read pairs the two checks —
-     * the PLP queries in {@code ProductRepository} and {@code ProductService.assertBrowsable} both
-     * require ACTIVE status <em>and</em> a currently-active listing — and this is that same gate for
-     * the listing-shaped endpoints.
+     * The one rule for whether a product may be shown or sold at all, whatever its dates say: it is
+     * ACTIVE (not hidden, rejected, switched off or archived) and so is its brand. Everything a
+     * customer can see or buy goes through it: {@link #STOREFRONT_VISIBLE}, the browse queries in
+     * {@code ProductRepository}, and the checkout through {@link #existsAdmittedById}. The alias must
+     * be {@code l}.
      */
-    String STOREFRONT_VISIBLE =
-            CURRENTLY_SELLABLE + " AND l.product.status = com.enunas.backend.product.ProductStatus.ACTIVE";
+    String ADMITTED_PRODUCT =
+            "l.product.status = com.enunas.backend.product.ProductStatus.ACTIVE "
+            + "AND l.product.brand.status = com.enunas.backend.brandpartner.BrandStatus.ACTIVE";
+
+    /**
+     * What an anonymous storefront caller is allowed to see: sellable <em>and</em> belonging to an
+     * admitted product. {@link #CURRENTLY_SELLABLE} alone is not enough: it knows nothing about the
+     * product's or the brand's status, which is why the own dashboards of brands and admins read
+     * their prices with it.
+     */
+    String STOREFRONT_VISIBLE = CURRENTLY_SELLABLE + " AND " + ADMITTED_PRODUCT;
 
     /**
      * The public listing feed. {@code region} null means "any region" — the caller left the filter
@@ -69,6 +74,10 @@ public interface ProductListingRepository extends JpaRepository<ProductListing, 
     /** Storefront lookup of a single listing; empty rather than exposing a hidden product's price. */
     @Query("SELECT l FROM ProductListing l WHERE l.id = :listingId AND " + STOREFRONT_VISIBLE)
     Optional<ProductListing> findStorefrontVisibleById(@Param("listingId") Long listingId);
+
+    /** The checkout's half of the rule. It checks the dates itself, with an answer of its own for each. */
+    @Query("SELECT COUNT(l) > 0 FROM ProductListing l WHERE l.id = :listingId AND " + ADMITTED_PRODUCT)
+    boolean existsAdmittedById(@Param("listingId") Long listingId);
 
     /**
      * Every listing for a product, regardless of active flag or availability window — the
@@ -119,18 +128,9 @@ public interface ProductListingRepository extends JpaRepository<ProductListing, 
            + "FROM ProductListing l WHERE l.product.id IN :productIds AND " + CURRENTLY_SELLABLE)
     List<ListingPriceRow> findSellableListingPricesByProductIds(@Param("productIds") Collection<Long> productIds);
 
-    /** Backs the storefront PDP gate (ProductService.assertBrowsable) — true iff this product has
-     *  at least one currently-active, in-window listing. Same predicate as
+    /** True iff this product has at least one currently-active, in-window listing. Same predicate as
      *  {@link #findLowestActivePriceByProductId}, as an existence check instead of a price. */
     @Query("SELECT COUNT(l) > 0 FROM ProductListing l "
            + "WHERE l.product.id = :productId AND " + CURRENTLY_SELLABLE)
     boolean existsCurrentlyActiveListingByProductId(@Param("productId") Long productId);
-
-    /** True iff the product has at least one listing with {@code active = true}, ignoring the
-     *  availability window and the product's releaseDate. Backs the preview branch of
-     *  {@code ProductService.assertBrowsable}: a future-release product stays on the storefront only
-     *  while it has a listing a brand has switched on, exactly as a live product does. */
-    @Query("SELECT COUNT(l) > 0 FROM ProductListing l "
-           + "WHERE l.product.id = :productId AND l.active = true")
-    boolean existsActiveListingByProductId(@Param("productId") Long productId);
 }

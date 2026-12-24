@@ -7,6 +7,7 @@ import com.enunas.backend.media.storage.MediaStorageService;
 import com.enunas.backend.media.storage.MediaUrlResolver;
 import com.enunas.backend.product.Product;
 import com.enunas.backend.product.ProductRepository;
+import com.enunas.backend.product.ProductVisibility;
 import com.enunas.backend.product.productvariant.ProductColor;
 import com.enunas.backend.product.productvariant.ProductColorRepository;
 import com.enunas.backend.user.User;
@@ -28,6 +29,7 @@ public class MediaService {
     private final ProductColorRepository productColorRepository;
     private final MediaStorageService mediaStorageService;
     private final MediaUrlResolver mediaUrlResolver;
+    private final ProductVisibility productVisibility;
 
     public PresignUploadResponseDto presignUpload(Long productId, PresignUploadRequestDto dto, User owner) {
         findProductAndVerifyOwnership(productId, owner);
@@ -136,8 +138,10 @@ public class MediaService {
                 });
     }
 
+    /** Gated like the product itself; empty when the viewer may not see it. */
     @Transactional(readOnly = true)
-    public List<ProductImageResponseDto> getImages(Long productId, Long colorId) {
+    public List<ProductImageResponseDto> getImages(Long productId, Long colorId, User viewer) {
+        if (!productVisibility.isVisibleTo(productId, viewer)) return List.of();
         return imageRepository.findForProductAndOptionalColour(productId, colorId).stream()
                 .sorted(Comparator
                         .comparing((ProductImage i) -> !i.isPrimary())
@@ -205,7 +209,10 @@ public class MediaService {
         return ProductVideoResponseDto.from(videoRepository.save(video), mediaUrlResolver);
     }
 
-    public List<ProductVideoResponseDto> getVideos(Long productId) {
+    /** Gated like the product itself; empty when the viewer may not see it. */
+    @Transactional(readOnly = true)
+    public List<ProductVideoResponseDto> getVideos(Long productId, User viewer) {
+        if (!productVisibility.isVisibleTo(productId, viewer)) return List.of();
         return videoRepository.findByProductId(productId).stream()
                 .map(video -> ProductVideoResponseDto.from(video, mediaUrlResolver))
                 .toList();

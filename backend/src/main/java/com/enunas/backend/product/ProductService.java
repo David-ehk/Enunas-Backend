@@ -22,7 +22,6 @@ import com.enunas.backend.product.productvariant.ProductVariant;
 import com.enunas.backend.product.productvariant.ProductVariantRepository;
 import com.enunas.backend.product.productvariant.ColorFamily;
 import com.enunas.backend.product.productvariant.ProductVariantService;
-import com.enunas.backend.user.Role;
 import com.enunas.backend.user.User;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -32,8 +31,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.time.LocalDate;
 import java.util.*;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Service
@@ -52,6 +51,7 @@ public class ProductService {
     private final com.enunas.backend.media.ProductVideoRepository productVideoRepository;
     private final OrderItemRepository orderItemRepository;
     private final SizeChartService sizeChartService;
+    private final ProductVisibility productVisibility;
 
     @Transactional
     public ProductResponseDto createProduct(CreateProductDto dto, User creator) {
@@ -101,58 +101,43 @@ public class ProductService {
 
     @Transactional(readOnly = true)
     public ProductResponseDto getProductById(Long id, User viewer) {
-        Product product = findById(id);
-        assertBrowsable(product, viewer);
-        return toResponse(product);
+        return toDetail(findById(id), viewer);
     }
 
     @Transactional(readOnly = true)
     public ProductResponseDto getProductBySku(String sku, User viewer) {
         ProductColor color = productColorRepository.findBySku(sku)
                 .orElseThrow(() -> new ProductNotFoundException("No product found with SKU: " + sku));
-        Product product = color.getProduct();
-        assertBrowsable(product, viewer);
-        return toResponse(product);
+        return toDetail(color.getProduct(), viewer);
     }
 
     @Transactional(readOnly = true)
     public ProductResponseDto getProductBySlug(String slug, User viewer) {
         Product product = productRepository.findBySlug(slug)
                 .orElseThrow(() -> new ProductNotFoundException("No product found with slug: " + slug));
-        assertBrowsable(product, viewer);
-        return toResponse(product);
+        return toDetail(product, viewer);
     }
 
     /**
-     * The single-product (PDP) mirror of the browse-list gate in {@link ProductRepository} — same
-     * definition, just as a not-found guard instead of a filter predicate (a list silently omits; a
-     * direct lookup 404s). A product is browsable when it is ACTIVE and has an active listing that
-     * is either currently in its availability window (live) or on a product whose {@code releaseDate}
-     * is still in the future (a "Coming Soon" preview — returned with {@code preview=true} and no
-     * price, and rejected by the checkout guard in
-     * {@code CheckoutPricing.resolveAndValidateListings}).
+     * The single-product (PDP) mirror of the browse-list gate in {@link ProductRepository}: the same
+     * rule, as a not-found guard instead of a filter (a list silently omits; a direct lookup 404s).
      *
-     * The product's own brand and admins are exempt: {@code createProduct} persists a product with
+     * <p>The product's own brand and admins are exempt: {@code createProduct} persists a product with
      * variants but NO listing (listings are created separately via /listings), so gating the owner
-     * too would 404 a brand on the detail page of the product they just created — the gate exists
-     * to keep unbuyable products off the storefront, not to hide a brand's own catalogue from it.
-     * {@code viewer} is null for anonymous storefront traffic (GET /products/** is permitAll).
+     * too would 404 a brand on the detail page of the product they just created.
      */
     private void assertBrowsable(Product product, User viewer) {
-        if (viewer != null && (viewer.getRole() == Role.ADMIN
-                || (product.getCreator() != null && product.getCreator().getId().equals(viewer.getId())))) {
-            return;
-        }
-        if (product.getStatus() != ProductStatus.ACTIVE) {
+        if (!productVisibility.isVisibleTo(product.getId(), viewer)) {
             throw new ProductNotFoundException("No product found with id: " + product.getId());
         }
-        boolean live = listingRepository.existsCurrentlyActiveListingByProductId(product.getId());
-        boolean preview = product.getReleaseDate() != null
-                && product.getReleaseDate().isAfter(LocalDate.now())
-                && listingRepository.existsActiveListingByProductId(product.getId());
-        if (!live && !preview) {
-            throw new ProductNotFoundException("No product found with id: " + product.getId());
-        }
+    }
+
+    private ProductResponseDto toDetail(Product product, User viewer) {
+        assertBrowsable(product, viewer);
+        ProductResponseDto detail = toResponse(product);
+        return ProductVisibility.isManagedBy(product, viewer)
+                ? detail
+                : withoutHiddenLooks(detail, visibleLookIds(List.of(product)));
     }
 
     // NOTE: there is deliberately no ungated "all products" method here. One existed, calling
@@ -169,7 +154,7 @@ public class ProductService {
 
     @Transactional(readOnly = true)
     public Page<ProductResponseDto> getActiveProducts(Pageable pageable) {
-        return toResponsePage(productRepository.findByStatus(ProductStatus.ACTIVE, pageable));
+        return toResponsePage(productRepository.findStorefrontVisible(pageable));
     }
 
     /**
@@ -202,9 +187,8 @@ public class ProductService {
         if (ids.isEmpty()) return List.of();
         Map<Long, Product> visible = productRepository.findStorefrontVisibleByIdIn(ids).stream()
                 .collect(Collectors.toMap(Product::getId, p -> p));
-        Map<Long, DisplayPrice> prices = lowestActivePrices(priceLookupIds(visible.values()));
         return ids.stream().map(visible::get).filter(Objects::nonNull)
-                .map(product -> toResponse(product, prices)).toList();
+                .map(storefrontMapper(visible.values())).toList();
     }
 
     /**
@@ -555,10 +539,27 @@ public class ProductService {
         return prices;
     }
 
-    /** Page mapping with the prices for the whole page (and its CTL targets) fetched once. */
     private Page<ProductResponseDto> toResponsePage(Page<Product> page) {
-        Map<Long, DisplayPrice> prices = lowestActivePrices(priceLookupIds(page.getContent()));
-        return page.map(product -> toResponse(product, prices));
+        return page.map(storefrontMapper(page.getContent()));
+    }
+
+    /** Maps products as visitors see them. Prices and CTL targets of all of them are looked up once. */
+    private Function<Product, ProductResponseDto> storefrontMapper(Collection<Product> products) {
+        Map<Long, DisplayPrice> prices = lowestActivePrices(priceLookupIds(products));
+        Set<Long> visibleLooks = visibleLookIds(products);
+        return product -> withoutHiddenLooks(toResponse(product, prices), visibleLooks);
+    }
+
+    /** A CTL card is a way to a product too, so visitors only get the storefront-visible ones. */
+    private Set<Long> visibleLookIds(Collection<Product> products) {
+        Set<Long> ids = products.stream().flatMap(p -> p.getCompleteTheLookProducts().stream())
+                .map(Product::getId).collect(Collectors.toSet());
+        return ids.isEmpty() ? ids : productRepository.findStorefrontVisibleIds(ids);
+    }
+
+    private static ProductResponseDto withoutHiddenLooks(ProductResponseDto dto, Set<Long> visibleLooks) {
+        return dto.toBuilder().completeTheLookProducts(dto.getCompleteTheLookProducts().stream()
+                .filter(card -> visibleLooks.contains(card.getId())).toList()).build();
     }
 
     /**

@@ -1,5 +1,6 @@
 package com.enunas.backend.product;
 
+import com.enunas.backend.product.productlisting.ProductListingRepository;
 import com.enunas.backend.product.productvariant.ColorFamily;
 import com.enunas.backend.user.User;
 import org.springframework.data.domain.Page;
@@ -41,41 +42,37 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
     @Query("SELECT p FROM Product p JOIN p.completeTheLookProducts r WHERE r.id = :relatedProductId")
     List<Product> findReferencingCompleteTheLook(@Param("relatedProductId") Long relatedProductId);
 
-    // ===== Public storefront browse (PLP) — every method below requires ACTIVE moderation status
-    // AND an active listing (active=true) that is EITHER currently within its availability window
-    // (live) OR on a product whose releaseDate is still in the future (a "Coming Soon" preview:
+    // ===== Public storefront browse (PLP) — every method below requires an admitted product (it and
+    // its brand are ACTIVE) AND an active listing (active=true) that is EITHER currently within its
+    // availability window (live) OR on a product whose releaseDate is still in the future (a "Coming Soon" preview:
     // returned, flagged preview=true, priced null, and rejected by the checkout guard
     // CheckoutPricing.resolveAndValidateListings). A product whose only listing(s) a brand deactivated
-    // must disappear from every one of these. See ProductService.assertBrowsable for the identical
-    // PDP-side (single-product) gate, and ProductListingRepository.CURRENTLY_SELLABLE for the
-    // listing-side sibling. =====
+    // must disappear from every one of these. ProductVisibility applies the same rule to a single
+    // product, and ProductListingRepository.STOREFRONT_VISIBLE is the listing-side sibling. =====
 
     /**
-     * The active-listing EXISTS shared by all four PLP queries below — kept in one place so the
-     * "live OR preview" predicate cannot drift between them (the four used to hand-copy the window
-     * check, and two once dropped its NULL guard). Uses the outer alias {@code p} and its own
-     * {@code l}; every caller still writes its own {@code p.status} / {@code p.category} / keyword
-     * predicate.
+     * "Storefront-visible product" as one predicate for all queries below — kept in one place so it
+     * cannot drift between them (they used to hand-copy the window check, and two once dropped its
+     * NULL guard). Uses the outer alias {@code p} and its own {@code l}; a caller only adds what it
+     * filters by, never a status.
      */
-    String STOREFRONT_BROWSABLE_LISTING =
+    String STOREFRONT_VISIBLE =
             "EXISTS (SELECT 1 FROM ProductListing l WHERE l.product = p AND l.active = true "
+            + "AND " + ProductListingRepository.ADMITTED_PRODUCT + " "
             + "AND ((p.releaseDate IS NOT NULL AND p.releaseDate > CURRENT_DATE) "
             + "     OR ((l.availableFrom IS NULL OR l.availableFrom <= CURRENT_TIMESTAMP) "
             + "         AND (l.availableUntil IS NULL OR l.availableUntil >= CURRENT_TIMESTAMP))))";
 
-    @Query("SELECT p FROM Product p WHERE p.status = :status AND " + STOREFRONT_BROWSABLE_LISTING)
-    Page<Product> findByStatus(@Param("status") ProductStatus status, Pageable pageable);
+    @Query("SELECT p FROM Product p WHERE " + STOREFRONT_VISIBLE)
+    Page<Product> findStorefrontVisible(Pageable pageable);
 
-    @Query("SELECT p FROM Product p WHERE p.id IN :ids AND p.status = 'ACTIVE' AND "
-           + STOREFRONT_BROWSABLE_LISTING)
+    @Query("SELECT p FROM Product p WHERE p.id IN :ids AND " + STOREFRONT_VISIBLE)
     List<Product> findStorefrontVisibleByIdIn(@Param("ids") java.util.Collection<Long> ids);
 
-    @Query("SELECT p.id FROM Product p WHERE p.id IN :ids AND p.status = 'ACTIVE' AND "
-           + STOREFRONT_BROWSABLE_LISTING)
+    @Query("SELECT p.id FROM Product p WHERE p.id IN :ids AND " + STOREFRONT_VISIBLE)
     java.util.Set<Long> findStorefrontVisibleIds(@Param("ids") java.util.Collection<Long> ids);
 
-    @Query("SELECT p FROM Product p WHERE p.category = :category AND p.status = 'ACTIVE' AND "
-           + STOREFRONT_BROWSABLE_LISTING)
+    @Query("SELECT p FROM Product p WHERE p.category = :category AND " + STOREFRONT_VISIBLE)
     Page<Product> findByCategory(@Param("category") ProductCategory category, Pageable pageable);
 
     /**
@@ -94,25 +91,23 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
      * single product; ranking would buy nothing here, and a CASE-based ORDER BY interacts badly
      * with whatever sort the Pageable carries.
      */
-    @Query("SELECT p FROM Product p WHERE p.status = 'ACTIVE' "
-           + "AND (LOWER(p.name) LIKE LOWER(CONCAT('%', :keyword, '%')) "
+    @Query("SELECT p FROM Product p WHERE "
+           + "(LOWER(p.name) LIKE LOWER(CONCAT('%', :keyword, '%')) "
            + "     OR LOWER(p.brand.brandName) LIKE LOWER(CONCAT('%', :keyword, '%')) "
            + "     OR LOWER(p.description) LIKE LOWER(CONCAT('%', :keyword, '%')) "
            + "     OR EXISTS (SELECT 1 FROM ProductColor pc WHERE pc.product = p "
            + "                AND LOWER(pc.sku) LIKE LOWER(CONCAT('%', :keyword, '%')))) "
-           + "AND " + STOREFRONT_BROWSABLE_LISTING)
+           + "AND " + STOREFRONT_VISIBLE)
     Page<Product> search(@Param("keyword") String keyword, Pageable pageable);
 
     // Restructured from "SELECT pc.product FROM ProductColor pc" to an explicit entity join so the
-    // outer alias is `p` and this shares STOREFRONT_BROWSABLE_LISTING with the other three. Product
+    // outer alias is `p` and this shares STOREFRONT_VISIBLE with the other three. Product
     // has no inverse `colors` collection, hence JOIN ... ON.
     @Query(
         value = "SELECT DISTINCT p FROM Product p JOIN ProductColor pc ON pc.product = p "
-                + "WHERE pc.colorFamily = :colorFamily AND p.status = 'ACTIVE' AND "
-                + STOREFRONT_BROWSABLE_LISTING,
+                + "WHERE pc.colorFamily = :colorFamily AND " + STOREFRONT_VISIBLE,
         countQuery = "SELECT COUNT(DISTINCT p) FROM Product p JOIN ProductColor pc ON pc.product = p "
-                + "WHERE pc.colorFamily = :colorFamily AND p.status = 'ACTIVE' AND "
-                + STOREFRONT_BROWSABLE_LISTING
+                + "WHERE pc.colorFamily = :colorFamily AND " + STOREFRONT_VISIBLE
     )
     Page<Product> findByColorFamily(@Param("colorFamily") ColorFamily colorFamily, Pageable pageable);
 }

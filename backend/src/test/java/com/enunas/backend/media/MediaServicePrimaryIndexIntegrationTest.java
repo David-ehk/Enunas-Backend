@@ -10,6 +10,7 @@ import com.enunas.backend.media.storage.MediaStorageService;
 import com.enunas.backend.media.storage.MediaUrlResolver;
 import com.enunas.backend.product.Product;
 import com.enunas.backend.product.ProductRepository;
+import com.enunas.backend.product.ProductVisibility;
 import com.enunas.backend.product.productvariant.ColorFamily;
 import com.enunas.backend.product.productvariant.ProductColor;
 import com.enunas.backend.product.productvariant.ProductColorRepository;
@@ -53,7 +54,8 @@ class MediaServicePrimaryIndexIntegrationTest {
         props.setCdnBaseUrl("https://cdn.it.local");
         MediaStorageService storage = Mockito.mock(MediaStorageService.class); // verifyUploaded = no-op
         mediaService = new MediaService(imageRepository, videoRepository, productRepository,
-                colorRepository, storage, new MediaUrlResolver(props));
+                colorRepository, storage, new MediaUrlResolver(props),
+                new ProductVisibility(productRepository));
 
         owner = userRepository.save(User.builder()
                 .email("brand@it.local").password("x").role(Role.BRAND_PARTNER).enabled(true).build());

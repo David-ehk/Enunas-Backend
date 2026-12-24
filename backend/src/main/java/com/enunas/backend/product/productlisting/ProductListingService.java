@@ -4,12 +4,12 @@ import com.enunas.backend.common.MoneyMath;
 import com.enunas.backend.exception.ProductNotFoundException;
 import com.enunas.backend.product.Product;
 import com.enunas.backend.product.ProductRepository;
+import com.enunas.backend.product.ProductVisibility;
 import com.enunas.backend.product.productlisting.dto.CreateListingDto;
 import com.enunas.backend.product.productlisting.dto.ListingResponseDto;
 import com.enunas.backend.product.productlisting.dto.UpdateListingDto;
 import com.enunas.backend.product.productvariant.ProductVariant;
 import com.enunas.backend.product.productvariant.ProductVariantRepository;
-import com.enunas.backend.user.Role;
 import com.enunas.backend.user.User;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
@@ -77,7 +77,7 @@ public class ProductListingService {
     @Transactional(readOnly = true)
     public ListingResponseDto getListingById(Long listingId, User viewer) {
         ProductListing listing = findById(listingId);
-        if (!canSeeUnpublished(listing.getProduct(), viewer)
+        if (!ProductVisibility.isManagedBy(listing.getProduct(), viewer)
                 && productListingRepository.findStorefrontVisibleById(listingId).isEmpty()) {
             throw new ProductNotFoundException("Listing not found with id: " + listingId);
         }
@@ -101,7 +101,7 @@ public class ProductListingService {
     public List<ListingResponseDto> getListingsByProduct(Long productId, User viewer) {
         Product product = productRepository.findById(productId)
                 .orElseThrow(() -> new ProductNotFoundException("Product not found with id: " + productId));
-        List<ProductListing> listings = canSeeUnpublished(product, viewer)
+        List<ProductListing> listings = ProductVisibility.isManagedBy(product, viewer)
                 ? productListingRepository.findByProductId(productId)
                 : productListingRepository.findStorefrontVisibleByProductId(productId);
         return listings.stream().map(ListingResponseDto::from).toList();
@@ -120,18 +120,6 @@ public class ProductListingService {
     public Page<ListingResponseDto> getActiveListingsByRegion(String region, Pageable pageable) {
         return productListingRepository.findStorefrontVisible(region, pageable)
                 .map(ListingResponseDto::from);
-    }
-
-    /**
-     * The owning brand and admins see listings the storefront hides. Mirrors the exemption in
-     * {@code ProductService.assertBrowsable}: the gate exists to keep unbuyable products off the
-     * storefront, not to hide a brand's own catalogue from it. {@code viewer} is null for anonymous
-     * traffic (these reads are permitAll).
-     */
-    private boolean canSeeUnpublished(Product product, User viewer) {
-        if (viewer == null) return false;
-        return viewer.getRole() == Role.ADMIN
-                || (product.getCreator() != null && product.getCreator().getId().equals(viewer.getId()));
     }
 
     @Transactional

@@ -147,7 +147,7 @@ class MediaEndToEndIntegrationTest {
         assertThat(createResp.getBody().get("imageUrl")).isEqualTo("https://cdn.it.local/" + key);
 
         ResponseEntity<List> listResp = rest.exchange(
-                "/products/" + product.getId() + "/media/images", HttpMethod.GET, null, List.class);
+                "/products/" + product.getId() + "/media/images", HttpMethod.GET, new HttpEntity<>(auth(token)), List.class);
         assertThat(listResp.getBody()).hasSize(1);
     }
 
@@ -213,13 +213,13 @@ class MediaEndToEndIntegrationTest {
         String cdn = "https://cdn.it.local/";
 
         ResponseEntity<List> all = rest.exchange(
-                "/products/" + product.getId() + "/media/images", HttpMethod.GET, null, List.class);
+                "/products/" + product.getId() + "/media/images", HttpMethod.GET, new HttpEntity<>(auth(token)), List.class);
         // primary (BLACK) first, then non-primary by displayOrder: white(0) then shared(1)
         assertThat(imageUrls(all)).containsExactly(cdn + blackKey, cdn + whiteKey, cdn + sharedKey);
 
         ResponseEntity<List> forBlack = rest.exchange(
                 "/products/" + product.getId() + "/media/images?colorId=" + black.getId(),
-                HttpMethod.GET, null, List.class);
+                HttpMethod.GET, new HttpEntity<>(auth(token)), List.class);
         // BLACK's own tagged images + shared images, not WHITE; primary (BLACK) first
         assertThat(imageUrls(forBlack)).containsExactly(cdn + blackKey, cdn + sharedKey);
     }

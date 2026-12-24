@@ -3,6 +3,7 @@ package com.enunas.backend.product.productvariant;
 import com.enunas.backend.exception.ProductNotFoundException;
 import com.enunas.backend.product.Product;
 import com.enunas.backend.product.ProductRepository;
+import com.enunas.backend.product.ProductVisibility;
 import com.enunas.backend.product.dto.ProductVariantDto;
 import com.enunas.backend.product.dto.ProductVariantResponseDto;
 import com.enunas.backend.product.dto.UpdateProductVariantDto;
@@ -24,6 +25,7 @@ public class ProductVariantService {
     private final ProductVariantRepository variantRepository;
     private final ProductColorRepository productColorRepository;
     private final ProductRepository productRepository;
+    private final ProductVisibility productVisibility;
 
     @Transactional
     public ProductVariantResponseDto addVariant(Long productId, ProductVariantDto dto, User creator) {
@@ -47,8 +49,10 @@ public class ProductVariantService {
         return ProductVariantResponseDto.from(variantRepository.save(variant));
     }
 
+    /** Carries live stock, so gated like the product; empty when the viewer may not see it. */
     @Transactional(readOnly = true)
-    public List<ProductVariantResponseDto> getVariants(Long productId) {
+    public List<ProductVariantResponseDto> getVariants(Long productId, User viewer) {
+        if (!productVisibility.isVisibleTo(productId, viewer)) return List.of();
         return variantRepository.findByProductId(productId).stream()
                 .map(ProductVariantResponseDto::from)
                 .toList();

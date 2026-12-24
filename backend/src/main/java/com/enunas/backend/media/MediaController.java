@@ -41,8 +41,9 @@ public class MediaController {
     @GetMapping("/images")
     public ResponseEntity<List<ProductImageResponseDto>> getImages(
             @PathVariable Long productId,
-            @RequestParam(required = false) Long colorId) {
-        return ResponseEntity.ok(mediaService.getImages(productId, colorId));
+            @RequestParam(required = false) Long colorId,
+            @AuthenticationPrincipal User viewer) {
+        return ResponseEntity.ok(mediaService.getImages(productId, colorId, viewer));
     }
 
     @PatchMapping("/images/{imageId}")
@@ -75,8 +76,10 @@ public class MediaController {
     }
 
     @GetMapping("/videos")
-    public ResponseEntity<List<ProductVideoResponseDto>> getVideos(@PathVariable Long productId) {
-        return ResponseEntity.ok(mediaService.getVideos(productId));
+    public ResponseEntity<List<ProductVideoResponseDto>> getVideos(
+            @PathVariable Long productId,
+            @AuthenticationPrincipal User viewer) {
+        return ResponseEntity.ok(mediaService.getVideos(productId, viewer));
     }
 
     @DeleteMapping("/videos/{videoId}")

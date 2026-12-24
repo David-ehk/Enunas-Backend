@@ -9,6 +9,7 @@ import com.enunas.backend.media.storage.MediaStorageService;
 import com.enunas.backend.media.storage.MediaUrlResolver;
 import com.enunas.backend.product.Product;
 import com.enunas.backend.product.ProductRepository;
+import com.enunas.backend.product.ProductVisibility;
 import com.enunas.backend.product.productvariant.ColorFamily;
 import com.enunas.backend.product.productvariant.ProductColor;
 import com.enunas.backend.product.productvariant.ProductColorRepository;
@@ -42,6 +43,7 @@ class MediaServiceTest {
     @Mock private ProductColorRepository productColorRepository;
     @Mock private MediaStorageService mediaStorageService;
     @Mock private MediaUrlResolver mediaUrlResolver;
+    @Mock private ProductVisibility productVisibility;
 
     @InjectMocks private MediaService mediaService;
 
@@ -361,11 +363,12 @@ class MediaServiceTest {
                 .storageKey("products/42/images/b.jpg").primary(true).displayOrder(5).build();
         ProductImage c = ProductImage.builder().id(3L).product(product)
                 .storageKey("products/42/images/c.jpg").primary(false).displayOrder(1).build();
+        when(productVisibility.isVisibleTo(42L, null)).thenReturn(true);
         when(imageRepository.findForProductAndOptionalColour(42L, null))
                 .thenReturn(java.util.List.of(a, b, c));
         when(mediaUrlResolver.resolve(anyString())).thenAnswer(inv -> "cdn/" + inv.getArgument(0));
 
-        var result = mediaService.getImages(42L, null);
+        var result = mediaService.getImages(42L, null, null);
 
         assertThat(result).extracting(dto -> dto.getImageUrl().substring(dto.getImageUrl().lastIndexOf('/') + 1))
                 .containsExactly("b.jpg", "c.jpg", "a.jpg");
@@ -373,8 +376,9 @@ class MediaServiceTest {
 
     @Test
     void getImages_passesColourIdThrough() {
+        when(productVisibility.isVisibleTo(42L, null)).thenReturn(true);
         when(imageRepository.findForProductAndOptionalColour(42L, 9L)).thenReturn(java.util.List.of());
-        mediaService.getImages(42L, 9L);
+        mediaService.getImages(42L, 9L, null);
         verify(imageRepository).findForProductAndOptionalColour(42L, 9L);
     }
 }
