@@ -101,15 +101,17 @@ class ShippingWithCancelledItemsIntegrationTest extends AbstractItemCancellation
 
     private static final String PART = "Ein Teil deiner Bestellung ist unterwegs";
     private static final String WHOLE = "Deine Bestellung ist unterwegs";
+    /** Announces more parcels, so it only belongs in a mail that says "part". */
+    private static final String MORE_PARCELS = "jede Teilsendung";
 
     @Test
     void dispatchEmail_saysPart_onlyWhileAnotherBrandStillHasToShip() {
         Fixture f = paidTwoBrandOrder(null);
 
         assertThat(mailsAfter(() -> ship(f.brandAToken(), f.orderId()), 1).get(0))
-                .startsWith("Teilsendung deiner Bestellung").contains(PART).doesNotContain(WHOLE);
+                .startsWith("Teilsendung deiner Bestellung").contains(PART, MORE_PARCELS).doesNotContain(WHOLE);
         assertThat(mailsAfter(() -> ship(f.brandBToken(), f.orderId()), 1).get(0))
-                .startsWith("Deine Bestellung").contains(WHOLE).doesNotContain(PART);
+                .startsWith("Deine Bestellung").contains(WHOLE).doesNotContain(PART, MORE_PARCELS);
     }
 
     @Test
@@ -118,7 +120,7 @@ class ShippingWithCancelledItemsIntegrationTest extends AbstractItemCancellation
         settleCancelledViaJdbc(f.b1());
 
         assertThat(mailsAfter(() -> ship(f.brandAToken(), f.orderId()), 1).get(0))
-                .contains(WHOLE).doesNotContain(PART);
+                .contains(WHOLE).doesNotContain(PART, MORE_PARCELS);
     }
 
     @Test
@@ -126,7 +128,7 @@ class ShippingWithCancelledItemsIntegrationTest extends AbstractItemCancellation
         Fixture f = paidTwoBrandOrder(null);
 
         assertThat(mailsAfter(() -> adminSetStatus(f.adminToken(), f.orderId(), "SHIPPED"), 2))
-                .allSatisfy(mail -> assertThat(mail).contains(WHOLE).doesNotContain(PART));
+                .allSatisfy(mail -> assertThat(mail).contains(WHOLE).doesNotContain(PART, MORE_PARCELS));
     }
 
     /**

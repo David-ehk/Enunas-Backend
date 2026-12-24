@@ -28,6 +28,9 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class ShipmentConfirmedEmailListener {
 
+    private static final String MORE_PARCELS = EmailTemplates.note("Bestellungen mit Artikeln mehrerer Marken werden "
+            + "getrennt verschickt – für jede Teilsendung erhältst du eine eigene E-Mail mit eigener Sendungsnummer.");
+
     private final EmailService emailService;
 
     private final EmailTemplates templates;
@@ -69,7 +72,8 @@ public class ShipmentConfirmedEmailListener {
                     "orderNumber", event.orderNumber(),
                     "introHtml", intro,
                     "infoHtml", info.toString(),
-                    "itemsHtml", items));
+                    "itemsHtml", items,
+                    "moreParcelsHtml", event.moreToShip() ? MORE_PARCELS : ""));
 
             emailService.sendHtmlEmail(event.buyerEmail(), subject, html);
 

@@ -69,7 +69,8 @@ class EmailTemplatesTest {
                         "introHtml", "Ein Teil deiner Bestellung ist unterwegs — die Artikel von <strong>StreetLabel</strong>. Bestellung <strong style=\"white-space:nowrap\">ENU-2026-04812</strong>.",
                         "infoHtml", EmailTemplates.row("Versanddienstleister", "DHL", false)
                                 + EmailTemplates.row("Sendungsnummer", "00340434156809123456", false),
-                        "itemsHtml", SHIP_ITEMS)),
+                        "itemsHtml", SHIP_ITEMS,
+                        "moreParcelsHtml", EmailTemplates.note("Für jede Teilsendung erhältst du eine eigene E-Mail."))),
                 Map.entry("withdrawal-shipped", Map.of(
                         "orderNumber", "ENU-2026-04812", "brand", "StreetLabel",
                         "infoHtml", EmailTemplates.row("Sendungsnummer", "00340434156809123456", false),

@@ -147,6 +147,13 @@ public class EmailTemplates {
                 + HtmlUtils.htmlEscape(text).replace(ADDRESS, ADDRESS_LINK) + "</p></td></tr>";
     }
 
+    /** {@link #paragraph} as a small grey note. */
+    public static String note(String text) {
+        return "<tr><td class=\"px\" style=\"padding:0px 40px 32px\"><p class=\"m\" style=\"margin:0;" + SANS
+                + "font-size:14px;mso-line-height-rule:exactly;line-height:22px;color:#6B6B6B\">"
+                + HtmlUtils.htmlEscape(text) + "</p></td></tr>";
+    }
+
     /** A full-width labeled paragraph block (e.g. an address); newlines in {@code text} become line breaks. */
     public static String block(String label, String text) {
         return section(label, "<p class=\"t\" style=\"margin:0;" + SANS + "font-size:15px;mso-line-height-rule:exactly;line-height:25px;word-break:break-word;color:#0A0A0A\">"
