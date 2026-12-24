@@ -106,12 +106,13 @@ public class EmailTemplates {
     /**
      * A label/value row of an info or summary table. Both arguments are plain text (escaped here).
      * {@code bold} is the closing row the reader looks for (total, payout, refund): larger.
+     * The minimum widths keep a long brand name from squeezing the other column on a small phone.
      */
     public static String row(String label, String value, boolean bold) {
         String labelCell = bold ? "<td class=\"t l\" valign=\"top\" style=\"" + BOLD_CELL + "font-size:15px\">"
-                : "<td class=\"m l\" valign=\"top\" style=\"" + CELL + "color:#6B6B6B\">";
+                : "<td class=\"m l\" valign=\"top\" style=\"" + CELL + "min-width:128px;word-break:break-word;color:#6B6B6B\">";
         String valueCell = bold ? "<td class=\"t l\" align=\"right\" valign=\"top\" style=\"" + BOLD_CELL + "padding-left:24px;font-size:20px\">"
-                : "<td class=\"t l\" align=\"right\" valign=\"top\" style=\"" + CELL + "padding-left:24px;word-break:break-word;color:#0A0A0A\">";
+                : "<td class=\"t l\" align=\"right\" valign=\"top\" style=\"" + CELL + "min-width:72px;padding-left:24px;word-break:break-word;color:#0A0A0A\">";
         return "<tr>" + labelCell + HtmlUtils.htmlEscape(label) + "</td>" + valueCell + HtmlUtils.htmlEscape(value) + "</td></tr>";
     }
 
