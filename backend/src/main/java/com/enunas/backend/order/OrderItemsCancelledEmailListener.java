@@ -1,6 +1,7 @@
 package com.enunas.backend.order;
 
 import com.enunas.backend.user.EmailService;
+import com.enunas.backend.user.EmailTemplates;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -30,7 +31,7 @@ public class OrderItemsCancelledEmailListener {
                     "Artikel aus Bestellung " + event.orderNumber() + " storniert",
                     "Folgende Artikel von " + event.brandName() + " aus deiner Bestellung " + event.orderNumber()
                             + " wurden storniert:\n" + lines
-                            + "\n\nWir erstatten dir " + event.refundAmount() + " " + event.currency()
+                            + "\n\nWir erstatten dir " + EmailTemplates.money(event.refundAmount(), event.currency())
                             + " auf dein ursprüngliches Zahlungsmittel. Das dauert je nach Bank 5–10 Werktage.");
         } catch (Exception ex) {
             log.error("EMAIL_DELIVERY_FAILURE type=items-cancelled-customer order={} reason={}",

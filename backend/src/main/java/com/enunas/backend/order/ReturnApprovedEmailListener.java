@@ -33,8 +33,9 @@ public class ReturnApprovedEmailListener {
                     "Rückgabe an " + brand + " für Bestellung " + event.orderNumber() + " genehmigt",
                     templates.render("return-approved", Map.of(
                             "orderNumber", event.orderNumber(),
-                            "returnNumber", event.returnNumber(),
                             "brand", brand,
+                            "infoHtml", EmailTemplates.row("Marke", brand, false)
+                                    + EmailTemplates.row("Retourennummer", event.returnNumber(), true),
                             "addressHtml", EmailTemplates.block("Rücksendeadresse", event.returnShipToAddress()))));
         } catch (Exception ex) {
             // EMAIL_DELIVERY_FAILURE — stable marker for a log-based alert (e.g. CloudWatch Logs

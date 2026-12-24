@@ -285,6 +285,18 @@ class WithdrawalBrandAnswerIntegrationTest extends AbstractReturnRefundIntegrati
     }
 
     @Test
+    void ship_openWithdrawalOfAnotherBrand_isNotStillToShip() {
+        Fixture f = paidTwoBrandOrder(null);
+        withdraw(f.orderId(), f.b1());
+        clearInvocations(emailService);
+
+        assertThat(ship(f.brandAToken(), f.orderId()).getStatusCode().value()).isEqualTo(200);
+
+        assertThat(customerMails(1).get(0).html())
+                .contains("Deine Bestellung ist unterwegs").doesNotContain("Ein Teil deiner Bestellung");
+    }
+
+    @Test
     void ship_brandWithoutReturnAddress_namesInfoAddress() {
         Fixture f = paidTwoBrandOrder(null);
         returnAddress(null);
@@ -294,7 +306,7 @@ class WithdrawalBrandAnswerIntegrationTest extends AbstractReturnRefundIntegrati
         assertThat(shipWithdrawn(f.brandAToken(), f.orderId()).getStatusCode().value()).isEqualTo(200);
 
         assertThat(customerMails(1).get(0).html())
-                .contains("Schreib uns an info@enunas.com")
+                .containsPattern("Schreib uns an <a [^>]*href=\"mailto:info@enunas\\.com\"[^>]*>info@enunas\\.com</a>, wir nennen dir")
                 .doesNotContain(">Rücksendeadresse<", "Lager A");
     }
 

@@ -77,7 +77,6 @@ public class OrderService {
     private final MediaUrlResolver mediaUrlResolver;
     private final UpsellOfferService upsellOfferService;
     private final FounderNoteService founderNoteService;
-    private final OrderLinks orderLinks;
     private final WithdrawalDeclarationRepository withdrawalRepository;
 
     // ===== Customer =====
@@ -348,7 +347,8 @@ public class OrderService {
 
         // Best-effort shipment-notification email, dispatched AFTER_COMMIT — never blocks/rolls
         // back the already-committed shipment record.
-        publishShipmentConfirmed(order, brand, dto.getCarrier(), dto.getTrackingNumber(), dto.getNote(), withdrawn);
+        publishShipmentConfirmed(order, brand, dto.getCarrier(), dto.getTrackingNumber(), dto.getNote(), withdrawn,
+                somethingLeftToShip(order));
 
         log.info("BrandPartner {} confirmed shipment for their items on order {} via {}",
                 brandPartner.getEmail(), order.getOrderNumber(), dto.getCarrier());
@@ -402,6 +402,13 @@ public class OrderService {
         if (orderShipmentRepository.brandShipped(order.getId(), brandId)) return List.of();
         Set<Long> withdrawn = withdrawalRepository.findWithdrawnItemIds(order.getId());
         return order.shippableItemsOf(brandId).stream().filter(i -> withdrawn.contains(i.getId())).toList();
+    }
+
+    /** A brand that has not shipped still holds items that are neither cancelled nor withdrawn. */
+    private boolean somethingLeftToShip(Order order) {
+        return shipmentRollup.brandsOnOrder(order).keySet().stream()
+                .filter(brandId -> !orderShipmentRepository.brandShipped(order.getId(), brandId))
+                .anyMatch(brandId -> openWithdrawnItems(order, brandId).size() < order.shippableItemsOf(brandId).size());
     }
 
     private List<OrderItemLine> emailLines(List<OrderItem> items) {
@@ -464,7 +471,7 @@ public class OrderService {
      */
     private void publishShipmentConfirmed(Order order, BrandPartner brand,
                                           String carrier, String trackingNumber, String note,
-                                          List<OrderItem> withdrawn) {
+                                          List<OrderItem> withdrawn, boolean moreToShip) {
         if (!withdrawn.isEmpty()) {
             BrandReturnAddress address = BrandReturnAddress.of(brand);
             eventPublisher.publishEvent(new WithdrawnItemsShippedEvent(
@@ -482,11 +489,11 @@ public class OrderService {
                 carrier,
                 trackingNumber,
                 note,
+                moreToShip,
                 // Only THIS brand's articles: the mail describes one parcel, and listing the whole
                 // order would tell the customer that items still sitting at another brand are on
                 // their way.
-                emailLines(rest),
-                orderLinks.confirmationPage(order)));
+                emailLines(rest)));
     }
 
     // ===== Payment webhook (no role check — called server-to-server after amount verified) =====
@@ -715,25 +722,24 @@ public class OrderService {
                 + addr.getPostalCode() + " " + addr.getCity() + "\n"
                 + addr.getCountry();
 
-        String orderLink = orderLinks.confirmationPage(order);
-
         // Per-brand breakdown only when there's more than one shipping line — a single-brand
         // order's shipping is already fully explained by the one shippingTotal figure.
-        List<String> shippingBreakdown = List.of();
+        List<OrderConfirmationEvent.ShippingLine> shippingBreakdown = List.of();
         if (shippingSnapshots.size() > 1) {
             Map<Long, String> brandNames = brandPartnerRepository
                     .findAllById(shippingSnapshots.stream().map(OrderShippingSnapshot::getBrandPartnerId).toList())
                     .stream()
                     .collect(Collectors.toMap(BrandPartner::getId, BrandPartner::getBrandName));
             shippingBreakdown = shippingSnapshots.stream()
-                    .map(s -> "  - " + brandNames.getOrDefault(s.getBrandPartnerId(), "Marke")
-                            + ": " + s.getAmount() + " " + s.getCurrency())
+                    .map(s -> new OrderConfirmationEvent.ShippingLine(
+                            brandNames.getOrDefault(s.getBrandPartnerId(), "Marke"), s.getAmount(), s.getCurrency()))
                     .toList();
         }
 
         eventPublisher.publishEvent(new OrderConfirmationEvent(
                 order.getBuyer().getEmail(),
                 order.getOrderNumber(),
+                order.getCreatedAt(),
                 items,
                 order.getSubtotal(),
                 order.getShippingTotal(),
@@ -741,8 +747,7 @@ public class OrderService {
                 order.getDiscountAmount(),
                 order.getTotal(),
                 order.getCurrency(),
-                addressBlock,
-                orderLink));
+                addressBlock));
     }
 
     /**
@@ -769,7 +774,7 @@ public class OrderService {
                 return;
             }
             eventPublisher.publishEvent(new BrandNewOrderEvent(
-                    to, brand.getBrandName(), order.getOrderNumber(),
+                    to, brand.getBrandName(), order.getOrderNumber(), order.getCreatedAt(),
                     items.stream().map(i -> new BrandNewOrderEvent.Line(
                             i.getProductSnapshotName(), i.getVariantSnapshotColor(), i.getVariantSnapshotSize(),
                             i.getVariantSnapshotSku(), i.getQuantity(), i.getCustomerGrossAfterDiscount(),
@@ -1066,7 +1071,7 @@ public class OrderService {
         discountService.releaseUsageOnce(order);
 
         eventPublisher.publishEvent(new OrderCancelledEvent(
-                order.getBuyer().getEmail(), order.getOrderNumber(), dto.getReason(), dto.getNote(),
+                order.getBuyer().getEmail(), order.getOrderNumber(), dto.getReason(),
                 refundedAmount, order.getCurrency()));
 
         log.info("Order {} cancelled by admin {} — reason: {}{}", order.getOrderNumber(), admin.getEmail(),
@@ -1371,7 +1376,7 @@ public class OrderService {
                 // its dispatch mail from confirmShipment and must not be told a second time; a
                 // brand force-shipped here has had no mail at all, which is the gap this closes.
                 publishShipmentConfirmed(order, entry.getValue(),
-                        shipment.getCarrier(), shipment.getTrackingNumber(), null, withdrawn);
+                        shipment.getCarrier(), shipment.getTrackingNumber(), null, withdrawn, false);
             }
         }
     }

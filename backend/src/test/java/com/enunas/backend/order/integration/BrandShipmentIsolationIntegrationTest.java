@@ -218,7 +218,8 @@ class BrandShipmentIsolationIntegrationTest extends AbstractDiscountIntegrationT
         ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
         verify(emailService).sendHtmlEmail(eq("customer@it.local"), subject.capture(), body.capture());
 
-        assertThat(subject.getValue()).contains("Teilsendung").contains("Beta");
+        // Alpha has already shipped, so Beta's parcel completes the order: no "Teilsendung" any more.
+        assertThat(subject.getValue()).startsWith("Deine Bestellung ").endsWith(" von Beta ist unterwegs");
         // The admin path has no carrier or tracking number to offer. The mail must say so rather
         // than printing "null" at the customer.
         assertThat(body.getValue()).doesNotContain("null");

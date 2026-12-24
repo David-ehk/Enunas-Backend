@@ -31,7 +31,7 @@ public class BrandNewOrderEmailListener {
                     .collect(Collectors.joining());
 
             String info = EmailTemplates.row("Bestellnummer", event.orderNumber(), false)
-                    + EmailTemplates.row("Bestelldatum", EmailTemplates.today(), false)
+                    + EmailTemplates.row("Bestelldatum", EmailTemplates.date(event.orderedAt()), false)
                     + EmailTemplates.row("Verkaufspreis inkl. MwSt.", EmailTemplates.money(event.sales(), cur), false)
                     + EmailTemplates.row("Enunas-Provision inkl. MwSt.", "− " + EmailTemplates.money(event.commission(), cur), false)
                     + EmailTemplates.row("Deine Auszahlung", EmailTemplates.money(event.payout(), cur), true);

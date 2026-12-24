@@ -15,11 +15,15 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 @SuppressWarnings("rawtypes")
@@ -82,6 +86,47 @@ class ShippingWithCancelledItemsIntegrationTest extends AbstractItemCancellation
         List<String> mails = html.getAllValues();
         String dispatchMail = mails.get(mails.size() - 1); // sent last, after the order confirmation
         assertThat(dispatchMail).contains(productName(f.a2())).doesNotContain(productName(f.a1()));
+    }
+
+    /** Subject and body of the customer mails that {@code shipping} sends. */
+    private List<String> mailsAfter(Supplier<ResponseEntity<Map>> shipping, int count) {
+        clearInvocations(emailService);
+        assertThat(shipping.get().getStatusCode().value()).isEqualTo(200);
+        ArgumentCaptor<String> subject = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> html = ArgumentCaptor.forClass(String.class);
+        verify(emailService, times(count)).sendHtmlEmail(eq("customer@it.local"), subject.capture(), html.capture());
+        return IntStream.range(0, count)
+                .mapToObj(i -> subject.getAllValues().get(i) + "\n" + html.getAllValues().get(i)).toList();
+    }
+
+    private static final String PART = "Ein Teil deiner Bestellung ist unterwegs";
+    private static final String WHOLE = "Deine Bestellung ist unterwegs";
+
+    @Test
+    void dispatchEmail_saysPart_onlyWhileAnotherBrandStillHasToShip() {
+        Fixture f = paidTwoBrandOrder(null);
+
+        assertThat(mailsAfter(() -> ship(f.brandAToken(), f.orderId()), 1).get(0))
+                .startsWith("Teilsendung deiner Bestellung").contains(PART).doesNotContain(WHOLE);
+        assertThat(mailsAfter(() -> ship(f.brandBToken(), f.orderId()), 1).get(0))
+                .startsWith("Deine Bestellung").contains(WHOLE).doesNotContain(PART);
+    }
+
+    @Test
+    void dispatchEmail_doesNotCountCancelledItemsAsStillToShip() {
+        Fixture f = paidTwoBrandOrder(null);
+        settleCancelledViaJdbc(f.b1());
+
+        assertThat(mailsAfter(() -> ship(f.brandAToken(), f.orderId()), 1).get(0))
+                .contains(WHOLE).doesNotContain(PART);
+    }
+
+    @Test
+    void dispatchEmail_ofTheAdminOverride_saysWholeOrder_forEveryBrand() {
+        Fixture f = paidTwoBrandOrder(null);
+
+        assertThat(mailsAfter(() -> adminSetStatus(f.adminToken(), f.orderId(), "SHIPPED"), 2))
+                .allSatisfy(mail -> assertThat(mail).contains(WHOLE).doesNotContain(PART));
     }
 
     /**

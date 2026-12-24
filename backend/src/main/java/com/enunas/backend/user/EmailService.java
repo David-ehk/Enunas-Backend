@@ -56,7 +56,7 @@ public class EmailService {
             helper.setReplyTo(REPLY_TO);
             helper.setTo(to);
             helper.setSubject(subject);
-            helper.setText(htmlContent, true);
+            helper.setText(PlainText.of(htmlContent), htmlContent);
             Set<String> images = new LinkedHashSet<>();
             Matcher m = CID.matcher(htmlContent);
             while (m.find()) {

@@ -27,14 +27,11 @@ public class OrderCancelledEmailListener {
     public void onOrderCancelled(OrderCancelledEvent event) {
         try {
             StringBuilder info = new StringBuilder(EmailTemplates.row("Grund", reasonLabel(event.reason()), false));
-            if (event.note() != null && !event.note().isBlank()) {
-                info.append(EmailTemplates.row("Hinweis", event.note(), false));
-            }
             String refundNote = "";
             if (event.refundAmount() != null) {
                 info.append(EmailTemplates.row("Erstattung", EmailTemplates.money(event.refundAmount(), event.currency()), true));
-                refundNote = "<p style=\"margin:0 0 20px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:24px;color:#2D2D2D\">"
-                        + "Wir erstatten den Betrag auf dein ursprüngliches Zahlungsmittel. Das dauert je nach Bank 5–10 Werktage.</p>";
+                refundNote = EmailTemplates.paragraph(
+                        "Wir erstatten den Betrag auf dein ursprüngliches Zahlungsmittel. Das dauert je nach Bank 5–10 Werktage.");
             }
 
             emailService.sendHtmlEmail(

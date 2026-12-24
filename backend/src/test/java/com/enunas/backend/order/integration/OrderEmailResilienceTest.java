@@ -3,6 +3,7 @@ package com.enunas.backend.order.integration;
 import com.enunas.backend.discount.integration.AbstractDiscountIntegrationTest;
 import com.enunas.backend.user.EmailService;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
@@ -13,7 +14,6 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
@@ -46,11 +46,10 @@ class OrderEmailResilienceTest extends AbstractDiscountIntegrationTest {
         // confirmPaid() above also triggers OrderConfirmationEmailListener's "Bestellbestätigung"
         // email to the same customer — match on subject, not just recipient, to isolate the
         // shipment email specifically (same fix ReturnLifecyclePhase3Test needed for the same reason).
-        // "Teilsendung": shipment emails are per-brand now (one brand ships its own parcel and
-        // triggers its own email), so the subject names the part rather than claiming the whole
-        // order shipped — see ShipmentConfirmedEmailListener. Both this and the order-confirmation
+        // "Deine Bestellung", not "Teilsendung": this brand is the only one on the order, so nothing
+        // is left to ship — see ShipmentConfirmedEmailListener. Both this and the order-confirmation
         // email are HTML now (sendHtmlEmail), not plain text.
-        verify(emailService).sendHtmlEmail(eq("customer@it.local"), contains("Teilsendung"), anyString());
+        verify(emailService).sendHtmlEmail(eq("customer@it.local"), eq("Deine Bestellung " + orderRow(orderId).get("order_number") + " von BrandA ist unterwegs"), anyString());
     }
 
     @Test
@@ -88,6 +87,26 @@ class OrderEmailResilienceTest extends AbstractDiscountIntegrationTest {
                 Map.class);
 
         verify(emailService).sendHtmlEmail(eq("customer@it.local"), anyString(), anyString());
+    }
+
+    @Test
+    void cancelOrder_neverMailsTheAdminsInternalNoteToTheCustomer() {
+        BrandFixture brand = seedBrand("BrandA", "brand-a", "0.18");
+        seedAdmin();
+        seedCustomer();
+        long listingId = seedListing(brand.brand(), brand.user(), "50.00", 5);
+        String customerToken = login("customer@it.local", "Customer123!");
+        String adminToken = login("admin@it.local", "Admin123!");
+        long orderId = orderId(postOrder(customerToken, null, List.of(item(listingId, 1))));
+
+        rest.exchange("/admin/orders/" + orderId + "/cancel", HttpMethod.POST,
+                new HttpEntity<>(Map.of("reason", "FRAUD_SUSPICION", "note", "Betrug erkannt"), auth(adminToken)),
+                Map.class);
+
+        ArgumentCaptor<String> html = ArgumentCaptor.forClass(String.class);
+        verify(emailService).sendHtmlEmail(eq("customer@it.local"), anyString(), html.capture());
+        assertThat(html.getValue()).contains("storniert").doesNotContain("Betrug", "Hinweis");
+        assertThat(orderRow(orderId).get("cancellation_note")).isEqualTo("Betrug erkannt"); // still kept for the admin
     }
 
     @Test
