@@ -25,6 +25,7 @@ import com.enunas.backend.product.productvariant.ProductVariant;
 import com.enunas.backend.product.productvariant.ProductVariantRepository;
 import com.enunas.backend.ledger.LedgerService;
 import com.enunas.backend.discount.DiscountService;
+import com.enunas.backend.discount.DiscountType;
 import com.enunas.backend.upsell.UpsellOfferService;
 import com.enunas.backend.user.User;
 import lombok.RequiredArgsConstructor;
@@ -1496,6 +1497,9 @@ public class OrderService {
                 .orElseGet(() -> OrderShipmentDto.awaiting(brandId, ownItems.get(0).getBrandSnapshotName()));
         List<OrderShipmentDto> ownShipments = List.of(ownShipment);
 
+        // A BRAND code belongs to one brand and only lowers its own items; the others must not see it.
+        boolean foreignCode = order.getDiscountType() == DiscountType.BRAND && discountAmount.signum() == 0;
+
         var builder = OrderResponseDto.builder()
                 .id(order.getId())
                 .orderNumber(order.getOrderNumber())
@@ -1505,9 +1509,9 @@ public class OrderService {
                 .shippingAddress(order.getShippingAddress())
                 .items(ownItems.stream().map(item -> OrderItemResponseDto.from(item, mediaUrlResolver)).toList())
                 .subtotal(subtotal)
-                .discountCode(order.getDiscountCode())
-                .discountType(order.getDiscountType())
-                .discountPercent(order.getDiscountPercent())
+                .discountCode(foreignCode ? null : order.getDiscountCode())
+                .discountType(foreignCode ? null : order.getDiscountType())
+                .discountPercent(foreignCode ? null : order.getDiscountPercent())
                 .discountAmount(discountAmount)
                 .shippingTotal(shippingTotal)
                 .shippingSnapshots(ShippingSnapshotDto.listFrom(order, ownSnapshots))

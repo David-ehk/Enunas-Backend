@@ -169,10 +169,11 @@ class AdminShippingProfileIntegrationTest extends AbstractDiscountIntegrationTes
         assertThat(profiles.get("BrandB")).isNotNull();
         assertThat(profiles.get("BrandB").get("shippingCost")).isNull();
 
-        Map<?, ?> seenByOtherBrand = rest.exchange("/brandpartner/" + a.brand().getId(), HttpMethod.GET,
-                new HttpEntity<>(auth(login("brand-b@it.local", "Brand123!"))), Map.class).getBody();
-        assertThat(seenByOtherBrand.get("brandName")).isEqualTo("BrandA");
-        assertThat(seenByOtherBrand.containsKey("shippingProfile")).isFalse();
+        // Since 2026-12-24 another brand gets no profile at all, so nothing of it can leak either.
+        ResponseEntity<Map> seenByOtherBrand = rest.exchange("/brandpartner/" + a.brand().getId(), HttpMethod.GET,
+                new HttpEntity<>(auth(login("brand-b@it.local", "Brand123!"))), Map.class);
+        assertThat(seenByOtherBrand.getStatusCode().value()).isEqualTo(404);
+        assertThat(seenByOtherBrand.getBody().containsKey("shippingProfile")).isFalse();
     }
 
     /** Delivery days belong to the brand: the admin's full-replace save neither clears nor sets them. */

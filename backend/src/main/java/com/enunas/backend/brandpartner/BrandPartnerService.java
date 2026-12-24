@@ -369,10 +369,12 @@ public class BrandPartnerService {
         return country != null ? country.trim().toUpperCase() : null;
     }
 
+    /** A foreign brand answers like an unknown one: the profile holds tax data, birth date and address. */
     @Transactional(readOnly = true)
-    public BrandPartnerResponseDto getBrandById(Long id) {
+    public BrandPartnerResponseDto getBrandById(Long id, User viewer) {
         return BrandPartnerResponseDto.from(
                 brandPartnerRepository.findById(id)
+                        .filter(b -> viewer.getRole() == Role.ADMIN || b.getUser().getId().equals(viewer.getId()))
                         .orElseThrow(() -> new BrandNotFoundException("Brand not found with id: " + id)),
                 mediaUrlResolver
         );
