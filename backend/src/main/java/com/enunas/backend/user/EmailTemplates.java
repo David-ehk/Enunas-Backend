@@ -101,7 +101,7 @@ public class EmailTemplates {
     private static final String HEADING = "<h1 class=\"t h1\" style=\"margin:0 0 20px;" + SERIF
             + "font-weight:normal;font-size:42px;mso-line-height-rule:exactly;line-height:46px;word-break:break-word;color:#0A0A0A\">";
     private static final String PARAGRAPH = "<p class=\"t\" style=\"margin:0;" + SANS
-            + "font-size:15px;mso-line-height-rule:exactly;line-height:25px;color:#2D2D2D\">";
+            + "font-size:15px;mso-line-height-rule:exactly;line-height:25px;word-break:break-word;color:#2D2D2D\">";
 
     /**
      * A label/value row of an info or summary table. Both arguments are plain text (escaped here).
@@ -148,7 +148,7 @@ public class EmailTemplates {
 
     /** A full-width labeled paragraph block (e.g. an address); newlines in {@code text} become line breaks. */
     public static String block(String label, String text) {
-        return section(label, "<p class=\"t\" style=\"margin:0;" + SANS + "font-size:15px;mso-line-height-rule:exactly;line-height:25px;color:#0A0A0A\">"
+        return section(label, "<p class=\"t\" style=\"margin:0;" + SANS + "font-size:15px;mso-line-height-rule:exactly;line-height:25px;word-break:break-word;color:#0A0A0A\">"
                 + HtmlUtils.htmlEscape(text.strip()).replace("\n", "<br>") + "</p>");
     }
 

@@ -152,6 +152,15 @@ class EmailTemplatesTest {
     }
 
     @Test
+    void longWordsWrapInBodyText() {
+        // A one-word brand name wider than a phone would otherwise widen the whole mail.
+        String wraps = "<p [^>]*word-break:break-word[^>]*>";
+        assertThat(templates.render("return-approved", samples().get("return-approved")))
+                .containsPattern(wraps + "[^<]*<strong>StreetLabel");
+        assertThat(EmailTemplates.block("Adresse", "StreetLabel")).containsPattern(wraps + "StreetLabel");
+    }
+
+    @Test
     void everyTemplateFileIsCoveredByASample() throws IOException {
         // A new template without a sample here would be untested — fail until one is added.
         try (var files = Files.list(new ClassPathResource("email/templates").getFile().toPath())) {
