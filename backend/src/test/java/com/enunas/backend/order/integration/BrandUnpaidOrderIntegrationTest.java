@@ -141,6 +141,18 @@ class BrandUnpaidOrderIntegrationTest extends AbstractItemCancellationIntegratio
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM order_shipments", Integer.class)).isZero();
     }
 
+    @Test
+    void actionsOnAPaidOrderOfAnotherBrand_answerLikeAnUnknownOrder() {
+        long oid = place(null);
+        confirmPaid(oid);
+
+        assertLikeUnknown(oid, id -> ship(otherBrand, id));
+        assertLikeUnknown(oid, id -> reportProblem(otherBrand, id));
+        assertLikeUnknown(oid, id -> rest.exchange("/brand/orders/" + id + "/withdrawal/not-shipped",
+                HttpMethod.POST, new HttpEntity<>(null, auth(otherBrand)), Map.class));
+        assertThat(orderStatus(oid)).isEqualTo("PAID");
+    }
+
     private void assertLikeUnknown(long oid, java.util.function.LongFunction<ResponseEntity<Map>> action) {
         long unknown = 999_999L;
         ResponseEntity<Map> real = action.apply(oid);
