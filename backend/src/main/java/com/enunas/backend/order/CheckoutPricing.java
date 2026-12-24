@@ -270,7 +270,7 @@ class CheckoutPricing {
             // releaseDate is the storefront's master switch: a product with a future releaseDate is a
             // "Coming Soon" preview and is never purchasable, whatever the listing window says. The
             // browse/PDP side flags it preview=true with a null price; this is the matching buy-time
-            // block (see ProductService.assertBrowsable, ProductListingRepository.CURRENTLY_SELLABLE).
+            // block (see ProductVisibility, ProductListingRepository.CURRENTLY_SELLABLE).
             LocalDate releaseDate = pl.getProduct().getReleaseDate();
             if (releaseDate != null && releaseDate.isAfter(LocalDate.now())) {
                 throw new IllegalStateException("Product " + pl.getProduct().getId()

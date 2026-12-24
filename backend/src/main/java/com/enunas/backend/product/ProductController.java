@@ -37,7 +37,7 @@ public class ProductController {
 
     // `viewer` is null for anonymous storefront traffic (these are permitAll); when present it
     // exempts the product's own brand and admins from the active-listing gate — see
-    // ProductService.assertBrowsable.
+    // ProductVisibility.
 
     @GetMapping("/{id}")
     public ResponseEntity<ProductResponseDto> getProduct(

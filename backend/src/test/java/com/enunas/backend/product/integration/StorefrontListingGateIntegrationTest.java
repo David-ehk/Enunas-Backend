@@ -18,7 +18,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * browsable, with a null/zero price and (per the frontend) still addable to the basket, even though
  * the actual checkout guard (OrderService.resolveAndValidateListings) already rejected the inactive
  * listing at purchase time. Fixed by gating every storefront read on "at least one currently-active
- * listing exists" — see ProductRepository (list endpoints) and ProductService.assertBrowsable (PDP).
+ * listing exists" — see ProductRepository (list endpoints) and ProductVisibility (PDP).
  */
 class StorefrontListingGateIntegrationTest extends AbstractDiscountIntegrationTest {
 

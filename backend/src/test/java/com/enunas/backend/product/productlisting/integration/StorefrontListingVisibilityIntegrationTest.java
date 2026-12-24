@@ -19,7 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * The listing-shaped public reads must apply the same gate the rest of the storefront does —
  * "product status ACTIVE <em>and</em> a currently-sellable listing", the pairing spelled out on the
  * PLP queries in ProductRepository and enforced for a single product by
- * ProductService.assertBrowsable.
+ * ProductVisibility.
  *
  * <p>They did not. {@code GET /listings/{id}} was an ungated findById, and neither
  * {@code GET /listings} nor {@code GET /products/{id}/listings} looked at products.status at all,
@@ -28,7 +28,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * was compensating for part of this client-side (see {@code sellableOnly} in productApi.ts), which
  * is not a gate — it only hides what the API already handed over.
  *
- * <p>The owning brand and admins stay exempt, exactly as in assertBrowsable: the gate keeps
+ * <p>The owning brand and admins stay exempt, exactly as in ProductVisibility: the gate keeps
  * unbuyable products off the storefront, it does not hide a brand's own catalogue from it.
  */
 class StorefrontListingVisibilityIntegrationTest extends AbstractDiscountIntegrationTest {

@@ -126,14 +126,10 @@ public class ProductService {
      * variants but NO listing (listings are created separately via /listings), so gating the owner
      * too would 404 a brand on the detail page of the product they just created.
      */
-    private void assertBrowsable(Product product, User viewer) {
+    private ProductResponseDto toDetail(Product product, User viewer) {
         if (!productVisibility.isVisibleTo(product.getId(), viewer)) {
             throw new ProductNotFoundException("No product found with id: " + product.getId());
         }
-    }
-
-    private ProductResponseDto toDetail(Product product, User viewer) {
-        assertBrowsable(product, viewer);
         ProductResponseDto detail = toResponse(product);
         return ProductVisibility.isManagedBy(product, viewer)
                 ? detail
@@ -475,7 +471,7 @@ public class ProductService {
      * backed by {@code HashMap.merge}, which rejects a null VALUE outright, and a CTL target with
      * no sellable listing produces exactly that. It was reachable from the ordinary path —
      * createProduct returns through here, and a brand-new product has no listing yet (listings are
-     * created separately, see assertBrowsable), so pointing Complete-The-Look at anything not yet
+     * created separately, see ProductVisibility), so pointing Complete-The-Look at anything not yet
      * on sale answered 500 having already saved the product. Reading from a map that simply has no
      * entry for those products is both the fix and the reason there is nothing left to null-check.
      */
