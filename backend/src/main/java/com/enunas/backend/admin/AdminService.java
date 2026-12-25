@@ -86,6 +86,8 @@ public class AdminService {
      * before they verified; there is no admin-side brand-creation path that skips
      * /brandpartner/apply (every brand this method ever runs against already started
      * enabled=false there), so there was never a legitimate reason for this method to touch it.
+     *
+     * Also lifts a suspension; the account-approved email goes out only for the first approval.
      */
     @Transactional
     public BrandPartnerResponseDto approveBrand(Long brandId) {
@@ -95,6 +97,7 @@ public class AdminService {
         brand.setStatus(BrandStatus.ACTIVE);
         vatIdVerificationService.tryVerify(brand); // never blocks approval
 
+        boolean firstApproval = !user.isAdminApproved();
         user.setAdminApproved(true);
         if (user.getRole() != Role.BRAND_PARTNER) {
             user.setRole(Role.BRAND_PARTNER);
@@ -105,7 +108,9 @@ public class AdminService {
 
         // Best-effort account-approved email, dispatched AFTER_COMMIT — never blocks/rolls back
         // the already-committed approval.
-        applicationEventPublisher.publishEvent(new BrandApprovedEvent(user.getEmail()));
+        if (firstApproval) {
+            applicationEventPublisher.publishEvent(new BrandApprovedEvent(user.getEmail()));
+        }
         log.info("Brand approved by admin: {} ({})", brand.getBrandName(), user.getEmail());
 
         return BrandPartnerResponseDto.from(saved, mediaUrlResolver);

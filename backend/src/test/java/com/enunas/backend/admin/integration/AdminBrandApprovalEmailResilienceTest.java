@@ -17,6 +17,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 /**
@@ -72,5 +73,37 @@ class AdminBrandApprovalEmailResilienceTest extends AbstractDiscountIntegrationT
         assertThat(resp.getStatusCode().is2xxSuccessful()).as("approve: %s", resp.getBody()).isTrue(); // no rollback
         assertThat(brandPartnerRepository.findById(brandId).orElseThrow().isApproved()).isTrue();
         assertThat(userRepository.findByEmail("resilient-brand@it.local").orElseThrow().isAdminApproved()).isTrue();
+    }
+
+    @Test
+    void liftingASuspension_sendsNoSecondMail() {
+        seedAdmin();
+        String adminToken = login("admin@it.local", "Admin123!");
+        long brandId = seedPendingBrand("lifted-brand@it.local", "Lifted Brand", "lifted-brand");
+
+        decide(adminToken, brandId, "approve");
+        decide(adminToken, brandId, "suspend");
+        assertThat(decide(adminToken, brandId, "approve").get("status")).isEqualTo("ACTIVE");
+
+        verify(emailService, times(1)).sendAccountApprovedEmail("lifted-brand@it.local");
+    }
+
+    @Test
+    void suspendedBeforeTheFirstApproval_getsTheMail() {
+        seedAdmin();
+        String adminToken = login("admin@it.local", "Admin123!");
+        long brandId = seedPendingBrand("early-brand@it.local", "Early Brand", "early-brand");
+
+        decide(adminToken, brandId, "suspend");
+        decide(adminToken, brandId, "approve");
+
+        verify(emailService, times(1)).sendAccountApprovedEmail("early-brand@it.local");
+    }
+
+    private Map<?, ?> decide(String adminToken, long brandId, String decision) {
+        ResponseEntity<Map> resp = rest.exchange("/admin/brands/" + brandId + "/" + decision, HttpMethod.POST,
+                new HttpEntity<>(null, auth(adminToken)), Map.class);
+        assertThat(resp.getStatusCode().value()).as("%s: %s", decision, resp.getBody()).isEqualTo(200);
+        return resp.getBody();
     }
 }
