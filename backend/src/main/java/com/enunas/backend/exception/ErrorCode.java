@@ -46,5 +46,8 @@ public enum ErrorCode {
     /** The wallet payment (Apple Pay) was declined; nothing was charged — retry or pick another method. */
     PAYMENT_DECLINED,
 
-    PAYMENT_UNCLEAR
+    PAYMENT_UNCLEAR,
+
+    /** The order costs something else than the total the customer saw; show the new one and ask again. */
+    TOTAL_CHANGED
 }

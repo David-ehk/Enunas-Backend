@@ -7,11 +7,13 @@ import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.annotation.Nulls;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
+import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 @Data
@@ -48,6 +50,13 @@ public class CreateOrderDto {
      * be combined with {@code discountCode}.
      */
     private Long upsellOfferId;
+
+    /**
+     * The total the customer saw. The order is refused when it costs something else by now; absent =
+     * no check. The preview ignores it.
+     */
+    @DecimalMin("0")
+    private BigDecimal expectedTotal;
 
     /** Absent or explicit {@code null} = HOSTED (customer picks the method on Mollie's page). */
     @JsonSetter(nulls = Nulls.SKIP)

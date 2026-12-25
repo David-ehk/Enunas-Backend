@@ -9,6 +9,7 @@ import com.enunas.backend.exception.PaymentDeclinedException;
 import com.enunas.backend.exception.PaymentException;
 import com.enunas.backend.exception.PaymentRejectedException;
 import com.enunas.backend.exception.PaymentUnclearException;
+import com.enunas.backend.exception.TotalChangedException;
 import com.enunas.backend.media.storage.MediaUrlResolver;
 import com.enunas.backend.payment.CheckoutPaymentMethod;
 import com.enunas.backend.payment.CreatePaymentCommand;
@@ -229,6 +230,9 @@ public class CheckoutService {
         // total = subtotal - discountAmount + shippingTotal. This is what Mollie charges and the
         // webhook verifies — see Order.computeTotal().
         order.setTotal(order.computeTotal());
+        if (dto.getExpectedTotal() != null && dto.getExpectedTotal().compareTo(order.getTotal()) != 0) {
+            throw new TotalChangedException();
+        }
 
         Order saved = orderRepository.save(order);
         orderExpiryScheduler.orderCreated();
