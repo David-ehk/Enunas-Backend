@@ -115,7 +115,8 @@ class DiscountApprovalIntegrationTest extends AbstractDiscountIntegrationTest {
             "{\"percent\":0.11}",
             "{\"validFrom\":\"2027-01-09T00:00:00\"}",
             "{\"validUntil\":\"2027-01-21T00:00:00\"}",
-            "{\"maxUses\":11}"})
+            "{\"maxUses\":11}",
+            "{\"percent\":0.09,\"maxUses\":1000000}"})
     void biggerOffer_waitsAgain(String change) {
         long id = limitedApprovedCode();
 
@@ -266,6 +267,18 @@ class DiscountApprovalIntegrationTest extends AbstractDiscountIntegrationTest {
         assertThat(approved.getBody().get("rejectionReason")).isNull();
         assertThat(((Number) approved.getBody().get("version")).longValue()).isEqualTo(version(id));
         assertThat(order("ACME10").getStatusCode().value()).isEqualTo(201);
+    }
+
+    /** The switch is the brand's: it pays half of every use. */
+    @Test
+    void approve_leavesASwitchedOffCodeOff() {
+        long id = code("WAITING", null);
+        jdbc.update("UPDATE discount_codes SET active = false WHERE id = ?", id);
+
+        assertThat(decide(admin(), id, "approve", Map.of("version", version(id))).getStatusCode().value()).isEqualTo(200);
+
+        assertThat(row(id)).containsEntry("approval_status", "APPROVED").containsEntry("active", false);
+        assertRefused(order("ACME10"), "Discount code is not active");
     }
 
     @Test

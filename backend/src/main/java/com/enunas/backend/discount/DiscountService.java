@@ -2,6 +2,7 @@ package com.enunas.backend.discount;
 
 import com.enunas.backend.brandpartner.BrandPartner;
 import com.enunas.backend.brandpartner.BrandPartnerService;
+import com.enunas.backend.brandpartner.BrandStatus;
 import com.enunas.backend.common.MoneyMath;
 import com.enunas.backend.discount.DiscountApplication.ItemShare;
 import com.enunas.backend.discount.dto.CreateDiscountDto;
@@ -110,6 +111,11 @@ public class DiscountService {
         DiscountCode code = findBrandCodeForUpdate(id);
         if (!code.getVersion().equals(seenVersion)) {
             throw new IllegalStateException("Der Code wurde inzwischen geändert. Bitte prüfe ihn noch einmal.");
+        }
+        // The decision mail would be untrue: a suspended brand's code neither works nor can be changed.
+        if (code.getBrand().getStatus() == BrandStatus.SUSPENDED) {
+            throw new IllegalStateException(
+                    "Die Marke ist gesperrt. Gib zuerst die Marke wieder frei, dann entscheide über den Code.");
         }
         return code;
     }

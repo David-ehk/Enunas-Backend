@@ -3,6 +3,8 @@ package com.enunas.backend.discount.integration;
 import com.enunas.backend.user.EmailService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
@@ -73,6 +75,23 @@ class DiscountDecisionEmailTest extends AbstractDiscountIntegrationTest {
     void refusedApproval_sendsNothing() {
         assertThat(decide("approve", Map.of("version", 99)).getStatusCode().value()).isEqualTo(409);
 
+        verifyNoInteractions(emailService);
+    }
+
+    /** The mails would be untrue: the code does not work, and the brand cannot change it, while it is suspended. */
+    @ParameterizedTest
+    @ValueSource(strings = {"approve", "reject"})
+    void decisionWhileTheBrandIsSuspended_isRefused_andSendsNothing(String decision) {
+        jdbc.update("UPDATE brand_partners SET status = 'SUSPENDED' WHERE id = ?", acme.brand().getId());
+
+        ResponseEntity<Map> resp = decide(decision, decision.equals("approve")
+                ? Map.of("version", 0) : Map.of("version", 0, "reason", "Zu viel"));
+
+        assertThat(resp.getStatusCode().value()).as("%s", resp.getBody()).isEqualTo(409);
+        assertThat(resp.getBody().get("message"))
+                .isEqualTo("Die Marke ist gesperrt. Gib zuerst die Marke wieder frei, dann entscheide über den Code.");
+        assertThat(jdbc.queryForObject("SELECT approval_status FROM discount_codes WHERE id = ?", String.class, code))
+                .isEqualTo("WAITING");
         verifyNoInteractions(emailService);
     }
 
