@@ -49,6 +49,21 @@ class UnavailableProductCheckoutIntegrationTest extends AbstractReturnRefundInte
                 .as("the rest of the cart").isEqualTo(201);
     }
 
+    /** The first line's currency used to count for the whole sum: 1000 EUR could be paid as 1000 HUF. */
+    @Test
+    void listingInAnotherCurrency_cannotBeOrdered() {
+        BrandFixture a = seedBrand("BrandA", "brand-a", "0.18");
+        long forint = seedListing(a.brand(), a.user(), "10.00", 5);
+        long euro = seedListing(a.brand(), a.user(), "1000.00", 5);
+        jdbc.update("UPDATE listings SET currency = 'HUF' WHERE id = ?", forint);
+        String customer = customer();
+        List<Map<String, Object>> cart = List.of(item(forint, 1), item(euro, 1));
+
+        assertRefused(preview(customer, cart), "Listing " + forint + " is no longer available");
+        assertRefused(postOrder(customer, null, cart), "Listing " + forint + " is no longer available");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM orders", Long.class)).isZero();
+    }
+
     /** The date answers come first: an item that is only not on sale yet must not be called gone. */
     @Test
     void dateChecks_keepTheirOwnAnswer_alsoWhileTheBrandIsSuspended() {

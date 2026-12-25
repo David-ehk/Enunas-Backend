@@ -171,6 +171,19 @@ class SalePriceIntegrationTest extends AbstractDiscountIntegrationTest {
     }
 
     @Test
+    void createListing_inAnotherCurrencyThanEuro_is400() {
+        BrandPartner brand = seedBrand("Alpha", "alpha", "0.15").brand();
+        long listing = seedListing(brand, brand.getUser(), "100.00", 5);
+        long productId = productIdOfListing(listing);
+        long variantId = jdbc.queryForObject("SELECT variant_id FROM listings WHERE id = ?", Long.class, listing);
+
+        assertThat(send(HttpMethod.POST, "/products/" + productId + "/listings", Map.of("variantId", variantId,
+                "priceInputMode", "GROSS", "currency", "HUF", "price", "100.00")).getStatusCode())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(productListingRepository.findByProductId(productId)).hasSize(1);
+    }
+
+    @Test
     void updateListing_rejectsASaleAtOrAboveThePrice_fromEitherSide() {
         BrandPartner brand = seedBrand("Alpha", "alpha", "0.15").brand();
         long listing = seedListing(brand, brand.getUser(), "100.00", 5);

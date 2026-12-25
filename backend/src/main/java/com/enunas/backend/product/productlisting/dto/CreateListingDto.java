@@ -26,8 +26,7 @@ public class CreateListingDto {
     private BigDecimal discountPrice;
 
     @NotBlank
-    @Size(min = 3, max = 3)
-    @Pattern(regexp = "^[A-Z]{3}$", message = "must be a 3-letter uppercase ISO 4217 currency code")
+    @Pattern(regexp = "EUR", message = "must be EUR")
     private String currency = "EUR";
 
     @Size(max = 100)
