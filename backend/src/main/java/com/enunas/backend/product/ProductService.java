@@ -201,10 +201,7 @@ public class ProductService {
 
     @Transactional
     public ProductResponseDto updateProduct(Long id, UpdateProductDto dto, User creator) {
-        // Saving writes every column, status included: without the lock a brand's update running
-        // beside the admin's hide or reject would write the old status back.
-        productRepository.findByIdWithLock(id);
-        Product product = ProductEditAccess.requireEditable(productRepository, id, creator);
+        Product product = ProductEditAccess.requireEditableForUpdate(productRepository, id, creator);
 
         applyProductUpdates(product, dto);
 

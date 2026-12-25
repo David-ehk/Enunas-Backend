@@ -265,14 +265,15 @@ public abstract class AbstractDiscountIntegrationTest {
 
     /**
      * Two writers at once: {@code request} starts while {@code update} on the row {@code id} is written
-     * but not committed, and the commit follows only when the request waits for that row.
+     * but not committed, and the commit follows only when the request waits for a row of that table.
      */
     protected <T> T requestDuringUpdate(String update, long id, java.util.function.Supplier<T> request) throws Exception {
+        String table = update.split(" ")[1];
         java.util.concurrent.CompletableFuture<T> running = transactionTemplate.execute(tx -> {
             jdbc.update(update, id);
             var started = java.util.concurrent.CompletableFuture.supplyAsync(request);
             long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(20);
-            while (jdbc.queryForObject("SELECT count(*) FROM pg_locks WHERE NOT granted", Long.class) == 0) {
+            while (!someoneWaitsForARowOf(table)) {
                 assertThat(System.nanoTime()).as("the request never waited for the row").isLessThan(deadline);
                 Thread.onSpinWait();
             }
