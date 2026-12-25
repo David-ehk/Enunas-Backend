@@ -74,8 +74,7 @@ public class EmailTemplates {
                 .replace("{{accountLink}}", header.get("accountPath").isEmpty() ? "" : read("account-link.html").strip())
                 .replace("<h1>", HEADING).replace("<p>", PARAGRAPH);
         for (var entry : header.entrySet()) {
-            String key = entry.getKey();
-            doc = doc.replace("{{" + (key.equals("footer") ? "footerNote" : key) + "}}", entry.getValue());
+            doc = doc.replace("{{" + entry.getKey() + "}}", entry.getValue());
         }
         Matcher m = VAR.matcher(doc);
         StringBuilder out = new StringBuilder();
