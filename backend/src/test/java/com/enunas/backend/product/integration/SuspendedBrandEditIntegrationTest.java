@@ -163,7 +163,38 @@ class SuspendedBrandEditIntegrationTest extends AbstractDiscountIntegrationTest 
         String returnNumber = jdbc.queryForObject(
                 "SELECT return_number FROM returns WHERE order_id = ?", String.class, order);
         assertOk(POST, "/admin/returns/" + returnNumber + "/approve", admin, null);
+        assertOk(POST, "/brand/returns/" + returnNumber + "/label", brand, Map.of("carrier", "DHL",
+                "trackingNumber", "R-1", "labelUrl", "https://example.com/label.pdf"));
         assertOk(POST, "/brand/returns/" + returnNumber + "/receive", brand, null);
+    }
+
+    @Test
+    void suspendedBrand_canStillReportAShippingProblem() {
+        seedCustomer();
+        long order = orderId(postOrder(login("customer@it.local", "Customer123!"), null, List.of(item(listing, 1))));
+        confirmPaid(order);
+        setBrand("suspend");
+
+        assertOk(POST, "/brand/orders/" + order + "/problem", brand, Map.of("description", "Paket beschädigt"));
+        assertThat(jdbc.queryForObject("SELECT status FROM order_shipments WHERE order_id = ?", String.class, order))
+                .isEqualTo("PROBLEM");
+    }
+
+    @Test
+    void suspendedBrand_canStillReadItsOwnData() {
+        seedCustomer();
+        long order = orderId(postOrder(login("customer@it.local", "Customer123!"), null, List.of(item(listing, 1))));
+        confirmPaid(order);
+        createBrandDiscount(brand, Map.of("code", "ACME10", "percent", 0.10));
+        assertOk(POST, "/brandpartner/size-charts", brand, sizeChart("Tops"));
+        setBrand("suspend");
+
+        assertReads("/products/my", jdbc.queryForObject("SELECT name FROM products WHERE id = ?", String.class, product));
+        assertReads("/brand/orders", (String) orderRow(order).get("order_number"));
+        assertReads("/brand/discounts", "ACME10");
+        assertReads("/brandpartner/size-charts", "Tops");
+        assertReads("/brandpartner/me", "Acme");
+        assertReads("/brand/payouts", "[]");
     }
 
     @Test
@@ -225,7 +256,30 @@ class SuspendedBrandEditIntegrationTest extends AbstractDiscountIntegrationTest 
         assertForeign("/products/" + product + "/listings/" + listing, otherToken, Map.of("price", "1.00"));
     }
 
+    /** Discount codes have their own ownership check, so the order of the two checks is tested here again. */
+    @Test
+    void foreignDiscountCodeOfSuspendedBrand_isRefusedAsForeign() {
+        long code = ((Number) createBrandDiscount(brand, Map.of("code", "ACME10", "percent", 0.10))
+                .getBody().get("id")).longValue();
+        seedBrand("Other", "other", "0.15");
+        String otherToken = login("other@it.local", "Brand123!");
+        setBrand("suspend");
+        List<String> before = shopContent();
+
+        ResponseEntity<Map> resp = call(PUT, "/brand/discounts/" + code, otherToken, Map.of("percent", 0.05));
+
+        assertThat(resp.getStatusCode().value()).as("%s", resp.getBody()).isEqualTo(403);
+        assertThat(resp.getBody().get("message")).isEqualTo("You do not own this discount code");
+        assertThat(shopContent()).isEqualTo(before);
+    }
+
     // ── Helpers ──────────────────────────────────────────────────────────────────────────────
+
+    private void assertReads(String path, String expected) {
+        ResponseEntity<String> resp = rest.exchange(path, HttpMethod.GET, new HttpEntity<>(auth(brand)), String.class);
+        assertThat(resp.getStatusCode().value()).as("%s: %s", path, resp.getBody()).isEqualTo(200);
+        assertThat(resp.getBody()).as(path).contains(expected);
+    }
 
     private void assertRefused(HttpMethod method, String path, Object body) {
         List<String> before = shopContent();
