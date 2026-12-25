@@ -89,6 +89,25 @@ class ModerationStatusIntegrationTest extends AbstractDiscountIntegrationTest {
         assertThat(status()).isEqualTo("SUSPENDED");
     }
 
+    /** The admin corrects a text in the moment the brand pauses the product: it must not go on sale again. */
+    @Test
+    void adminEditDuringTheBrandsPause_keepsTheProductPaused() throws Exception {
+        assertOk(requestDuringUpdate("UPDATE products SET status = 'INACTIVE' WHERE id = ?", product,
+                () -> call(PATCH, "/admin/products/" + product, admin, Map.of("name", "Renamed"))));
+
+        assertThat(status()).isEqualTo("INACTIVE");
+        assertThat(name()).isEqualTo("Renamed");
+    }
+
+    @Test
+    void adminHideDuringABrandUpdate_keepsTheBrandsText() throws Exception {
+        assertOk(requestDuringUpdate("UPDATE products SET name = 'Renamed' WHERE id = ?", product,
+                () -> call(POST, "/admin/products/" + product + "/hide", admin, Map.of())));
+
+        assertThat(status()).isEqualTo("SUSPENDED");
+        assertThat(name()).isEqualTo("Renamed");
+    }
+
     // ── Helpers ──────────────────────────────────────────────────────────────────────────────
 
     private void moderate(String action) {

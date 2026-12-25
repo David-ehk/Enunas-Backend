@@ -385,8 +385,9 @@ public class AdminService {
                 .orElseThrow(() -> new BrandNotFoundException("Brand not found with id: " + brandId));
     }
 
+    /** Locked, because every caller saves the product, and a save writes every column. */
     private Product findProduct(Long productId) {
-        return productRepository.findById(productId)
+        return productRepository.findByIdWithLock(productId)
                 .orElseThrow(() -> new ProductNotFoundException("Product not found with id: " + productId));
     }
 }
