@@ -406,9 +406,11 @@ public class OrderService {
 
     /** A brand that has not shipped still holds items that are neither cancelled nor withdrawn. */
     private boolean somethingLeftToShip(Order order) {
-        return shipmentRollup.brandsOnOrder(order).keySet().stream()
-                .filter(brandId -> !orderShipmentRepository.brandShipped(order.getId(), brandId))
-                .anyMatch(brandId -> openWithdrawnItems(order, brandId).size() < order.shippableItemsOf(brandId).size());
+        Set<Long> withdrawn = withdrawalRepository.findWithdrawnItemIds(order.getId());
+        return order.getItems().stream()
+                .filter(i -> i.isShippable() && !withdrawn.contains(i.getId()))
+                .map(OrderItem::getBrandId).distinct()
+                .anyMatch(brandId -> !orderShipmentRepository.brandShipped(order.getId(), brandId));
     }
 
     private List<OrderItemLine> emailLines(List<OrderItem> items) {
@@ -1379,6 +1381,7 @@ public class OrderService {
                 // Only rows this call actually transitions. A brand that had already shipped got
                 // its dispatch mail from confirmShipment and must not be told a second time; a
                 // brand force-shipped here has had no mail at all, which is the gap this closes.
+                // false = nothing more to come: every brand ships in this call.
                 publishShipmentConfirmed(order, entry.getValue(),
                         shipment.getCarrier(), shipment.getTrackingNumber(), null, withdrawn, false);
             }
