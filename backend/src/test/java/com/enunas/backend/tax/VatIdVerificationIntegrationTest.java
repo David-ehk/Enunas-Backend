@@ -6,13 +6,19 @@ import com.enunas.backend.user.User;
 import com.enunas.backend.brandpartner.BrandPartner;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -96,5 +102,106 @@ class VatIdVerificationIntegrationTest extends AbstractDiscountIntegrationTest {
         assertThat(resp.getStatusCode().value()).isEqualTo(200);
         assertThat(EVATR.calls.get()).isEqualTo(1);
         assertThat(brandPartnerRepository.findById(id).orElseThrow().getVatIdVerifiedAt()).isNotNull();
+    }
+
+    // ===== Two requests at once: the tax office is asked while the brand's row is being changed =====
+
+    /** The proof must belong to the stored number, whoever changes the number while the old one is checked. */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void newVatIdDuringTheAdminsCheck_getsItsOwnProof(boolean changedByBrand) throws Exception {
+        seedAdmin();
+        long id = seedBrandWithVatId(true);
+        String admin = login("admin@it.local", "Admin123!");
+        EVATR.body = "{\"status\":\"evatr-0000\",\"asked\":\"{asked}\"}";
+
+        var responses = secondDuringCheckOfFirst(
+                () -> post("/admin/brands/" + id + "/verify-vat-id", admin),
+                newVatId(id, admin, changedByBrand), () -> { });
+
+        assertThat(responses).allSatisfy(r -> assertThat(r.getStatusCode().value()).isEqualTo(200));
+        Map<String, Object> row = vatRow(id);
+        assertThat(row).containsEntry("vat_id", "FR99999999999");
+        assertThat((String) row.get("vat_id_verification_result")).contains("FR99999999999");
+    }
+
+    /** The other order: the check of the new number fails, so no proof may be left, not even the old number's. */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void adminsCheckDuringAVatIdChange_leavesNoProofOfTheOldNumber(boolean changedByBrand) throws Exception {
+        seedAdmin();
+        long id = seedBrandWithVatId(true);
+        String admin = login("admin@it.local", "Admin123!");
+
+        var responses = secondDuringCheckOfFirst(
+                newVatId(id, admin, changedByBrand),
+                () -> post("/admin/brands/" + id + "/verify-vat-id", admin), () -> EVATR.status = 503);
+
+        assertThat(responses.get(0).getStatusCode().value()).isEqualTo(200);
+        assertThat(vatRow(id)).containsEntry("vat_id", "FR99999999999")
+                .containsEntry("vat_id_verified_at", null).containsEntry("vat_id_verification_result", null);
+    }
+
+    @Test
+    void suspendDuringTheChecksOfAnApproval_wins() throws Exception {
+        seedAdmin();
+        long id = seedBrandWithVatId(true);
+        String admin = login("admin@it.local", "Admin123!");
+
+        var responses = secondDuringCheckOfFirst(
+                () -> post("/admin/brands/" + id + "/approve", admin),
+                () -> post("/admin/brands/" + id + "/suspend", admin), () -> { });
+
+        assertThat(responses).allSatisfy(r -> assertThat(r.getStatusCode().value()).isEqualTo(200));
+        assertThat(vatRow(id)).containsEntry("status", "SUSPENDED").containsEntry("approved", false);
+    }
+
+    @Test
+    void rejectDuringTheChecksOfAnApproval_isRefused() throws Exception {
+        seedAdmin();
+        long id = seedBrandWithVatId(true);
+        String admin = login("admin@it.local", "Admin123!");
+
+        var responses = secondDuringCheckOfFirst(
+                () -> post("/admin/brands/" + id + "/approve", admin),
+                () -> post("/admin/brands/" + id + "/reject", admin), () -> { });
+
+        assertThat(responses).extracting(r -> r.getStatusCode().value()).containsExactly(200, 409);
+        assertThat(vatRow(id)).containsEntry("status", "ACTIVE").containsEntry("approved", true);
+    }
+
+    /**
+     * {@code second} starts while the tax office works on the number of {@code first}. The answer comes
+     * once {@code second} waits for the brand's row or has ended; {@code beforeAnswer} can change it.
+     */
+    @SuppressWarnings("rawtypes")
+    private List<ResponseEntity<Map>> secondDuringCheckOfFirst(Supplier<ResponseEntity<Map>> first,
+            Supplier<ResponseEntity<Map>> second, Runnable beforeAnswer) throws Exception {
+        var started = new CompletableFuture<CompletableFuture<ResponseEntity<Map>>>();
+        EVATR.duringNextCall.set(() -> {
+            var running = CompletableFuture.supplyAsync(second);
+            started.complete(running);
+            awaitRowWaitOrEnd("brand_partners", running);
+            beforeAnswer.run();
+        });
+        ResponseEntity<Map> firstResponse = first.get();
+        return List.of(firstResponse, started.get(1, TimeUnit.SECONDS).get(30, TimeUnit.SECONDS));
+    }
+
+    @SuppressWarnings("rawtypes")
+    private Supplier<ResponseEntity<Map>> newVatId(long id, String admin, boolean byBrand) {
+        if (byBrand) {
+            String brand = login("vat-brand@it.local", "Brand123!");
+            return () -> rest.exchange("/brandpartner/me", HttpMethod.PATCH,
+                    new HttpEntity<>(Map.of("vatId", "FR99999999999"), auth(brand)), Map.class);
+        }
+        return () -> rest.exchange("/admin/brands/" + id, HttpMethod.PATCH, new HttpEntity<>(Map.of(
+                "legalName", "Acme SARL", "addressStreet", "Rue 1", "addressPostalCode", "75001",
+                "addressCity", "Paris", "addressCountry", "FR", "vatId", "FR99999999999"), auth(admin)), Map.class);
+    }
+
+    private Map<String, Object> vatRow(long id) {
+        return jdbc.queryForMap("SELECT status, approved, vat_id, vat_id_verified_at, vat_id_verification_result "
+                + "FROM brand_partners WHERE id = ?", id);
     }
 }

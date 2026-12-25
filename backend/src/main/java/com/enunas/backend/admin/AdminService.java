@@ -89,7 +89,7 @@ public class AdminService {
      */
     @Transactional
     public BrandPartnerResponseDto approveBrand(Long brandId) {
-        BrandPartner brand = findBrand(brandId);
+        BrandPartner brand = lockBrand(brandId);
         User user = brand.getUser();
 
         brand.setStatus(BrandStatus.ACTIVE);
@@ -114,7 +114,7 @@ public class AdminService {
     /** Re-run the BZSt eVatR confirmation on demand; upstream failure surfaces as 502, nothing stored. */
     @Transactional
     public BrandPartnerResponseDto verifyVatId(Long brandId) {
-        BrandPartner brand = findBrand(brandId);
+        BrandPartner brand = lockBrand(brandId);
         vatIdVerificationService.verify(brand);
         return BrandPartnerResponseDto.from(brandPartnerRepository.save(brand), mediaUrlResolver);
     }
@@ -126,7 +126,7 @@ public class AdminService {
      */
     @Transactional
     public BrandPartnerResponseDto rejectBrand(Long brandId) {
-        BrandPartner brand = findBrand(brandId);
+        BrandPartner brand = lockBrand(brandId);
         if (brand.getStatus() != BrandStatus.PENDING_REVIEW) {
             throw new IllegalStateException("Nur eine Marke, die auf Freigabe wartet, kann abgelehnt werden.");
         }
@@ -139,7 +139,7 @@ public class AdminService {
 
     @Transactional
     public BrandPartnerResponseDto suspendBrand(Long brandId) {
-        BrandPartner brand = findBrand(brandId);
+        BrandPartner brand = lockBrand(brandId);
         brand.setStatus(BrandStatus.SUSPENDED);
         BrandPartner saved = brandPartnerRepository.save(brand);
 
@@ -376,6 +376,12 @@ public class AdminService {
 
     private BrandPartner findBrand(Long brandId) {
         return brandPartnerRepository.findById(brandId)
+                .orElseThrow(() -> new BrandNotFoundException("Brand not found with id: " + brandId));
+    }
+
+    /** For changes of status or VAT proof, see {@link BrandPartnerRepository#findByIdWithLock}. */
+    private BrandPartner lockBrand(Long brandId) {
+        return brandPartnerRepository.findByIdWithLock(brandId)
                 .orElseThrow(() -> new BrandNotFoundException("Brand not found with id: " + brandId));
     }
 

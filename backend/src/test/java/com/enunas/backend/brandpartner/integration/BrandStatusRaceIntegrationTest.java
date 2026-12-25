@@ -43,6 +43,19 @@ class BrandStatusRaceIntegrationTest extends AbstractDiscountIntegrationTest {
         assertBrand("SUSPENDED", false, "Neue Str. 1");
     }
 
+    @Test
+    void rejectDuringApproval_isRefusedAndTheBrandStaysApproved() throws Exception {
+        String admin = login("admin@it.local", "Admin123!");
+        jdbc.update("UPDATE brand_partners SET status = 'PENDING_REVIEW', approved = false WHERE id = ?", brandId);
+
+        ResponseEntity<Map> reject = requestDuringUpdate(
+                "UPDATE brand_partners SET status = 'ACTIVE', approved = true WHERE id = ?",
+                brandId, () -> call(HttpMethod.POST, "/admin/brands/" + brandId + "/reject", admin, null));
+
+        assertThat(reject.getStatusCode().value()).as("%s", reject.getBody()).isEqualTo(409);
+        assertBrand("ACTIVE", true, null);
+    }
+
     private ResponseEntity<Map> call(HttpMethod method, String path, String token, Object body) {
         return rest.exchange(path, method, new HttpEntity<>(body, auth(token)), Map.class);
     }

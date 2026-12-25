@@ -238,6 +238,7 @@ public class BrandPartnerService {
     @Transactional
     @PreAuthorize("hasRole('BRAND_PARTNER')")
     public BrandPartnerResponseDto updateMyProfile(UpdateBrandPartnerDto dto, User user) {
+        brandPartnerRepository.lockRowOfUser(user.getId());
         BrandPartner brand = findByUser(user);
         String oldVatId = brand.getVatId();
         if (dto.getDescription() != null) brand.setDescription(dto.getDescription());
@@ -316,7 +317,7 @@ public class BrandPartnerService {
      */
     @Transactional
     public BrandPartnerResponseDto updateBrandMasterData(Long brandId, AdminBrandMasterDataDto dto) {
-        BrandPartner brand = brandPartnerRepository.findById(brandId)
+        BrandPartner brand = brandPartnerRepository.findByIdWithLock(brandId)
                 .orElseThrow(() -> new BrandNotFoundException("Brand not found with id: " + brandId));
         String oldVatId = brand.getVatId();
         applyMasterData(brand, dto.getLegalName(), dto.getAddressStreet(), dto.getAddressPostalCode(),

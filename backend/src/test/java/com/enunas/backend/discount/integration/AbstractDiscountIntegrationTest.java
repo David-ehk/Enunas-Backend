@@ -281,6 +281,23 @@ public abstract class AbstractDiscountIntegrationTest {
         return running.get(30, java.util.concurrent.TimeUnit.SECONDS);
     }
 
+    /** Waits until a request waits for a row of {@code table} that another one holds, or {@code request} has ended. */
+    protected void awaitRowWaitOrEnd(String table, java.util.concurrent.Future<?> request) {
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(8);
+        while (!request.isDone() && !someoneWaitsForARowOf(table)) {
+            assertThat(System.nanoTime()).as("the request neither waited nor ended").isLessThan(deadline);
+            Thread.onSpinWait();
+        }
+    }
+
+    /** A waiting request that reads with a lock from {@code table} or writes to it; plain reads do not count. */
+    private boolean someoneWaitsForARowOf(String table) {
+        return jdbc.queryForObject("""
+                SELECT count(*) FROM pg_locks waiting JOIN pg_locks used ON used.pid = waiting.pid
+                WHERE NOT waiting.granted AND used.relation = ?::regclass
+                  AND used.mode IN ('RowShareLock', 'RowExclusiveLock')""", Long.class, table) > 0;
+    }
+
     protected long orderId(org.springframework.http.ResponseEntity<Map> resp) {
         return ((Number) resp.getBody().get("id")).longValue();
     }
