@@ -56,6 +56,8 @@ class AdminBrandRejectionIntegrationTest extends AbstractDiscountIntegrationTest
         ResponseEntity<Map> resp = reject();
 
         assertThat(resp.getStatusCode().value()).as("%s", resp.getBody()).isEqualTo(409);
+        assertThat(resp.getBody().get("message"))
+                .isEqualTo("Nur eine Marke, die auf Freigabe wartet, kann abgelehnt werden.");
         assertThat(brandAndUser()).isEqualTo(before);
         verifyNoInteractions(emailService);
     }

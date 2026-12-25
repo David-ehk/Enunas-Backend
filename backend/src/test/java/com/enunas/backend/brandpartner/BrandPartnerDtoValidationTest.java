@@ -111,6 +111,15 @@ class BrandPartnerDtoValidationTest {
     }
 
     @Test
+    void countryThatIsNotTwoLetters_isInvalid() {
+        assertThat(new int[] {
+                validator.validateValue(RegisterBrandPartnerDto.class, "country", "12").size(),
+                validator.validateValue(UpdateBrandPartnerDto.class, "country", "12").size(),
+                validator.validateValue(AdminBrandMasterDataDto.class, "addressCountry", "12").size()})
+                .containsExactly(1, 1, 1);
+    }
+
+    @Test
     void websiteUrl_boundaryLength_enforcesNewCap() {
         RegisterBrandPartnerDto dto = validRegisterDto();
 

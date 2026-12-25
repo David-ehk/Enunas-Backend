@@ -53,7 +53,7 @@ public class RegisterBrandPartnerDto {
     private String tiktokHandle;
 
     /** ISO 3166-1 alpha-2 country code (e.g. "DE", "US"). Optional at apply time. */
-    @Size(min = 2, max = 2)
+    @Pattern(regexp = "[A-Za-z]{2}", message = "must be a two-letter country code")
     private String country;
 
     /** Public business contact email. Optional; defaults to login email if omitted. */
@@ -105,9 +105,9 @@ public class RegisterBrandPartnerDto {
     @NoHtml
     private String addressCity;
 
-    /** ISO 3166-1 alpha-2 country code of the business address. */
+    /** Country of the business address: German brands only for now (ISS-0035). */
     @NotBlank
-    @Size(min = 2, max = 2)
+    @Pattern(regexp = "[Dd][Ee]", message = "only brands from Germany can apply for now")
     private String addressCountry;
 
     // ===== Returns destination — OPTIONAL. Omit the whole block and returns fall back to the

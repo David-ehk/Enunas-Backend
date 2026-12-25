@@ -47,6 +47,8 @@ class ModerationStatusIntegrationTest extends AbstractDiscountIntegrationTest {
         ResponseEntity<Map> resp = brandUpdate(Map.of("status", target, "name", "Renamed"));
 
         assertThat(resp.getStatusCode().value()).as("%s", resp.getBody()).isEqualTo(409);
+        assertThat(resp.getBody().get("message")).isEqualTo(
+                "Dieses Produkt wurde von Enunas gesperrt oder abgelehnt. Nur Enunas kann den Status ändern.");
         assertThat(status()).isEqualTo(status);
         assertThat(name()).isNotEqualTo("Renamed");
     }

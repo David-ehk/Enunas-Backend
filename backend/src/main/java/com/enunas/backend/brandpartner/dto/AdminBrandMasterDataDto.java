@@ -5,6 +5,7 @@ import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import jakarta.validation.Valid;
 import com.enunas.backend.validation.NoHtml;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
 
@@ -38,7 +39,7 @@ public class AdminBrandMasterDataDto {
     private String addressCity;
 
     @NotBlank
-    @Size(min = 2, max = 2)
+    @Pattern(regexp = "[A-Za-z]{2}", message = "must be a two-letter country code")
     private String addressCountry;
 
     @Size(max = 32)

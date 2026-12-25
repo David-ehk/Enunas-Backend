@@ -66,11 +66,11 @@ class Vat22fComplianceTest extends AbstractDiscountIntegrationTest {
         assertThat(dbRow.get("vat_id")).isEqualTo("DE123456789");
     }
 
-    // ===== Onboarding — Feld 2 vatId optional by default; no country guard =====
+    // ===== Onboarding — Feld 2 vatId optional by default =====
     @Test
-    void onboarding_vatIdOptionalByDefault_andForeignCountryStillOnboardable() {
+    void onboarding_vatIdOptionalByDefault_andOlderCountryFieldDecidesNothing() {
         Map<String, Object> body = baseApply();
-        body.put("country", "FR"); // foreign — must NOT be blocked
+        body.put("country", "FR"); // the older field; only addressCountry must be DE
         body.remove("vatId");      // default toggle false → optional
         assertThat(apply(body).getStatusCode().value()).isEqualTo(201);
     }
@@ -220,12 +220,12 @@ class Vat22fComplianceTest extends AbstractDiscountIntegrationTest {
     }
 
     @Test
-    void onboarding_FR_derivesDomesticFalse() {
+    void onboarding_foreignAddress_is400_andStoresNothing() { // owner, ISS-0035: German brands only for the MVP
         Map<String, Object> body = baseApply();
         body.put("addressCountry", "FR");
-        ResponseEntity<Map> resp = apply(body);
-        assertThat(resp.getStatusCode().value()).isEqualTo(201);
-        assertThat(resp.getBody().get("domestic")).isEqualTo(false);
+        assertThat(apply(body).getStatusCode().value()).isEqualTo(400);
+        assertThat(jdbc.queryForObject("SELECT (SELECT count(*) FROM brand_partners) + (SELECT count(*) FROM users)",
+                Long.class)).isZero();
     }
 
     @Test

@@ -37,7 +37,7 @@ public class UpdateBrandPartnerDto {
     @Pattern(regexp = "^[A-Za-z0-9._]*$", message = "must contain only letters, digits, . and _")
     private String tiktokHandle;
 
-    @Size(min = 2, max = 2)
+    @Pattern(regexp = "[A-Za-z]{2}", message = "must be a two-letter country code")
     private String country;
 
     @Email
