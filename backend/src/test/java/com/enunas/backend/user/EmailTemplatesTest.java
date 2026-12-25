@@ -47,6 +47,8 @@ class EmailTemplatesTest {
                 Map.entry("brand-pending-approval", Map.of()),
                 Map.entry("brand-approved", Map.of()),
                 Map.entry("account-erased", Map.of()),
+                Map.entry("discount-approved", Map.of("code", "ACME10")),
+                Map.entry("discount-rejected", Map.of("code", "ACME10", "reason", "Bitte höchstens 10 %")),
                 Map.entry("brand-verified-admin", Map.of("infoHtml",
                         EmailTemplates.row("E-Mail", "contact@streetlabel2.com", false)
                                 + EmailTemplates.row("User-ID", "42", false)
@@ -156,7 +158,7 @@ class EmailTemplatesTest {
     void accountLinkOpensTheLoginOfTheRecipient() {
         // Brands and admins sign in on the dashboard, shoppers on /account.
         Set<String> dashboard = Set.of("brand-approved", "brand-new-order", "brand-pending-approval",
-                "brand-verified-admin", "email-verification");
+                "brand-verified-admin", "email-verification", "discount-approved", "discount-rejected");
         for (var sample : samples().entrySet()) {
             if (sample.getKey().equals("account-erased")) continue; // no account left, see the next test
             assertThat(templates.render(sample.getKey(), sample.getValue())).as(sample.getKey())

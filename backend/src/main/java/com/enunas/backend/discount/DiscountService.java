@@ -14,6 +14,7 @@ import com.enunas.backend.product.ProductEditAccess;
 import com.enunas.backend.user.User;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,6 +41,7 @@ public class DiscountService {
     private final DiscountCodeRepository discountCodeRepository;
     private final BrandPartnerService brandPartnerService;
     private final OrderRepository orderRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     // ===== Admin CRUD =====
 
@@ -80,6 +82,8 @@ public class DiscountService {
         if (code.getApproval() == DiscountApproval.APPROVED) {
             throw new IllegalStateException(WRONG_STEP);
         }
+        eventPublisher.publishEvent(
+                new DiscountDecisionEvent(code.getBrand().notificationEmail(), code.getCode(), null));
         return decide(code, DiscountApproval.APPROVED, null);
     }
 
@@ -90,6 +94,8 @@ public class DiscountService {
         if (code.getApproval() != DiscountApproval.WAITING) {
             throw new IllegalStateException(WRONG_STEP);
         }
+        eventPublisher.publishEvent(
+                new DiscountDecisionEvent(code.getBrand().notificationEmail(), code.getCode(), reason));
         return decide(code, DiscountApproval.REJECTED, reason);
     }
 
