@@ -60,9 +60,9 @@ public class DiscountService {
     @PreAuthorize("hasRole('ADMIN')")
     @Transactional
     public DiscountResponseDto updateAsAdmin(Long id, UpdateDiscountDto dto) {
-        DiscountCode code = findById(id);
+        DiscountCode code = findByIdForUpdate(id);
         applyUpdates(code, dto);
-        return DiscountResponseDto.from(discountCodeRepository.save(code));
+        return DiscountResponseDto.from(discountCodeRepository.saveAndFlush(code));
     }
 
     // ===== Brand CRUD (own codes only) =====
@@ -86,14 +86,22 @@ public class DiscountService {
                 .toList();
     }
 
+    /** A bigger offer than the approved one, or new terms after a rejection, wait for the next approval. */
     @PreAuthorize("hasRole('BRAND_PARTNER')")
     @Transactional
     public DiscountResponseDto updateAsBrand(Long id, UpdateDiscountDto dto, User brandPartner) {
-        DiscountCode code = findById(id);
+        DiscountCode code = findByIdForUpdate(id);
         verifyBrandOwnership(code, brandPartner);
         ProductEditAccess.requireNotSuspended(code.getBrand());
+        if (code.getApproval() == DiscountApproval.BLOCKED) {
+            throw new IllegalStateException("Dieser Code wurde von Enunas gesperrt. Du kannst ihn nicht ändern.");
+        }
+        if (needsNewApproval(code, dto)) {
+            code.setApproval(DiscountApproval.WAITING);
+            code.setRejectionReason(null);
+        }
         applyUpdates(code, dto);
-        return forBrand(discountCodeRepository.save(code));
+        return forBrand(discountCodeRepository.saveAndFlush(code));
     }
 
     private DiscountResponseDto forBrand(DiscountCode code) {
@@ -116,7 +124,7 @@ public class DiscountService {
     public DiscountApplication validateAndApply(String rawCode, List<OrderItem> items) {
         DiscountApplication application = validateAndCompute(rawCode, items);
 
-        // Reserve usage atomically — only succeeds while active and below the limit.
+        // Reserve usage atomically — only succeeds while active, approved and below the limit.
         if (discountCodeRepository.reserveUsage(application.code().getId()) == 0) {
             throw new IllegalStateException("Discount code is no longer available");
         }
@@ -139,7 +147,7 @@ public class DiscountService {
                 .orElseThrow(() -> new IllegalArgumentException("Discount code not found: " + rawCode));
 
         LocalDateTime now = LocalDateTime.now();
-        if (!code.isActive()) {
+        if (!code.isActive() || code.getApproval() != DiscountApproval.APPROVED) {
             throw new IllegalStateException("Discount code is not active");
         }
         if (code.getValidFrom() != null && now.isBefore(code.getValidFrom())) {
@@ -263,8 +271,34 @@ public class DiscountService {
                 .maxUses(dto.getMaxUses())
                 .usedCount(0)
                 .active(true)
+                .approval(type == DiscountType.ADMIN ? DiscountApproval.APPROVED : DiscountApproval.WAITING)
                 .createdByUserId(createdByUserId)
                 .build();
+    }
+
+    /** Compares with the code as it is now, so it must run before {@link #applyUpdates}. */
+    private boolean needsNewApproval(DiscountCode code, UpdateDiscountDto dto) {
+        return switch (code.getApproval()) {
+            case APPROVED -> isAbove(dto.getPercent(), code.getPercent())
+                    || isAbove(code.getValidFrom(), dto.getValidFrom())
+                    || isAbove(dto.getValidUntil(), code.getValidUntil())
+                    || isAbove(dto.getMaxUses(), code.getMaxUses());
+            case REJECTED -> differs(dto.getPercent(), code.getPercent())
+                    || differs(dto.getValidFrom(), code.getValidFrom())
+                    || differs(dto.getValidUntil(), code.getValidUntil())
+                    || differs(dto.getMaxUses(), code.getMaxUses());
+            case WAITING, BLOCKED -> false;
+        };
+    }
+
+    /** Null is an unsent value or no limit so far; neither makes an offer bigger. */
+    private static <T extends Comparable<? super T>> boolean isAbove(T value, T other) {
+        return value != null && other != null && value.compareTo(other) > 0;
+    }
+
+    /** By compareTo, because 0.1 and 0.1000 are the same percentage. */
+    private static <T extends Comparable<? super T>> boolean differs(T sent, T current) {
+        return sent != null && (current == null || sent.compareTo(current) != 0);
     }
 
     private void applyUpdates(DiscountCode code, UpdateDiscountDto dto) {
@@ -325,8 +359,8 @@ public class DiscountService {
         }
     }
 
-    private DiscountCode findById(Long id) {
-        return discountCodeRepository.findById(id)
+    private DiscountCode findByIdForUpdate(Long id) {
+        return discountCodeRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new IllegalArgumentException("Discount code not found with id: " + id));
     }
 }

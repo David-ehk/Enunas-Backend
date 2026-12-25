@@ -42,11 +42,13 @@ class DiscountServiceTest {
         adminCode = DiscountCode.builder()
                 .id(1L).code("WELCOME10").type(DiscountType.ADMIN)
                 .percent(new BigDecimal("0.1000")).active(true).usedCount(0)
+                .approval(DiscountApproval.APPROVED)
                 .build();
 
         brandCode = DiscountCode.builder()
                 .id(2L).code("SUMMER15").type(DiscountType.BRAND).brand(brandFive)
                 .percent(new BigDecimal("0.1500")).active(true).usedCount(0)
+                .approval(DiscountApproval.APPROVED)
                 .build();
     }
 

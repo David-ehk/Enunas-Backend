@@ -60,6 +60,19 @@ public class DiscountCode {
     @Builder.Default
     private boolean active = true;
 
+    /** The code works only while it is both approved and {@link #active}. Admin codes are always approved. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "approval_status", nullable = false, length = 16)
+    @Builder.Default
+    private DiscountApproval approval = DiscountApproval.WAITING;
+
+    @Column(length = 1000)
+    private String rejectionReason;
+
+    /** Rises with every change of the code, but not when a customer uses it. */
+    @Version
+    private Long version;
+
     /** Audit: the user (admin or brand partner) who created the code. */
     private Long createdByUserId;
 

@@ -1,5 +1,6 @@
 package com.enunas.backend.discount.dto;
 
+import com.enunas.backend.discount.DiscountApproval;
 import com.enunas.backend.discount.DiscountCode;
 import com.enunas.backend.discount.DiscountType;
 import lombok.Builder;
@@ -23,6 +24,9 @@ public class DiscountResponseDto {
     private Integer maxUses;
     private Integer usedCount;
     private boolean active;
+    private DiscountApproval approvalStatus;
+    private String rejectionReason;
+    private Long version;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 
@@ -44,6 +48,9 @@ public class DiscountResponseDto {
                 .maxUses(d.getMaxUses())
                 .usedCount(usedCount)
                 .active(d.isActive())
+                .approvalStatus(d.getApproval())
+                .rejectionReason(d.getRejectionReason())
+                .version(d.getVersion())
                 .createdAt(d.getCreatedAt())
                 .updatedAt(d.getUpdatedAt())
                 .build();

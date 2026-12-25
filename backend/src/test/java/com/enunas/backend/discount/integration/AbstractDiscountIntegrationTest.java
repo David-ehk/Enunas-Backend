@@ -204,8 +204,19 @@ public abstract class AbstractDiscountIntegrationTest {
                 new HttpEntity<>(body, auth(adminToken)), Map.class);
     }
 
+    /** A brand code that Enunas has already approved, ready for the checkout. */
     @SuppressWarnings("rawtypes")
     protected org.springframework.http.ResponseEntity<Map> createBrandDiscount(String brandToken, Map<String, Object> body) {
+        org.springframework.http.ResponseEntity<Map> created = createWaitingBrandDiscount(brandToken, body);
+        if (created.getStatusCode().value() == 201) {
+            jdbc.update("UPDATE discount_codes SET approval_status = 'APPROVED' WHERE id = ?", created.getBody().get("id"));
+        }
+        return created;
+    }
+
+    /** The plain request: the code waits for its approval and does not work yet. */
+    @SuppressWarnings("rawtypes")
+    protected org.springframework.http.ResponseEntity<Map> createWaitingBrandDiscount(String brandToken, Map<String, Object> body) {
         return rest.exchange("/brand/discounts", org.springframework.http.HttpMethod.POST,
                 new HttpEntity<>(body, auth(brandToken)), Map.class);
     }
