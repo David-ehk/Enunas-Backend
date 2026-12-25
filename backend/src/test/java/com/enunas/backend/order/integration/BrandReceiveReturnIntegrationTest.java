@@ -51,7 +51,12 @@ class BrandReceiveReturnIntegrationTest extends AbstractReturnRefundIntegrationT
         requestReturn(f.customerToken(), f.orderId(), f.a1(), 1);
         String rn = returnNumberOf(f.orderId(), f.brandAId());
         approve(f.adminToken(), rn);
-        assertThat(brandReceive(f.brandBToken(), rn).getStatusCode().value()).isEqualTo(403);
+        var foreign = brandReceive(f.brandBToken(), rn);
+        var unknown = brandReceive(f.brandBToken(), "RET-UNKNOWN");
+        assertThat(foreign.getStatusCode()).isEqualTo(unknown.getStatusCode());
+        assertThat(foreign.getBody().get("message")).isEqualTo("Return not found: " + rn);
+        assertThat(unknown.getBody().get("message")).isEqualTo("Return not found: RET-UNKNOWN");
+        assertThat(returnRow(rn).get("status")).isEqualTo("APPROVED");
     }
 
     @Test

@@ -1125,9 +1125,7 @@ public class OrderService {
         ReturnOrder returnOrder = lockedReturn(returnNumber);
         Order order = returnOrder.getOrder();
 
-        if (by == ReceivedBy.BRAND && !brandOwns(returnOrder, actor)) {
-            throw new SecurityException("This return does not belong to your brand");
-        }
+        if (by == ReceivedBy.BRAND) requireOwnReturn(returnOrder, actor);
         boolean lateAfterRefund = returnOrder.getStatus() == ReturnStatus.REFUNDED
                 && returnOrder.getReceivedAt() == null;
         if (returnOrder.getStatus() != ReturnStatus.APPROVED && !lateAfterRefund) {
@@ -1160,7 +1158,7 @@ public class OrderService {
     @Transactional
     public OrderResponseDto uploadReturnLabel(String returnNumber, UploadReturnLabelDto dto, User brandPartner) {
         ReturnOrder returnOrder = findReturnByNumber(returnNumber);
-        if (!brandOwns(returnOrder, brandPartner)) throw returnNotFound(returnNumber); // same answer as an unknown number
+        requireOwnReturn(returnOrder, brandPartner);
 
         returnOrder.applyBrandUploadedLabel(dto.getCarrier(), dto.getTrackingNumber(), dto.getLabelUrl());
         returnOrderRepository.save(returnOrder);
@@ -1171,10 +1169,12 @@ public class OrderService {
         return toBrandScopedDto(order, brandPartner, loadRelations(List.of(order)));
     }
 
-    private static boolean brandOwns(ReturnOrder returnOrder, User actor) {
-        return returnOrder.getBrand() != null
-                && returnOrder.getBrand().getUser() != null
-                && returnOrder.getBrand().getUser().getId().equals(actor.getId());
+    /** A foreign return answers like an unknown number, so a brand cannot learn which numbers exist. */
+    private static void requireOwnReturn(ReturnOrder returnOrder, User actor) {
+        BrandPartner brand = returnOrder.getBrand();
+        if (brand == null || brand.getUser() == null || !brand.getUser().getId().equals(actor.getId())) {
+            throw returnNotFound(returnOrder.getReturnNumber());
+        }
     }
 
     private static IllegalArgumentException returnNotFound(String returnNumber) {
