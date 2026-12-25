@@ -118,6 +118,19 @@ class EmailTemplatesTest {
     }
 
     @Test
+    void everyMailSaysInTheFooterWhyItWasSent() throws IOException {
+        for (var sample : samples().entrySet()) {
+            String file = new ClassPathResource("email/templates/" + sample.getKey() + ".html")
+                    .getContentAsString(StandardCharsets.UTF_8);
+            String reason = file.lines().filter(l -> l.startsWith("footer:")).findFirst().orElseThrow()
+                    .substring("footer:".length()).trim();
+
+            assertThat(reason).as(sample.getKey()).isNotEmpty();
+            assertThat(templates.render(sample.getKey(), sample.getValue())).as(sample.getKey()).contains(reason);
+        }
+    }
+
+    @Test
     void plainTextOfEveryMailHasNoMarkupLeft() {
         for (var sample : samples().entrySet()) {
             assertThat(PlainText.of(templates.render(sample.getKey(), sample.getValue()))).as(sample.getKey())

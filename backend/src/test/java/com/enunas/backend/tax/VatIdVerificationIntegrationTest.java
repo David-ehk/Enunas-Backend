@@ -142,6 +142,49 @@ class VatIdVerificationIntegrationTest extends AbstractDiscountIntegrationTest {
                 .containsEntry("vat_id_verified_at", null).containsEntry("vat_id_verification_result", null);
     }
 
+    /** The admin's proof is written while the brand's change waits, and the check of the new number then fails. */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void newVatIdDuringTheAdminsCheck_whoseOwnCheckFails_leavesNoProof(boolean changedByBrand) throws Exception {
+        seedAdmin();
+        long id = seedBrandWithVatId(true);
+        String admin = login("admin@it.local", "Admin123!");
+
+        var responses = secondDuringCheckOfFirst(
+                () -> post("/admin/brands/" + id + "/verify-vat-id", admin),
+                newVatId(id, admin, changedByBrand),
+                () -> EVATR.duringNextCall.set(() -> EVATR.status = 503));
+
+        assertThat(responses).allSatisfy(r -> assertThat(r.getStatusCode().value()).isEqualTo(200));
+        assertThat(EVATR.calls.get()).isEqualTo(2);
+        assertThat(vatRow(id)).containsEntry("vat_id", "FR99999999999")
+                .containsEntry("vat_id_verified_at", null).containsEntry("vat_id_verification_result", null);
+    }
+
+    /** Selling goes on while the tax office is slow: new rows that refer to the brand do not wait for it. */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void newProductDuringTheTaxOfficeCheck_doesNotWait(boolean changedByBrand) throws Exception {
+        seedAdmin();
+        long id = seedBrandWithVatId(true);
+        BrandPartner brand = brandPartnerRepository.findById(id).orElseThrow();
+        User owner = userRepository.findByEmail("vat-brand@it.local").orElseThrow();
+        var change = newVatId(id, login("admin@it.local", "Admin123!"), changedByBrand);
+        var duringTheCheck = new CompletableFuture<Long>();
+        EVATR.duringNextCall.set(() -> {
+            try {
+                duringTheCheck.complete(CompletableFuture.supplyAsync(() -> seedListing(brand, owner, "10.00", 1))
+                        .get(5, TimeUnit.SECONDS));
+            } catch (Exception e) {
+                duringTheCheck.completeExceptionally(e);
+            }
+        });
+
+        assertThat(change.get().getStatusCode().value()).isEqualTo(200);
+
+        assertThat(duringTheCheck).succeedsWithin(1, TimeUnit.SECONDS);
+    }
+
     @Test
     void suspendDuringTheChecksOfAnApproval_wins() throws Exception {
         seedAdmin();

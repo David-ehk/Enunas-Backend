@@ -59,6 +59,19 @@ class BrandReceiveReturnIntegrationTest extends AbstractReturnRefundIntegrationT
         assertThat(returnRow(rn).get("status")).isEqualTo("APPROVED");
     }
 
+    /** Before the approval too: a 409 about the status would tell a foreign brand that the number exists. */
+    @Test
+    void otherBrandCannotSeeThatAWaitingReturnExists() {
+        ReturnFixture f = deliveredOrder(null);
+        requestReturn(f.customerToken(), f.orderId(), f.a1(), 1);
+        String rn = returnNumberOf(f.orderId(), f.brandAId());
+
+        var foreign = brandReceive(f.brandBToken(), rn);
+
+        assertThat(foreign.getStatusCode()).isEqualTo(brandReceive(f.brandBToken(), "RET-UNKNOWN").getStatusCode());
+        assertThat(foreign.getBody().get("message")).isEqualTo("Return not found: " + rn);
+    }
+
     @Test
     void adminFallbackIsRecordedAsAdmin() {
         ReturnFixture f = deliveredOrder(null);

@@ -9,7 +9,9 @@ import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
 
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.http.HttpMethod.PATCH;
@@ -108,10 +110,37 @@ class ModerationStatusIntegrationTest extends AbstractDiscountIntegrationTest {
         assertThat(name()).isEqualTo("Renamed");
     }
 
+    @ParameterizedTest
+    @CsvSource({"approve, ACTIVE", "reject, REJECTED"})
+    void adminVerdictDuringABrandUpdate_keepsTheBrandsText(String verdict, String status) throws Exception {
+        assertOk(requestDuringUpdate("UPDATE products SET name = 'Renamed' WHERE id = ?", product,
+                () -> call(POST, "/admin/products/" + product + "/" + verdict, admin, Map.of())));
+
+        assertThat(status()).isEqualTo(status);
+        assertThat(name()).isEqualTo("Renamed");
+    }
+
+    /** Two clicks on delete: one deletes, the other finds nothing. */
+    @Test
+    void twoDeletesAtOnce_theSecondAnswers404() throws Exception {
+        jdbc.update("DELETE FROM listings WHERE product_id = ?", product); // a listing refuses the delete
+
+        var answers = requestDuringUpdate("UPDATE products SET name = 'Renamed' WHERE id = ?", product, () -> {
+            var other = CompletableFuture.supplyAsync(this::deleteAsAdmin);
+            return List.of(deleteAsAdmin(), other.join());
+        });
+
+        assertThat(answers).containsExactlyInAnyOrder(204, 404);
+    }
+
     // ── Helpers ──────────────────────────────────────────────────────────────────────────────
 
     private void moderate(String action) {
         assertOk(call(POST, "/admin/products/" + product + "/" + action, admin, Map.of()));
+    }
+
+    private int deleteAsAdmin() {
+        return call(HttpMethod.DELETE, "/admin/products/" + product, admin, null).getStatusCode().value();
     }
 
     private ResponseEntity<Map> brandUpdate(Map<String, String> body) {
