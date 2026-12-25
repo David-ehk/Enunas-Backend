@@ -1,0 +1,135 @@
+package com.enunas.backend.product.integration;
+
+import com.enunas.backend.discount.integration.AbstractDiscountIntegrationTest;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.http.HttpMethod.PATCH;
+import static org.springframework.http.HttpMethod.POST;
+import static org.springframework.http.HttpMethod.PUT;
+
+/** Hiding or rejecting a product is the admin's verdict: the brand cannot leave it, by any route. */
+@SuppressWarnings("rawtypes")
+class ModerationStatusIntegrationTest extends AbstractDiscountIntegrationTest {
+
+    @Autowired private TransactionTemplate transactionTemplate;
+
+    private String admin;
+    private String brand;
+    private long product;
+
+    @BeforeEach
+    void seed() {
+        seedAdmin();
+        admin = login("admin@it.local", "Admin123!");
+        BrandFixture acme = seedBrand("Acme", "acme", "0.15");
+        brand = login("acme@it.local", "Brand123!");
+        product = jdbc.queryForObject("SELECT product_id FROM listings WHERE id = ?", Long.class,
+                seedListing(acme.brand(), acme.user(), "100.00", 5));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "hide,   SUSPENDED, INACTIVE", "hide,   SUSPENDED, ARCHIVED", "hide,   SUSPENDED, ACTIVE",
+            "reject, REJECTED,  INACTIVE", "reject, REJECTED,  ARCHIVED", "reject, REJECTED,  ACTIVE"})
+    void brand_cannotChangeStatusOfModeratedProduct(String verdict, String status, String target) {
+        moderate(verdict);
+
+        // The name shows that a refused request saves nothing at all.
+        ResponseEntity<Map> resp = brandUpdate(Map.of("status", target, "name", "Renamed"));
+
+        assertThat(resp.getStatusCode().value()).as("%s", resp.getBody()).isEqualTo(409);
+        assertThat(status()).isEqualTo(status);
+        assertThat(name()).isNotEqualTo("Renamed");
+    }
+
+    @Test
+    void brand_canStillEditOtherFieldsOfHiddenProduct() {
+        moderate("hide");
+
+        assertOk(brandUpdate(Map.of("name", "Renamed")));
+
+        assertThat(name()).isEqualTo("Renamed");
+        assertThat(status()).isEqualTo("SUSPENDED");
+    }
+
+    @Test
+    void admin_canReactivateHiddenProduct() {
+        moderate("hide");
+        moderate("approve");
+        assertThat(status()).isEqualTo("ACTIVE");
+
+        moderate("hide");
+        assertOk(call(PATCH, "/admin/products/" + product, admin, Map.of("status", "ACTIVE")));
+        assertThat(status()).isEqualTo("ACTIVE");
+    }
+
+    @Test
+    void brand_canStillPauseAndResumeOwnProduct() {
+        assertOk(brandUpdate(Map.of("status", "INACTIVE")));
+        assertThat(status()).isEqualTo("INACTIVE");
+        assertOk(brandUpdate(Map.of("status", "ACTIVE")));
+        assertThat(status()).isEqualTo("ACTIVE");
+    }
+
+    /** The brand saves in the moment the admin hides: the verdict must survive both kinds of update. */
+    @ParameterizedTest
+    @CsvSource({"name, Renamed, 200", "status, INACTIVE, 409"})
+    void hideDuringABrandUpdate_staysHidden(String field, String value, int expected) throws Exception {
+        CompletableFuture<ResponseEntity<Map>> update = transactionTemplate.execute(tx -> {
+            jdbc.update("UPDATE products SET status = 'SUSPENDED' WHERE id = ?", product);
+            var running = CompletableFuture.supplyAsync(() -> brandUpdate(Map.of(field, value)));
+            awaitBlockedRequest();
+            return running;
+        });
+
+        assertThat(update.get(30, TimeUnit.SECONDS).getStatusCode().value()).isEqualTo(expected);
+        assertThat(status()).isEqualTo("SUSPENDED");
+    }
+
+    // ── Helpers ──────────────────────────────────────────────────────────────────────────────
+
+    private void awaitBlockedRequest() {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+        while (jdbc.queryForObject("SELECT count(*) FROM pg_locks WHERE NOT granted", Long.class) == 0) {
+            assertThat(System.nanoTime()).as("the brand's request never waited").isLessThan(deadline);
+            Thread.onSpinWait();
+        }
+    }
+
+    private void moderate(String action) {
+        assertOk(call(POST, "/admin/products/" + product + "/" + action, admin, Map.of()));
+    }
+
+    private ResponseEntity<Map> brandUpdate(Map<String, String> body) {
+        return call(PUT, "/products/update/" + product, brand, body);
+    }
+
+    private ResponseEntity<Map> call(HttpMethod method, String path, String token, Object body) {
+        return rest.exchange(path, method, new HttpEntity<>(body, auth(token)), Map.class);
+    }
+
+    private static void assertOk(ResponseEntity<Map> resp) {
+        assertThat(resp.getStatusCode().value()).as("%s", resp.getBody()).isEqualTo(200);
+    }
+
+    private String status() {
+        return jdbc.queryForObject("SELECT status FROM products WHERE id = ?", String.class, product);
+    }
+
+    private String name() {
+        return jdbc.queryForObject("SELECT name FROM products WHERE id = ?", String.class, product);
+    }
+}

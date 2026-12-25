@@ -80,8 +80,8 @@ public class UpdateProductDto {
 
     /**
      * Optional lifecycle change. A brand may set ACTIVE, INACTIVE or ARCHIVED — see
-     * {@code ProductService.applyBrandStatusChange}, which also refuses to reactivate a product an
-     * admin suspended or rejected. The admin route ({@code AdminService.updateProduct}) accepts any
+     * {@code ProductService.applyBrandStatusChange}, which also refuses every change while an
+     * admin has the product suspended or rejected. The admin route ({@code AdminService.updateProduct}) accepts any
      * status. Absent this field, the ARCHIVED that {@code deleteProduct}'s own 409 recommends was
      * rejected as an unknown property.
      */

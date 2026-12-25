@@ -201,6 +201,9 @@ public class ProductService {
 
     @Transactional
     public ProductResponseDto updateProduct(Long id, UpdateProductDto dto, User creator) {
+        // Saving writes every column, status included: without the lock a brand's update running
+        // beside the admin's hide or reject would write the old status back.
+        productRepository.findByIdWithLock(id);
         Product product = ProductEditAccess.requireEditable(productRepository, id, creator);
 
         applyProductUpdates(product, dto);
@@ -221,15 +224,15 @@ public class ProductService {
      * at all, so that advice named a field the same service rejected as an unknown property.
      */
     private void applyBrandStatusChange(Product product, ProductStatus target) {
+        // Every target, not just ACTIVE: INACTIVE or ARCHIVED would be a detour back to ACTIVE.
+        if (MODERATION_STATUSES.contains(product.getStatus())) {
+            throw new IllegalStateException(
+                    "Dieses Produkt wurde von Enunas gesperrt oder abgelehnt. Nur Enunas kann den Status ändern.");
+        }
         if (!BRAND_SETTABLE_STATUSES.contains(target)) {
             throw new IllegalArgumentException(
                     "A brand may only set a product's status to " + BRAND_SETTABLE_STATUSES
                     + ". " + target + " is set by admin moderation.");
-        }
-        if (target == ProductStatus.ACTIVE && MODERATION_STATUSES.contains(product.getStatus())) {
-            throw new IllegalStateException(
-                    "Product " + product.getId() + " is " + product.getStatus()
-                    + " by admin moderation and cannot be reactivated by the brand.");
         }
         product.setStatus(target);
     }
