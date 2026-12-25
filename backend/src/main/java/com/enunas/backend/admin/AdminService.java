@@ -119,10 +119,17 @@ public class AdminService {
         return BrandPartnerResponseDto.from(brandPartnerRepository.save(brand), mediaUrlResolver);
     }
 
-    /** Reject a brand application — sets status=REJECTED. User stays disabled (login already blocked). */
+    /**
+     * Reject a brand application — sets status=REJECTED. Only for a waiting brand: it was never approved,
+     * so its login stays blocked by {@code adminApproved = false}. A brand approved before keeps its login,
+     * and REJECTED would lift a suspension, so every other status is refused.
+     */
     @Transactional
     public BrandPartnerResponseDto rejectBrand(Long brandId) {
         BrandPartner brand = findBrand(brandId);
+        if (brand.getStatus() != BrandStatus.PENDING_REVIEW) {
+            throw new IllegalStateException("Nur eine Marke, die auf Freigabe wartet, kann abgelehnt werden.");
+        }
         brand.setStatus(BrandStatus.REJECTED);
         BrandPartner saved = brandPartnerRepository.save(brand);
 
