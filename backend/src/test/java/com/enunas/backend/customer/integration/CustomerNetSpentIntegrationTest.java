@@ -193,6 +193,19 @@ class CustomerNetSpentIntegrationTest extends AbstractDiscountIntegrationTest {
         assertThat(netSpent(customer)).isEqualByComparingTo("0.00");
     }
 
+    /** After the hold a refund is booked as REVERSED, not as pending; it lowers netSpent all the same. */
+    @Test
+    void returnAfterThePayoutHold_lowersNetSpent() {
+        long customer = customer("one");
+        long order = deliveredOrder("one", item(listingA, 1), item(listingB, 1)); // 89.80
+        releaseAllPending(order);
+
+        refundReturn("one", order, listingA, null);
+
+        assertThat(netSpent(customer)).isEqualByComparingTo("34.90"); // 89.80 - 50.00 - 4.90
+        assertThat(platformSales()).isEqualByComparingTo("34.90");
+    }
+
     @Test
     void chargeback_isZero() {
         long customer = customer("one");
