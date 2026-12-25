@@ -86,6 +86,26 @@ class DiscountApprovalIntegrationTest extends AbstractDiscountIntegrationTest {
         assertThat(reserve(id)).isZero();
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"REJECTED", "BLOCKED"})
+    void refusedCode_worksNeitherInThePreviewNorInAnOrder(String approval) {
+        code(approval, null);
+
+        assertRefused(preview("ACME10"), "Discount code is not active");
+        assertRefused(order("ACME10"), "Discount code is not active");
+        assertThat(usedCount("ACME10")).isZero();
+    }
+
+    /** The brand may raise the offer, or the admin reject it, between the check of the code and the use. */
+    @ParameterizedTest
+    @ValueSource(strings = {"WAITING", "REJECTED"})
+    void reserveUsage_refusesACodeThatIsNotApproved(String approval) {
+        long id = code(approval, null);
+
+        assertThat(reserve(id)).isZero();
+        assertThat(usedCount("ACME10")).isZero();
+    }
+
     // ===== a change by the brand =====
 
     @ParameterizedTest
@@ -137,6 +157,50 @@ class DiscountApprovalIntegrationTest extends AbstractDiscountIntegrationTest {
         assertThat(answer.get("approvalStatus")).isEqualTo("WAITING");
         assertThat(answer.get("rejectionReason")).isNull();
         assertThat(row(id).get("rejection_reason")).isNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{\"validFrom\":\"2027-01-11T00:00:00\"}",
+            "{\"validUntil\":\"2027-01-19T00:00:00\"}",
+            "{\"maxUses\":9}"})
+    void rejectedCode_changedLimit_waitsAgain(String change) {
+        long id = limitedCode("REJECTED", "Zu lang");
+
+        Map answer = updated(id, change);
+
+        assertThat(answer.get("approvalStatus")).isEqualTo("WAITING");
+        assertThat(answer.get("rejectionReason")).isNull();
+    }
+
+    @Test
+    void rejectedCode_firstLimit_waitsAgain() {
+        long id = code("REJECTED", "Zu oft");
+
+        assertThat(updated(id, "{\"maxUses\":10}").get("approvalStatus")).isEqualTo("WAITING");
+    }
+
+    @Test
+    void rejectedCode_savedUnchanged_staysRejected() {
+        long id = limitedCode("REJECTED", "Zu viel");
+
+        Map answer = updated(id, "{\"percent\":0.1,\"validFrom\":\"2027-01-10T00:00:00\","
+                + "\"validUntil\":\"2027-01-20T00:00:00\",\"maxUses\":10,\"active\":true}");
+
+        assertThat(answer.get("approvalStatus")).isEqualTo("REJECTED");
+        assertThat(answer.get("rejectionReason")).isEqualTo("Zu viel");
+    }
+
+    /** The column keeps 4 decimals: more of them would count as a change and be stored as none. */
+    @Test
+    void percentWithMoreThanFourDecimals_isRefused() {
+        long id = code("REJECTED", "Zu viel");
+        Map<String, Object> before = row(id);
+
+        assertThat(update(id, "{\"percent\":0.10004}").getStatusCode().value()).isEqualTo(400);
+
+        assertThat(row(id)).isEqualTo(before);
+        assertThat(update(id, "{\"percent\":0.0999}").getStatusCode().value()).isEqualTo(200);
     }
 
     @Test
@@ -230,8 +294,12 @@ class DiscountApprovalIntegrationTest extends AbstractDiscountIntegrationTest {
     }
 
     private long limitedApprovedCode() {
+        return limitedCode("APPROVED", null);
+    }
+
+    private long limitedCode(String approval, String reason) {
         return code(Map.of("code", "ACME10", "percent", 0.10, "validFrom", "2027-01-10T00:00:00",
-                "validUntil", "2027-01-20T00:00:00", "maxUses", 10), "APPROVED", null);
+                "validUntil", "2027-01-20T00:00:00", "maxUses", 10), approval, reason);
     }
 
     private long code(Map<String, Object> body, String approval, String reason) {

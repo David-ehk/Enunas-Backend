@@ -2,6 +2,7 @@ package com.enunas.backend.discount.dto;
 
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Min;
 import lombok.Data;
 
@@ -18,6 +19,7 @@ public class UpdateDiscountDto {
 
     @DecimalMin(value = "0.0001")
     @DecimalMax(value = "1.0000")
+    @Digits(integer = 1, fraction = 4)
     private BigDecimal percent;
 
     private LocalDateTime validFrom;
