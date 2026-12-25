@@ -1,5 +1,6 @@
 package com.enunas.backend.payment.alert;
 
+import com.enunas.backend.exception.PaymentRetryLaterException;
 import com.enunas.backend.ledger.LedgerService;
 import com.enunas.backend.ledger.NegativeBalanceAlert;
 import com.enunas.backend.order.Order;
@@ -7,6 +8,7 @@ import com.enunas.backend.payment.Payment;
 import com.enunas.backend.payment.PaymentProvider;
 import com.enunas.backend.payment.ProviderReversal;
 import com.enunas.backend.payment.RefundStatusResult;
+import com.enunas.backend.payment.RefundVerifier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -39,7 +41,7 @@ public class PaymentAlertService {
         detectFailedItemRefunds(payment);
         for (ProviderReversal reversal : paymentProvider.listReversals(payment.getTransactionId())) {
             boolean chargeback = reversal.type() == ProviderReversal.Type.CHARGEBACK;
-            if (!chargeback && alertRepository.isRefundKnownToApp(reversal.reference())) continue;
+            if (!chargeback && alertRepository.isRefundKnownToApp(reversal.reference(), reversal.claimKey())) continue;
             if (alertRepository.existsByProviderReference(reversal.reference())) continue;
 
             Booking booking = chargeback ? bookChargeback(payment.getOrder(), reversal) : null;
@@ -55,6 +57,32 @@ public class PaymentAlertService {
             log.error("EXTERNAL_REVERSAL: {} {} of {} on payment {} — {}; an admin has to handle it",
                     reversal.type(), reversal.reference(), reversal.amount(), payment.getTransactionId(),
                     booking == null ? "not booked, brand balance unchanged" : booking.describe());
+        }
+    }
+
+    /**
+     * Asks the provider what already went back, so that a refund made there is flagged before the app
+     * sends one. Without an answer nothing may be sent. Call it outside any transaction, and
+     * {@link #assertNoUnclearMoney} afterwards, under the order's lock.
+     */
+    public void askBeforeRefund(Payment payment) {
+        if (payment.getPaidAt() == null || payment.getTransactionId() == null) return;
+        try {
+            detect(payment);
+        } catch (PaymentRetryLaterException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            log.error("REFUND_CHECK_FAILED: payment {}: {}", payment.getTransactionId(), e.getMessage());
+            throw new IllegalStateException(RefundVerifier.NO_ANSWER, e);
+        }
+    }
+
+    /** An open alert about money that left without the app stops every further refund of the order (409). */
+    public void assertNoUnclearMoney(Long orderId) {
+        if (alertRepository.existsByOrder_IdAndResolvedAtIsNullAndTypeIn(orderId,
+                List.of(PaymentAlert.Type.EXTERNAL_REFUND, PaymentAlert.Type.CHARGEBACK))) {
+            throw new IllegalStateException("Für diese Bestellung ist schon Geld zurückgegangen, das noch nicht geklärt "
+                    + "ist. Es wurde nichts erstattet. Bitte zuerst unter „Zahlungswarnungen“ klären");
         }
     }
 

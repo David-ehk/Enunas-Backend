@@ -40,31 +40,35 @@ public class MockPaymentStore {
         return refunds.get(refundId);
     }
 
-    void recordRefund(String refundId, String paymentId, BigDecimal amount) {
+    private final ConcurrentHashMap<String, String> claimKeys = new ConcurrentHashMap<>();   // by refund id
+
+    void recordRefund(String refundId, String paymentId, BigDecimal amount, Object claimKey) {
         RefundStatusResult.Status forced = nextRefundStatus;
         nextRefundStatus = null;
+        if (claimKey instanceof String key) claimKeys.put(refundId, key);
         refunds.put(refundId, new RefundStatusResult(
                 forced != null ? forced : RefundStatusResult.Status.REFUNDED, amount, paymentId));
     }
 
-    private final List<Map.Entry<String, ProviderReversal>> externalReversals = new CopyOnWriteArrayList<>();
+    private final List<Map.Entry<String, ProviderReversal>> chargebacks = new CopyOnWriteArrayList<>();
 
     /** Test hook: a refund made in the provider's own dashboard. */
     public void addExternalRefund(String paymentId, String refundId, BigDecimal amount) {
-        externalReversals.add(Map.entry(paymentId, new ProviderReversal(ProviderReversal.Type.REFUND, refundId, amount)));
+        refunds.put(refundId, new RefundStatusResult(RefundStatusResult.Status.REFUNDED, amount, paymentId));
     }
 
     /** Test hook: a chargeback raised by the customer's bank. */
     public void addChargeback(String paymentId, String chargebackId, BigDecimal amount) {
-        externalReversals.add(Map.entry(paymentId, new ProviderReversal(ProviderReversal.Type.CHARGEBACK, chargebackId, amount)));
+        chargebacks.add(Map.entry(paymentId, new ProviderReversal(ProviderReversal.Type.CHARGEBACK, chargebackId, amount)));
     }
 
-    /** The app's own refunds plus the externally made ones, as the real provider would list them. */
+    /** All refunds, the app's own and the externally made ones, plus the chargebacks, as the real provider would list them. */
     List<ProviderReversal> reversals(String paymentId) {
-        Stream<ProviderReversal> own = refunds.entrySet().stream()
+        Stream<ProviderReversal> refunded = refunds.entrySet().stream()
                 .filter(e -> e.getValue().paymentId().equals(paymentId) && !e.getValue().isFinalFailure())
-                .map(e -> new ProviderReversal(ProviderReversal.Type.REFUND, e.getKey(), e.getValue().amount()));
-        return Stream.concat(own, externalReversals.stream()
+                .map(e -> new ProviderReversal(ProviderReversal.Type.REFUND, e.getKey(), e.getValue().amount(),
+                        claimKeys.get(e.getKey())));
+        return Stream.concat(refunded, chargebacks.stream()
                 .filter(e -> e.getKey().equals(paymentId))
                 .map(Map.Entry::getValue)).toList();
     }
@@ -86,7 +90,8 @@ public class MockPaymentStore {
         payments.clear();
         refundIdsByKey.clear();
         refunds.clear();
-        externalReversals.clear();
+        claimKeys.clear();
+        chargebacks.clear();
         nextRefundStatus = null;
     }
 

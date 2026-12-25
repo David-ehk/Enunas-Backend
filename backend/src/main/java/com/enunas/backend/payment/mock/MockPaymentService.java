@@ -65,7 +65,7 @@ public class MockPaymentService implements PaymentProvider {
             return new RefundResult(refundId);
         }
 
-        store.recordRefund(refundId, command.paymentId(), command.amount());
+        store.recordRefund(refundId, command.paymentId(), command.amount(), command.metadata().get("claimKey"));
         store.markRefunded(command.paymentId(), refundId);
         webhookDispatcher.dispatchRefundCreated(refundId, command.paymentId());
 

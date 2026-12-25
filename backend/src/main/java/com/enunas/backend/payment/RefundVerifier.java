@@ -4,9 +4,30 @@ import com.enunas.backend.exception.PaymentRejectedException;
 import com.enunas.backend.exception.PaymentRetryLaterException;
 
 import java.math.BigDecimal;
+import java.util.List;
 
 public final class RefundVerifier {
+    /** German, shown to the admin as it is. */
+    public static final String NO_ANSWER = "Mollie konnte nicht geprüft werden. Es wurde nichts geändert und nichts "
+            + "erstattet. Bitte in einigen Minuten erneut versuchen";
+
     private RefundVerifier() {}
+
+    /** Before a stuck claim is undone: a refund sent for it must not exist, or the money would go out again. */
+    public static void assertNoneExists(PaymentProvider paymentProvider, String transactionId, String claimKey) {
+        List<ProviderReversal> reversals;
+        try {
+            reversals = paymentProvider.listReversals(transactionId);
+        } catch (PaymentRetryLaterException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            throw new IllegalStateException(NO_ANSWER, e);
+        }
+        reversals.stream().filter(r -> claimKey.equals(r.claimKey())).findAny().ifPresent(r -> {
+            throw new IllegalStateException("In Mollie gibt es dazu schon die Erstattung " + r.reference()
+                    + ". Bitte diese Erstattung erfassen statt die Freigabe zurückzunehmen");
+        });
+    }
 
     /** Shared by return and item-cancellation reconcile: the refund must exist, belong to this payment, match the amount and not have failed. */
     public static void verify(PaymentProvider paymentProvider, String transactionId, BigDecimal total, String refundId) {

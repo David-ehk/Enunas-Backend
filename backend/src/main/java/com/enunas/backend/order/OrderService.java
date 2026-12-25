@@ -22,6 +22,7 @@ import com.enunas.backend.payment.PaymentProvider;
 import com.enunas.backend.payment.PaymentRepository;
 import com.enunas.backend.payment.PaymentStatus;
 import com.enunas.backend.payment.RefundCommand;
+import com.enunas.backend.payment.alert.PaymentAlertService;
 import com.enunas.backend.product.productvariant.ProductVariant;
 import com.enunas.backend.product.productvariant.ProductVariantRepository;
 import com.enunas.backend.ledger.LedgerService;
@@ -65,6 +66,7 @@ public class OrderService {
     private final BrandPartnerRepository brandPartnerRepository;
     private final ReturnOrderRepository returnOrderRepository;
     private final PaymentProvider paymentProvider;
+    private final PaymentAlertService paymentAlertService;
     private final LedgerService ledgerService;
     private final DiscountService discountService;
     private final ApplicationEventPublisher eventPublisher;
@@ -986,6 +988,7 @@ public class OrderService {
             throw new IllegalStateException("Order " + order.getOrderNumber() + " is in status " + order.getStatus()
                     + " but has no captured payment — refusing to cancel; this needs a manual check.");
         }
+        if (wasPaid) paymentAlertService.assertNoUnclearMoney(orderId);
         return new CancelPreflight(order.getOrderNumber(), wasPaid,
                 wasPaid ? payment.getTransactionId() : null,
                 wasPaid ? payment.getAmount() : null);

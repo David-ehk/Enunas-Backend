@@ -184,7 +184,9 @@ public class MolliePaymentService implements PaymentProvider {
                     .filter(r -> !ListEntityRefundStatus.FAILED.equals(r.status())
                             && !ListEntityRefundStatus.CANCELED.equals(r.status()))
                     .map(r -> new ProviderReversal(ProviderReversal.Type.REFUND, r.id(),
-                            new BigDecimal(r.amount().value())));
+                            new BigDecimal(r.amount().value()),
+                            r.metadata().map(Metadata::value).orElse(null) instanceof Map<?, ?> map
+                                    && map.get("claimKey") instanceof String key ? key : null));
             var chargebacks = mollieClient.chargebacks().list()
                     .request(ListChargebacksRequest.builder().paymentId(paymentId).build())
                     .call()
@@ -196,6 +198,8 @@ public class MolliePaymentService implements PaymentProvider {
             return Stream.concat(refunds, chargebacks).toList();
         } catch (PaymentException e) {
             throw e;
+        } catch (ClientError e) {
+            throw mapClientError("listReversals", e);
         } catch (Exception e) {
             throw new PaymentException("Mollie listReversals failed: " + e.getMessage(), e);
         }

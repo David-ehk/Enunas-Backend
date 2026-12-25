@@ -3,6 +3,7 @@ package com.enunas.backend.payment;
 import com.enunas.backend.exception.PaymentDeclinedException;
 import com.enunas.backend.exception.PaymentException;
 import com.enunas.backend.exception.PaymentRejectedException;
+import com.enunas.backend.exception.PaymentRetryLaterException;
 import com.mollie.mollie.Client;
 import com.mollie.mollie.models.components.Security;
 import com.sun.net.httpserver.HttpServer;
@@ -219,5 +220,50 @@ class MolliePaymentServiceHttpTest {
 
         assertThatThrownBy(() -> pay(CheckoutPaymentMethod.APPLE_PAY)).isInstanceOf(PaymentDeclinedException.class);
         assertThat(output).contains("REASON-DETAIL").contains("[redacted]").doesNotContain(SECRET);
+    }
+
+    /** One refund with this metadata and no chargebacks. */
+    private void mollieListsRefund(String metadata) {
+        server.createContext("/", exchange -> {
+            boolean refunds = exchange.getRequestURI().getPath().endsWith("/refunds");
+            String refund = "{\"resource\":\"refund\",\"id\":\"re_1\",\"mode\":\"test\",\"description\":\"d\","
+                    + "\"amount\":{\"currency\":\"EUR\",\"value\":\"50.00\"},\"status\":\"refunded\"," + metadata
+                    + "\"createdAt\":\"2026-12-20T10:00:00+00:00\",\"paymentId\":\"tr_1\",\"_links\":{"
+                    + "\"self\":{\"href\":\"https://x\",\"type\":\"application/hal+json\"},"
+                    + "\"payment\":{\"href\":\"https://x\",\"type\":\"application/hal+json\"}}}";
+            byte[] body = ("{\"count\":" + (refunds ? 1 : 0) + ",\"_embedded\":{"
+                    + (refunds ? "\"refunds\":[" + refund + "]" : "\"chargebacks\":[]") + "},\"_links\":{"
+                    + "\"self\":{\"href\":\"https://x\",\"type\":\"application/hal+json\"},\"previous\":null,\"next\":null,"
+                    + "\"documentation\":{\"href\":\"https://x\",\"type\":\"text/html\"}}}")
+                    .getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/hal+json");
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+    }
+
+    @Test
+    void listReversals_readsTheClaimKey() {
+        mollieListsRefund("\"metadata\":{\"claimKey\":\"key-1\"},");
+
+        assertThat(service.listReversals("tr_1")).containsExactly(new ProviderReversal(
+                ProviderReversal.Type.REFUND, "re_1", new BigDecimal("50.00"), "key-1"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "\"metadata\":null,", "\"metadata\":\"key-1\",", "\"metadata\":{\"other\":\"key-1\"},"})
+    void listReversals_withoutOrStrangeMetadata_hasNoClaimKey(String metadata) {
+        mollieListsRefund(metadata);
+
+        assertThat(service.listReversals("tr_1")).containsExactly(new ProviderReversal(
+                ProviderReversal.Type.REFUND, "re_1", new BigDecimal("50.00")));
+    }
+
+    @Test
+    void listReversals_throttled_isRetryLater() {
+        mollieAnswers("x", 429);
+
+        assertThatThrownBy(() -> service.listReversals("tr_1")).isInstanceOf(PaymentRetryLaterException.class);
     }
 }

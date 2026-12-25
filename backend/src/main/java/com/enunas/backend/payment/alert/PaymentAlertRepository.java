@@ -5,6 +5,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
 
 public interface PaymentAlertRepository extends JpaRepository<PaymentAlert, Long> {
@@ -21,12 +22,20 @@ public interface PaymentAlertRepository extends JpaRepository<PaymentAlert, Long
 
     long countByResolvedAtIsNull();
 
-    /** True when the app itself stored this refund id anywhere — i.e. it issued (or reconciled) it. */
+    boolean existsByOrder_IdAndResolvedAtIsNullAndTypeIn(Long orderId, Collection<PaymentAlert.Type> types);
+
+    /**
+     * True when the app itself stored this refund id anywhere — i.e. it issued (or reconciled) it — or
+     * is sending it right now: its claim is not finished. One statement, so a claim that finishes
+     * meanwhile is seen either way.
+     */
     @Query(value = """
            SELECT EXISTS (SELECT 1 FROM orders         WHERE refund_transaction_id = :refundId)
                OR EXISTS (SELECT 1 FROM order_items    WHERE refund_transaction_id = :refundId)
                OR EXISTS (SELECT 1 FROM returns        WHERE refund_transaction_id = :refundId)
                OR EXISTS (SELECT 1 FROM ledger_entries WHERE external_reference_id = :refundId)
+               OR EXISTS (SELECT 1 FROM returns        WHERE refund_claim_key = CAST(:claimKey AS varchar) AND refund_state IS NULL)
+               OR EXISTS (SELECT 1 FROM order_items    WHERE cancellation_claim_key = CAST(:claimKey AS varchar) AND refund_transaction_id IS NULL)
            """, nativeQuery = true)
-    boolean isRefundKnownToApp(@Param("refundId") String refundId);
+    boolean isRefundKnownToApp(@Param("refundId") String refundId, @Param("claimKey") String claimKey);
 }

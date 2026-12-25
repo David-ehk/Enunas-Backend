@@ -18,6 +18,7 @@ import com.enunas.backend.payment.PaymentStatus;
 import com.enunas.backend.payment.RefundCommand;
 import com.enunas.backend.payment.RefundVerifier;
 import com.enunas.backend.payment.RefundStatusResult;
+import com.enunas.backend.payment.alert.PaymentAlertService;
 import com.enunas.backend.user.User;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -54,6 +55,7 @@ public class ReturnRefundService {
     private final LedgerService ledgerService;
     private final DiscountService discountService;
     private final PaymentProvider paymentProvider;
+    private final PaymentAlertService paymentAlertService;
     private final ApplicationEventPublisher eventPublisher;
     private final TransactionTemplate transactionTemplate;
 
@@ -64,7 +66,14 @@ public class ReturnRefundService {
     @PreAuthorize("hasRole('ADMIN')")
     public OrderResponseDto release(String returnNumber, String overrideReason, boolean reimbursePostage,
                                   User admin) {
-        Claim claim = transactionTemplate.execute(s -> claim(returnNumber, overrideReason, reimbursePostage, admin));
+        returnOrderRepository.findByReturnNumber(returnNumber)
+                .flatMap(r -> paymentRepository.findByOrderId(r.getOrder().getId()))
+                .ifPresent(paymentAlertService::askBeforeRefund);
+        Claim claim = transactionTemplate.execute(s -> {
+            Claim c = claim(returnNumber, overrideReason, reimbursePostage, admin);
+            paymentAlertService.assertNoUnclearMoney(c.orderId());   // throwing rolls the claim back
+            return c;
+        });
         String refundId = refund(claim);
         try {
             transactionTemplate.executeWithoutResult(s -> finalizeRefund(claim, refundId));
@@ -110,6 +119,7 @@ public class ReturnRefundService {
             });
             settleNow(claim);
         } else {
+            RefundVerifier.assertNoneExists(paymentProvider, claim.transactionId(), claim.claimKey());
             transactionTemplate.executeWithoutResult(s -> clearClaim(stuckClaim(returnNumber)));
         }
         log.warn("RETURN_REFUND_RECONCILED: admin {} {} claim {} on return {}{}", admin.getEmail(), dto.action(),

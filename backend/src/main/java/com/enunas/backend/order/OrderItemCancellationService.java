@@ -13,6 +13,7 @@ import com.enunas.backend.payment.PaymentProvider;
 import com.enunas.backend.payment.RefundVerifier;
 import com.enunas.backend.payment.PaymentRepository;
 import com.enunas.backend.payment.RefundCommand;
+import com.enunas.backend.payment.alert.PaymentAlertService;
 import com.enunas.backend.product.productvariant.ProductVariantRepository;
 import com.enunas.backend.user.User;
 import lombok.RequiredArgsConstructor;
@@ -27,6 +28,7 @@ import java.time.LocalDateTime;
 import java.util.EnumSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -60,6 +62,7 @@ public class OrderItemCancellationService {
     private final LedgerService ledgerService;
     private final DiscountService discountService;
     private final PaymentProvider paymentProvider;
+    private final PaymentAlertService paymentAlertService;
     private final ApplicationEventPublisher eventPublisher;
     private final TransactionTemplate transactionTemplate;
     private final OrderLock orderLock;
@@ -69,12 +72,17 @@ public class OrderItemCancellationService {
     private record Claim(String claimKey, String orderNumber, String brandName, int itemCount,
                          String transactionId, BigDecimal refundAmount) {}
 
-    /** What reconcile RECORD compares against the provider's refund. */
+    /** What reconcile compares against the provider's refunds. */
     private record StuckClaim(String transactionId, BigDecimal refundAmount) {}
 
     @PreAuthorize("hasRole('ADMIN')")
     public void cancelItems(Long orderId, CancelOrderItemsDto dto, User admin) {
-        Claim claim = transactionTemplate.execute(s -> claim(orderId, dto, admin));
+        paymentRepository.findByOrderId(orderId).ifPresent(paymentAlertService::askBeforeRefund);
+        Claim claim = transactionTemplate.execute(s -> {
+            Claim c = claim(orderId, dto, admin);
+            paymentAlertService.assertNoUnclearMoney(orderId);   // throwing rolls the claim back
+            return c;
+        });
         String refundId = refund(orderId, claim);
         try {
             transactionTemplate.executeWithoutResult(s -> finalizeClaim(orderId, claim.claimKey(), refundId));
@@ -97,10 +105,13 @@ public class OrderItemCancellationService {
         if (record && (dto.getRefundId() == null || dto.getRefundId().isBlank())) {
             throw new IllegalArgumentException("RECORD needs the refund id from Mollie.");
         }
-        if (record) {   // ask Mollie outside the transaction, then re-check the claim under the lock
-            StuckClaim claim = transactionTemplate.execute(s -> stuckClaim(orderId, dto.getClaimKey()));
+        // ask Mollie outside the transaction, then re-check the claim under the lock
+        StuckClaim claim = transactionTemplate.execute(s -> stuckClaim(orderId, dto.getClaimKey()));
+        if (record) {
             RefundVerifier.verify(paymentProvider, claim.transactionId(), claim.refundAmount(),
                     dto.getRefundId());
+        } else {
+            RefundVerifier.assertNoneExists(paymentProvider, claim.transactionId(), dto.getClaimKey());
         }
         transactionTemplate.executeWithoutResult(s -> {
             assertStuck(orderId, dto.getClaimKey());
@@ -114,7 +125,7 @@ public class OrderItemCancellationService {
                 dto.getClaimKey(), orderId, record ? " with refund " + dto.getRefundId() : "");
     }
 
-    /** The stuck claim's provider payment and amount — all the RECORD check needs to compare. */
+    /** The stuck claim's provider payment and amount — all the checks at the provider need. */
     private StuckClaim stuckClaim(Long orderId, String claimKey) {
         List<OrderItem> items = assertStuck(orderId, claimKey);
         boolean includesShipping = Boolean.TRUE.equals(items.get(0).getCancellationIncludesShipping());
@@ -191,7 +202,8 @@ public class OrderItemCancellationService {
                     claim.refundAmount(),
                     "Cancelled " + claim.itemCount() + " item(s) from " + claim.brandName()
                             + " on order " + claim.orderNumber(),
-                    claim.claimKey())).refundId();
+                    claim.claimKey(),
+                    Map.of("claimKey", claim.claimKey()))).refundId();
             if (refundId == null || refundId.isBlank()) {
                 throw new PaymentException("the provider returned no refund id");
             }
