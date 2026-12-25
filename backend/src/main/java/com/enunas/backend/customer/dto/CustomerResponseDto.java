@@ -36,6 +36,8 @@ public class CustomerResponseDto {
 
     private Integer totalOrders;
     private BigDecimal totalSpent;
+    /** Paid minus refunded, from the ledger (see {@code LedgerRepository.sumNetSpentByBuyerIds}). */
+    private BigDecimal netSpent;
 
     private LocalDateTime createdAt;
 
@@ -44,7 +46,7 @@ public class CustomerResponseDto {
      * {@code OrderRepository.getOrderStatsByBuyer}), never stored on the entity — the API
      * contract (totalOrders/totalSpent fields) is unchanged, only where the values come from.
      */
-    public static CustomerResponseDto from(Customer customer, CustomerOrderStatsDto orderStats) {
+    public static CustomerResponseDto from(Customer customer, CustomerOrderStatsDto orderStats, BigDecimal netSpent) {
         return CustomerResponseDto.builder()
                 .id(customer.getId())
                 .userId(customer.getUser() != null ? customer.getUser().getId() : null)
@@ -65,6 +67,7 @@ public class CustomerResponseDto {
                 .favoriteCategories(customer.getFavoriteCategories())
                 .totalOrders(orderStats.totalOrders().intValue())
                 .totalSpent(orderStats.totalSpent())
+                .netSpent(netSpent)
                 .createdAt(customer.getCreatedAt())
                 .build();
     }

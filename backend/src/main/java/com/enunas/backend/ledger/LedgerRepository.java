@@ -8,6 +8,7 @@ import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -116,6 +117,28 @@ public interface LedgerRepository extends JpaRepository<LedgerEntry, Long> {
     List<AccountingPeriodAggregate> aggregateAccountingByBrandForPeriod(
             @Param("startUtc") LocalDateTime startUtc,
             @Param("endUtc") LocalDateTime endUtc);
+
+    /** What one buyer paid minus what was refunded. */
+    interface BuyerNetSpent {
+        Long getBuyerId();
+        BigDecimal getNetSpent();
+    }
+
+    /**
+     * Payments and shipping minus refunds per buyer; reversals are stored negative, for goods and
+     * shipping alike. Same rows as the platform totals ({@code LedgerFigures}), except that excluded
+     * test orders count here. Buyers without such rows are absent.
+     */
+    @Query("""
+           SELECT o.buyer.id AS buyerId, SUM(le.totalAmount) AS netSpent
+           FROM LedgerEntry le JOIN Order o ON o.id = le.orderId
+           WHERE o.buyer.id IN :buyerIds
+             AND le.entryType IN (com.enunas.backend.ledger.LedgerEntryType.ORDER_PAYMENT,
+                                  com.enunas.backend.ledger.LedgerEntryType.REFUND_REVERSAL,
+                                  com.enunas.backend.ledger.LedgerEntryType.SHIPPING_REVENUE)
+           GROUP BY o.buyer.id
+           """)
+    List<BuyerNetSpent> sumNetSpentByBuyerIds(@Param("buyerIds") Collection<Long> buyerIds);
 
     boolean existsByOrderIdAndEntryType(Long orderId, LedgerEntryType entryType);
 

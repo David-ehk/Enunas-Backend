@@ -6,6 +6,7 @@ import com.enunas.backend.customer.dto.CustomerOrderStatsRow;
 import com.enunas.backend.customer.dto.CustomerResponseDto;
 import com.enunas.backend.customer.dto.UpdateCustomerProfileDto;
 import com.enunas.backend.exception.CustomerNotFoundException;
+import com.enunas.backend.ledger.LedgerRepository;
 import com.enunas.backend.order.OrderItemRepository;
 import com.enunas.backend.order.OrderRepository;
 import com.enunas.backend.order.OrderStatus;
@@ -36,10 +37,12 @@ public class CustomerService {
 
     /** A customer who has never completed an order — what the batch stats query returns no row for. */
     private static final CustomerOrderStatsDto NO_ORDERS = new CustomerOrderStatsDto(0L, BigDecimal.ZERO);
+    private static final BigDecimal NOTHING_SPENT = new BigDecimal("0.00");
 
     private final CustomerRepository customerRepository;
     private final OrderItemRepository orderItemRepository;
     private final OrderRepository orderRepository;
+    private final LedgerRepository ledgerRepository;
     private final UserRepository userRepository;
     private final UserAddressRepository userAddressRepository;
     private final OAuthAccountRepository oAuthAccountRepository;
@@ -69,7 +72,7 @@ public class CustomerService {
     @Transactional(readOnly = true)
     public CustomerResponseDto getMyProfile(User user) {
         Customer customer = findByUser(user);
-        return CustomerResponseDto.from(customer, orderStatsFor(customer));
+        return toResponse(customer);
     }
 
     /** Partial update by the authenticated customer. Only non-null fields are applied. */
@@ -78,7 +81,7 @@ public class CustomerService {
         Customer customer = findByUser(user);
         applyProfileUpdates(customer, dto);
         customer = customerRepository.save(customer);
-        return CustomerResponseDto.from(customer, orderStatsFor(customer));
+        return toResponse(customer);
     }
 
     @Transactional(readOnly = true)
@@ -86,15 +89,17 @@ public class CustomerService {
     public Page<CustomerResponseDto> getAllCustomers(Pageable pageable) {
         Page<Customer> page = customerRepository.findAll(pageable);
         Map<Long, CustomerOrderStatsDto> statsByUserId = orderStatsFor(page.getContent());
-        return page.map(customer -> CustomerResponseDto.from(
-                customer, statsByUserId.getOrDefault(customer.getUser().getId(), NO_ORDERS)));
+        Map<Long, BigDecimal> netSpentByUserId = netSpentFor(page.getContent());
+        return page.map(customer -> CustomerResponseDto.from(customer,
+                statsByUserId.getOrDefault(customer.getUser().getId(), NO_ORDERS),
+                netSpentByUserId.getOrDefault(customer.getUser().getId(), NOTHING_SPENT)));
     }
 
     @Transactional(readOnly = true)
     @PreAuthorize("hasRole('ADMIN')")
     public CustomerResponseDto getCustomerById(Long id) {
         Customer customer = findById(id);
-        return CustomerResponseDto.from(customer, orderStatsFor(customer));
+        return toResponse(customer);
     }
 
     @Transactional(readOnly = true)
@@ -203,7 +208,21 @@ public class CustomerService {
         Customer customer = findById(id);
         applyProfileUpdates(customer, dto);
         customer = customerRepository.save(customer);
-        return CustomerResponseDto.from(customer, orderStatsFor(customer));
+        return toResponse(customer);
+    }
+
+    private CustomerResponseDto toResponse(Customer customer) {
+        return CustomerResponseDto.from(customer, orderStatsFor(customer),
+                netSpentFor(List.of(customer)).getOrDefault(customer.getUser().getId(), NOTHING_SPENT));
+    }
+
+    /** Net spent per user id in one query; customers without ledger rows are absent. */
+    private Map<Long, BigDecimal> netSpentFor(List<Customer> customers) {
+        List<Long> userIds = customers.stream().map(c -> c.getUser().getId()).toList();
+        if (userIds.isEmpty()) return Map.of();
+        return ledgerRepository.sumNetSpentByBuyerIds(userIds).stream()
+                .collect(Collectors.toMap(LedgerRepository.BuyerNetSpent::getBuyerId,
+                        LedgerRepository.BuyerNetSpent::getNetSpent));
     }
 
     /** Order count + total spent across every non-PENDING, non-CANCELLED order — see
