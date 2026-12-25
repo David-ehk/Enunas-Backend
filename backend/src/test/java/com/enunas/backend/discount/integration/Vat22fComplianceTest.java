@@ -7,6 +7,7 @@ import com.enunas.backend.user.EmailService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -254,19 +255,61 @@ class Vat22fComplianceTest extends AbstractDiscountIntegrationTest {
         assertThat(patchBrand(admin, bid, toDe).getBody().get("domestic")).isEqualTo(true);
     }
 
-    /** The brand's own profile save follows the same rule as the admin's; it decides the commission VAT. */
+    /** Only the admin moves a brand to another country; the flag that decides the commission VAT follows. */
     @ParameterizedTest
     @CsvSource({"DE, true, at, AT, false", "AT, false, de, DE, true"})
-    void brandUpdate_changingCountry_derivesDomestic(
+    void adminUpdate_changingCountry_derivesDomestic(
             String before, boolean domesticBefore, String sent, String after, boolean domesticAfter) {
+        seedAdmin();
         BrandFixture a = seedBrand("BrandA", "brand-a", "0.18");
-        jdbc.update("UPDATE brand_partners SET address_country = ?, domestic = ?, address_city = 'Berlin' WHERE id = ?",
-                before, domesticBefore, a.brand().getId());
+        setCountry(a, before, domesticBefore);
+        Map<String, Object> body = masterData();
+        body.put("addressCountry", sent);
 
-        patchMe(Map.of("addressCountry", sent));
+        var resp = patchBrand(login("admin@it.local", "Admin123!"), a.brand().getId(), body);
 
-        assertThat(countryRow(a)).containsEntry("address_country", after).containsEntry("domestic", domesticAfter)
+        assertThat(resp.getStatusCode().value()).as("%s", resp.getBody()).isEqualTo(200);
+        assertThat(countryRow(a)).containsEntry("address_country", after).containsEntry("domestic", domesticAfter);
+    }
+
+    /** Owner, ISS-0035: German brands only for now. A brand without a country counts as German. */
+    @ParameterizedTest
+    @CsvSource({"DE, true, AT", "DE, true, at", "AT, false, DE", ", true, AT"})
+    void brandUpdate_changingCountry_isRefusedAndSavesNothing(String before, boolean domestic, String sent) {
+        BrandFixture a = seedBrand("BrandA", "brand-a", "0.18");
+        setCountry(a, before, domestic);
+
+        var resp = sendMe(Map.of("addressCountry", sent, "addressCity", "Wien"));
+
+        assertThat(resp.getStatusCode().value()).as("%s", resp.getBody()).isEqualTo(409);
+        assertThat(resp.getBody().get("message"))
+                .isEqualTo("Dein Land kannst du nicht selbst ändern. Bitte schreibe an info@enunas.com.");
+        assertThat(countryRow(a)).containsEntry("address_country", before).containsEntry("domestic", domestic)
                 .containsEntry("address_city", "Berlin");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"DE, true, DE, DE", "DE, true, de, DE", "AT, false, AT, AT", "AT, false, , AT", ", true, DE, DE"})
+    void brandUpdate_withItsOwnCountryOrNone_savesTheOtherFields(
+            String before, boolean domestic, String sent, String after) {
+        BrandFixture a = seedBrand("BrandA", "brand-a", "0.18");
+        setCountry(a, before, domestic);
+
+        patchMe(sent == null ? Map.of("addressCity", "Wien") : Map.of("addressCountry", sent, "addressCity", "Wien"));
+
+        assertThat(countryRow(a)).containsEntry("address_country", after).containsEntry("domestic", domestic)
+                .containsEntry("address_city", "Wien");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"  ", "12", "D1", "DEU", ""})
+    void brandUpdate_countryThatIsNotTwoLetters_is400(String sent) {
+        BrandFixture a = seedBrand("BrandA", "brand-a", "0.18");
+        setCountry(a, "DE", true);
+
+        assertThat(sendMe(Map.of("addressCountry", sent)).getStatusCode().value()).isEqualTo(400);
+
+        assertThat(countryRow(a)).containsEntry("address_country", "DE").containsEntry("domestic", true);
     }
 
     @Test
@@ -315,10 +358,19 @@ class Vat22fComplianceTest extends AbstractDiscountIntegrationTest {
 
     // ===== helpers =====
 
-    private void patchMe(Map<String, String> body) {
-        var resp = rest.exchange("/brandpartner/me", HttpMethod.PATCH,
+    private ResponseEntity<Map> sendMe(Map<String, String> body) {
+        return rest.exchange("/brandpartner/me", HttpMethod.PATCH,
                 new HttpEntity<>(body, auth(login("brand-a@it.local", "Brand123!"))), Map.class);
+    }
+
+    private void patchMe(Map<String, String> body) {
+        var resp = sendMe(body);
         assertThat(resp.getStatusCode().value()).as("%s", resp.getBody()).isEqualTo(200);
+    }
+
+    private void setCountry(BrandFixture brand, String country, boolean domestic) {
+        jdbc.update("UPDATE brand_partners SET address_country = ?, domestic = ?, address_city = 'Berlin' WHERE id = ?",
+                country, domestic, brand.brand().getId());
     }
 
     private Map<String, Object> countryRow(BrandFixture brand) {

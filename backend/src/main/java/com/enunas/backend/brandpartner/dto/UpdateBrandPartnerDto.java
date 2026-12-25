@@ -76,7 +76,7 @@ public class UpdateBrandPartnerDto {
     @NoHtml
     private String addressCity;
 
-    @Size(min = 2, max = 2)
+    @Pattern(regexp = "[A-Za-z]{2}", message = "must be a two-letter country code")
     private String addressCountry;
 
     // Returns destination — optional on update (null = keep current). Brands self-serve this via

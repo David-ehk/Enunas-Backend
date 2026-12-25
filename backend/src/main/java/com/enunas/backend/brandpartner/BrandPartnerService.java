@@ -269,7 +269,10 @@ public class BrandPartnerService {
         if (dto.getAddressStreet() != null) brand.setAddressStreet(dto.getAddressStreet());
         if (dto.getAddressPostalCode() != null) brand.setAddressPostalCode(dto.getAddressPostalCode());
         if (dto.getAddressCity() != null) brand.setAddressCity(dto.getAddressCity());
-        if (dto.getAddressCountry() != null) applyAddressCountry(brand, dto.getAddressCountry());
+        if (dto.getAddressCountry() != null) {
+            requireOwnCountry(brand, dto.getAddressCountry());
+            applyAddressCountry(brand, dto.getAddressCountry());
+        }
 
         // Returns destination. Logistics only — deliberately NOT routed through applyMasterData,
         // because `domestic` must stay derived from addressCountry: a warehouse in another country
@@ -361,6 +364,16 @@ public class BrandPartnerService {
         applyAddressCountry(brand, addressCountry);
         brand.setVatId(vatId);
         brand.setTaxNumber(taxNumber);
+    }
+
+    /** German brands only for now (ISS-0035): the country decides the commission VAT, so only the admin changes it. */
+    private void requireOwnCountry(BrandPartner brand, String sent) {
+        String own = brand.getAddressCountry();
+        String allowed = own == null || own.isBlank() ? "DE" : normalizeCountry(own);
+        if (!allowed.equals(normalizeCountry(sent))) {
+            throw new IllegalStateException(
+                    "Dein Land kannst du nicht selbst ändern. Bitte schreibe an info@enunas.com.");
+        }
     }
 
     /** The only place that sets {@code domestic}: always together with the country it is derived from. */
