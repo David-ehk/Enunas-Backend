@@ -1,6 +1,7 @@
 package com.enunas.backend.order;
 
 import com.enunas.backend.user.EmailService;
+import com.enunas.backend.withdrawal.WithdrawalDeclarationRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -51,18 +52,21 @@ public class FounderNoteService {
     private final FounderNoteRepository noteRepository;
     private final OrderRepository orderRepository;
     private final OrderShipmentRepository shipmentRepository;
+    private final WithdrawalDeclarationRepository withdrawalRepository;
     private final EmailService emailService;
     private final Clock clock;
     private final TransactionTemplate tx;
     private final String frontendBaseUrl;
 
     public FounderNoteService(FounderNoteRepository noteRepository, OrderRepository orderRepository,
-                              OrderShipmentRepository shipmentRepository, EmailService emailService,
+                              OrderShipmentRepository shipmentRepository,
+                              WithdrawalDeclarationRepository withdrawalRepository, EmailService emailService,
                               Clock clock, TransactionTemplate transactionTemplate,
                               @Value("${app.frontend.base-url}") String frontendBaseUrl) {
         this.noteRepository = noteRepository;
         this.orderRepository = orderRepository;
         this.shipmentRepository = shipmentRepository;
+        this.withdrawalRepository = withdrawalRepository;
         this.emailService = emailService;
         this.clock = clock;
         this.tx = transactionTemplate;
@@ -144,15 +148,19 @@ public class FounderNoteService {
                 text(address == null ? null : address.getFirstName(), brands, frontendBaseUrl)));
     }
 
-    /** Brands with an item still to be shipped and whose parcel has neither left nor hit a problem. */
+    /**
+     * Brands with an item still to be shipped that the customer has not withdrawn, and whose parcel has
+     * neither left nor hit a problem.
+     */
     private List<String> brandsStillPreparing(Order order) {
         Set<Long> done = shipmentRepository.findByOrder_IdOrderByIdAsc(order.getId()).stream()
                 .filter(s -> s.getStatus() != ShipmentStatus.AWAITING_SHIPMENT)
                 .map(s -> s.getBrand().getId())
                 .collect(Collectors.toSet());
+        Set<Long> withdrawn = withdrawalRepository.findWithdrawnItemIds(order.getId());
         // Snapshot name first; older rows without one still resolve through the product's brand.
         return order.getItems().stream()
-                .filter(i -> i.isShippable() && !done.contains(i.getBrandId()))
+                .filter(i -> i.isShippable() && !withdrawn.contains(i.getId()) && !done.contains(i.getBrandId()))
                 .map(i -> i.getBrandSnapshotName() != null ? i.getBrandSnapshotName()
                         : i.getVariant().getProduct().getBrand().getBrandName())
                 .distinct().toList();

@@ -9,6 +9,7 @@ import com.enunas.backend.order.OrderStatus;
 import com.enunas.backend.user.EmailService;
 import com.enunas.backend.user.Role;
 import com.enunas.backend.user.User;
+import com.enunas.backend.withdrawal.WithdrawalDeclarationRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -53,6 +54,7 @@ class FounderNoteIntegrationTest extends AbstractDiscountIntegrationTest {
 
     @Autowired private FounderNoteRepository noteRepository;
     @Autowired private OrderShipmentRepository shipmentRepository;
+    @Autowired private WithdrawalDeclarationRepository withdrawalRepository;
     @Autowired private TransactionTemplate transactionTemplate;
 
     private final EmailService mail = mock(EmailService.class);
@@ -94,7 +96,7 @@ class FounderNoteIntegrationTest extends AbstractDiscountIntegrationTest {
     private FounderNoteService senderAt(int daysAhead, String time, FounderNoteRepository notes) {
         var instant = ZonedDateTime.of(LocalDate.now(BERLIN).plusDays(daysAhead), LocalTime.parse(time), BERLIN)
                 .toInstant();
-        return new FounderNoteService(notes, orderRepository, shipmentRepository, mail,
+        return new FounderNoteService(notes, orderRepository, shipmentRepository, withdrawalRepository, mail,
                 Clock.fixed(instant, ZoneOffset.UTC), transactionTemplate, "https://enunas.com");
     }
 
@@ -399,6 +401,37 @@ class FounderNoteIntegrationTest extends AbstractDiscountIntegrationTest {
         runWhenDue();
 
         assertThat(sentTexts(1).get(0)).contains("Alpha kümmert sich").doesNotContain("Beta");
+    }
+
+    /** Nobody has answered or refunded the withdrawal yet, so the items themselves still look shippable. */
+    @Test
+    void everythingLeftToShipWasWithdrawn_nothingIsSent() {
+        long id = paidOrder(alphaListing, betaListing);
+        shipmentRow(id, alpha, "SHIPPED");
+        setStatus(id, OrderStatus.PARTIALLY_SHIPPED);
+        withdraw(id, betaListing);
+
+        runWhenDue();
+
+        verifyNoInteractions(mail);
+    }
+
+    @Test
+    void brandWhoseItemsWereWithdrawn_isNotNamed() {
+        long id = paidOrder(alphaListing, betaListing);
+        withdraw(id, alphaListing);
+
+        runWhenDue();
+
+        assertThat(sentTexts(1).get(0)).contains("Beta kümmert sich").doesNotContain("Alpha");
+    }
+
+    private void withdraw(long orderId, long listing) {
+        var row = jdbc.queryForMap("SELECT o.order_number, i.id FROM orders o JOIN order_items i ON i.order_id = o.id"
+                + " WHERE o.id = ? AND i.listing_id_snapshot = ?", orderId, listing);
+        assertThat(rest.postForEntity("/public/withdrawals", Map.of("orderNumber", row.get("order_number"),
+                "email", "customer@it.local", "itemIds", List.of(row.get("id"))), Map.class)
+                .getStatusCode().is2xxSuccessful()).isTrue();
     }
 
     @Test
