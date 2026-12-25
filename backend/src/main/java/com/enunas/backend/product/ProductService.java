@@ -252,7 +252,9 @@ public class ProductService {
         if (orderItemRepository.existsByVariant_Product_Id(id)) {
             throw new ProductDeletionBlockedException(ErrorCode.PRODUCT_HAS_ORDERS,
                     "Product " + id + " has already been ordered and cannot be deleted — its order"
-                    + " history depends on it. Set its status to ARCHIVED instead.");
+                    + " history depends on it."
+                    // A brand cannot archive a moderated product, see applyBrandStatusChange.
+                    + (MODERATION_STATUSES.contains(product.getStatus()) ? "" : " Set its status to ARCHIVED instead."));
         }
         if (!listingRepository.findByProductId(id).isEmpty()) {
             throw new ProductDeletionBlockedException(ErrorCode.PRODUCT_HAS_LISTINGS,

@@ -13,6 +13,8 @@ import com.enunas.backend.product.productvariant.ProductColor;
 import com.enunas.backend.product.productvariant.ProductVariant;
 import com.enunas.backend.user.User;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
@@ -220,6 +222,28 @@ class ProductDeletionIntegrationTest extends AbstractDiscountIntegrationTest {
         assertThat((String) resp.getBody().get("message"))
                 .contains("already been ordered")
                 .contains("ARCHIVED");
+        assertThat(productCount(productId)).isEqualTo(1);
+    }
+
+    /** A brand cannot archive a product the admin hid or rejected, so the refusal must not send it there. */
+    @ParameterizedTest
+    @ValueSource(strings = {"SUSPENDED", "REJECTED"})
+    void brandDeletesOrderedModeratedProduct_isRefusedWithoutTheArchiveAdvice(String status) {
+        seedCustomer();
+        BrandFixture brand = seedBrand("Acme", "acme", "0.18");
+        long listingId = seedListing(brand.brand(), brand.user(), "100.00", 5);
+        long productId = productIdOfListing(listingId);
+        assertThat(postOrder(login("customer@it.local", "Customer123!"), null, List.of(item(listingId, 1)))
+                .getStatusCode().is2xxSuccessful()).isTrue();
+        jdbc.update("UPDATE products SET status = ? WHERE id = ?", status, productId);
+
+        ResponseEntity<Map> resp = delete("/products/delete/" + productId, login("acme@it.local", "Brand123!"));
+
+        assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(resp.getBody().get("code")).isEqualTo(ErrorCode.PRODUCT_HAS_ORDERS.name());
+        assertThat((String) resp.getBody().get("message"))
+                .contains("already been ordered")
+                .doesNotContain("ARCHIVED");
         assertThat(productCount(productId)).isEqualTo(1);
     }
 
