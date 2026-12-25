@@ -5,6 +5,7 @@ import com.enunas.backend.product.EconomicOperators;
 import com.enunas.backend.product.Product;
 import com.enunas.backend.user.User;
 import jakarta.persistence.*;
+import org.hibernate.annotations.DynamicUpdate;
 import lombok.*;
 import org.springframework.util.StringUtils;
 
@@ -15,6 +16,8 @@ import java.util.Collections;
 import java.util.List;
 
 @Entity
+// Writes only changed columns: a profile save beside the admin's suspension must not write the old status back.
+@DynamicUpdate
 @Table(name = "brand_partners")
 @Getter
 @Setter

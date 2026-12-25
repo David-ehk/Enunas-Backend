@@ -229,6 +229,30 @@ class SuspendedBrandEditIntegrationTest extends AbstractDiscountIntegrationTest 
     }
 
     @Test
+    void adminCanStillRemoveWhatASuspendedBrandSells() {
+        long code = ((Number) createBrandDiscount(brand, Map.of("code", "ACME10", "percent", 0.10))
+                .getBody().get("id")).longValue();
+        long video = idOf("INSERT INTO product_videos (product_id, storage_key) "
+                + "VALUES (?, 'products/1/videos/a.mp4') RETURNING id", product);
+        jdbc.update("DELETE FROM listings WHERE id = ?", listing);
+        setBrand("suspend");
+
+        assertOk(PUT, "/admin/discounts/" + code, admin, Map.of("active", false));
+        assertThat(jdbc.queryForObject("SELECT active FROM discount_codes WHERE id = ?", Boolean.class, code)).isFalse();
+        assertThat(call(DELETE, "/admin/products/" + product + "/videos/" + video, admin, null)
+                .getStatusCode().value()).isEqualTo(204);
+        assertThat(call(DELETE, "/admin/products/" + product, admin, null).getStatusCode().value()).isEqualTo(204);
+        assertThat(productRepository.existsById(product)).isFalse();
+    }
+
+    /** Only a suspension closes the shop content; a brand still waiting for approval keeps its rights. */
+    @Test
+    void waitingBrand_canEdit() {
+        jdbc.update("UPDATE brand_partners SET status = 'PENDING_REVIEW' WHERE id = ?", acme.brand().getId());
+        assertOk(PUT, "/products/update/" + product, brand, Map.of("name", "Renamed"));
+    }
+
+    @Test
     void reactivatedBrand_canEditAgain() {
         setBrand("suspend");
         assertRefused(PUT, "/products/update/" + product, Map.of("name", "Renamed"));
@@ -270,6 +294,24 @@ class SuspendedBrandEditIntegrationTest extends AbstractDiscountIntegrationTest 
 
         assertThat(resp.getStatusCode().value()).as("%s", resp.getBody()).isEqualTo(403);
         assertThat(resp.getBody().get("message")).isEqualTo("You do not own this discount code");
+        assertThat(shopContent()).isEqualTo(before);
+    }
+
+    @Test
+    void foreignSizeChartOfSuspendedBrand_isNotFound() {
+        long chart = ((Number) call(POST, "/brandpartner/size-charts", brand, sizeChart("Tops"))
+                .getBody().get("id")).longValue();
+        seedBrand("Other", "other", "0.15");
+        String otherToken = login("other@it.local", "Brand123!");
+        setBrand("suspend");
+        List<String> before = shopContent();
+
+        for (HttpMethod method : List.of(PUT, DELETE)) {
+            ResponseEntity<Map> resp = call(method, "/brandpartner/size-charts/" + chart, otherToken,
+                    method == PUT ? sizeChart("Mine now") : null);
+            assertThat(resp.getStatusCode().value()).as("%s: %s", method, resp.getBody()).isEqualTo(404);
+            assertThat(resp.getBody().get("message")).isEqualTo("No size chart found with id: " + chart);
+        }
         assertThat(shopContent()).isEqualTo(before);
     }
 

@@ -5,15 +5,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
-import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.http.HttpMethod.PATCH;
@@ -23,8 +19,6 @@ import static org.springframework.http.HttpMethod.PUT;
 /** Hiding or rejecting a product is the admin's verdict: the brand cannot leave it, by any route. */
 @SuppressWarnings("rawtypes")
 class ModerationStatusIntegrationTest extends AbstractDiscountIntegrationTest {
-
-    @Autowired private TransactionTemplate transactionTemplate;
 
     private String admin;
     private String brand;
@@ -88,26 +82,14 @@ class ModerationStatusIntegrationTest extends AbstractDiscountIntegrationTest {
     @ParameterizedTest
     @CsvSource({"name, Renamed, 200", "status, INACTIVE, 409"})
     void hideDuringABrandUpdate_staysHidden(String field, String value, int expected) throws Exception {
-        CompletableFuture<ResponseEntity<Map>> update = transactionTemplate.execute(tx -> {
-            jdbc.update("UPDATE products SET status = 'SUSPENDED' WHERE id = ?", product);
-            var running = CompletableFuture.supplyAsync(() -> brandUpdate(Map.of(field, value)));
-            awaitBlockedRequest();
-            return running;
-        });
+        ResponseEntity<Map> resp = requestDuringUpdate("UPDATE products SET status = 'SUSPENDED' WHERE id = ?",
+                product, () -> brandUpdate(Map.of(field, value)));
 
-        assertThat(update.get(30, TimeUnit.SECONDS).getStatusCode().value()).isEqualTo(expected);
+        assertThat(resp.getStatusCode().value()).as("%s", resp.getBody()).isEqualTo(expected);
         assertThat(status()).isEqualTo("SUSPENDED");
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────────────────────
-
-    private void awaitBlockedRequest() {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
-        while (jdbc.queryForObject("SELECT count(*) FROM pg_locks WHERE NOT granted", Long.class) == 0) {
-            assertThat(System.nanoTime()).as("the brand's request never waited").isLessThan(deadline);
-            Thread.onSpinWait();
-        }
-    }
 
     private void moderate(String action) {
         assertOk(call(POST, "/admin/products/" + product + "/" + action, admin, Map.of()));

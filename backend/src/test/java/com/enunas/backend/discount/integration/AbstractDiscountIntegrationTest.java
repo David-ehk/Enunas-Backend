@@ -58,6 +58,7 @@ public abstract class AbstractDiscountIntegrationTest {
 
     @Autowired protected TestRestTemplate rest;
     @Autowired protected JdbcTemplate jdbc;
+    @Autowired private org.springframework.transaction.support.TransactionTemplate transactionTemplate;
     @Autowired protected BCryptPasswordEncoder passwordEncoder;
 
     @Autowired protected UserRepository userRepository;
@@ -261,6 +262,24 @@ public abstract class AbstractDiscountIntegrationTest {
     }
 
     // ===== DB assertion accessors =====
+
+    /**
+     * Two writers at once: {@code request} starts while {@code update} on the row {@code id} is written
+     * but not committed, and the commit follows only when the request waits for that row.
+     */
+    protected <T> T requestDuringUpdate(String update, long id, java.util.function.Supplier<T> request) throws Exception {
+        java.util.concurrent.CompletableFuture<T> running = transactionTemplate.execute(tx -> {
+            jdbc.update(update, id);
+            var started = java.util.concurrent.CompletableFuture.supplyAsync(request);
+            long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(20);
+            while (jdbc.queryForObject("SELECT count(*) FROM pg_locks WHERE NOT granted", Long.class) == 0) {
+                assertThat(System.nanoTime()).as("the request never waited for the row").isLessThan(deadline);
+                Thread.onSpinWait();
+            }
+            return started;
+        });
+        return running.get(30, java.util.concurrent.TimeUnit.SECONDS);
+    }
 
     protected long orderId(org.springframework.http.ResponseEntity<Map> resp) {
         return ((Number) resp.getBody().get("id")).longValue();
