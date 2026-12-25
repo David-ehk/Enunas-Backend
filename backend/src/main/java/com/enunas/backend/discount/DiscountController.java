@@ -1,7 +1,9 @@
 package com.enunas.backend.discount;
 
+import com.enunas.backend.discount.dto.ApproveDiscountDto;
 import com.enunas.backend.discount.dto.CreateDiscountDto;
 import com.enunas.backend.discount.dto.DiscountResponseDto;
+import com.enunas.backend.discount.dto.RejectDiscountDto;
 import com.enunas.backend.discount.dto.UpdateDiscountDto;
 import com.enunas.backend.user.User;
 import jakarta.validation.Valid;
@@ -16,7 +18,8 @@ import java.util.List;
 
 /**
  * Discount-code endpoints. Routing keeps the two audiences apart:
- *  - {@code /admin/discounts} — ROLE_ADMIN, mints marketplace-wide ADMIN codes.
+ *  - {@code /admin/discounts} — ROLE_ADMIN, mints marketplace-wide ADMIN codes and approves,
+ *    rejects or blocks BRAND codes.
  *  - {@code /brand/discounts}  — ROLE_BRAND_PARTNER, mints BRAND codes scoped to the caller's
  *    own brand. The type is fixed by the endpoint and never read from the body.
  */
@@ -49,6 +52,28 @@ public class DiscountController {
             @PathVariable Long id,
             @Valid @RequestBody UpdateDiscountDto dto) {
         return ResponseEntity.ok(discountService.updateAsAdmin(id, dto));
+    }
+
+    @PostMapping("/admin/discounts/{id}/approve")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<DiscountResponseDto> approve(
+            @PathVariable Long id,
+            @Valid @RequestBody ApproveDiscountDto dto) {
+        return ResponseEntity.ok(discountService.approve(id, dto.version()));
+    }
+
+    @PostMapping("/admin/discounts/{id}/reject")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<DiscountResponseDto> reject(
+            @PathVariable Long id,
+            @Valid @RequestBody RejectDiscountDto dto) {
+        return ResponseEntity.ok(discountService.reject(id, dto.version(), dto.reason()));
+    }
+
+    @PostMapping("/admin/discounts/{id}/block")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<DiscountResponseDto> block(@PathVariable Long id) {
+        return ResponseEntity.ok(discountService.block(id));
     }
 
     // ===== Brand partner (own codes only) =====

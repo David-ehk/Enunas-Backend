@@ -24,6 +24,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 class DiscountApprovalIntegrationTest extends AbstractDiscountIntegrationTest {
 
     private static final String BLOCKED_TEXT = "Dieser Code wurde von Enunas gesperrt. Du kannst ihn nicht ändern.";
+    private static final String STALE_TEXT = "Der Code wurde inzwischen geändert. Bitte prüfe ihn noch einmal.";
+    private static final String WRONG_STEP_TEXT = "Das geht im jetzigen Zustand des Codes nicht.";
 
     @Autowired private TransactionTemplate tx;
 
@@ -250,7 +252,190 @@ class DiscountApprovalIntegrationTest extends AbstractDiscountIntegrationTest {
         assertThat(resp.getBody().get("approvalStatus")).isEqualTo("APPROVED");
     }
 
+    // ===== the decision of the admin =====
+
+    @ParameterizedTest
+    @ValueSource(strings = {"WAITING", "REJECTED", "BLOCKED"})
+    void approve_makesTheCodeWork(String from) {
+        long id = code(from, from.equals("REJECTED") ? "Zu viel" : null);
+
+        ResponseEntity<Map> approved = decide(admin(), id, "approve", Map.of("version", version(id)));
+
+        assertThat(approved.getStatusCode().value()).as("%s", approved.getBody()).isEqualTo(200);
+        assertThat(approved.getBody().get("approvalStatus")).isEqualTo("APPROVED");
+        assertThat(approved.getBody().get("rejectionReason")).isNull();
+        assertThat(((Number) approved.getBody().get("version")).longValue()).isEqualTo(version(id));
+        assertThat(order("ACME10").getStatusCode().value()).isEqualTo(201);
+    }
+
+    @Test
+    void reject_storesTheReason_andTheBrandSeesIt() {
+        long id = code("WAITING", null);
+
+        ResponseEntity<Map> rejected = decide(admin(), id, "reject",
+                Map.of("version", version(id), "reason", "Bitte höchstens 10 %"));
+
+        assertThat(rejected.getStatusCode().value()).as("%s", rejected.getBody()).isEqualTo(200);
+        Map seenByTheBrand = rest.exchange("/brand/discounts", HttpMethod.GET,
+                new HttpEntity<>(auth(brand)), Map[].class).getBody()[0];
+        assertThat(seenByTheBrand.get("approvalStatus")).isEqualTo("REJECTED");
+        assertThat(seenByTheBrand.get("rejectionReason")).isEqualTo("Bitte höchstens 10 %");
+        assertRefused(order("ACME10"), "Discount code is not active");
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "approve | {}",
+            "reject  | {\"version\":0}",
+            "reject  | {\"version\":0,\"reason\":\"  \"}",
+            "reject  | {\"version\":0,\"reason\":\"<b>nein</b>\"}",
+            "reject  | {\"reason\":\"Zu viel\"}"})
+    void incompleteDecision_is400(String decision, String json) {
+        long id = code("WAITING", null);
+
+        assertThat(decide(admin(), id, decision, JsonMapper.shared().readValue(json, Map.class))
+                .getStatusCode().value()).isEqualTo(400);
+        assertThat(row(id).get("approval_status")).isEqualTo("WAITING");
+    }
+
+    @Test
+    void decision_afterTheBrandChangedTheCode_isRefused() {
+        long id = code("WAITING", null);
+        long seen = version(id);
+        updated(id, "{\"percent\":0.15}");
+        String admin = admin();
+
+        assertRefused(decide(admin, id, "approve", Map.of("version", seen)), STALE_TEXT);
+        assertRefused(decide(admin, id, "reject", Map.of("version", seen, "reason", "Zu viel")), STALE_TEXT);
+
+        assertThat(row(id).get("approval_status")).isEqualTo("WAITING");
+    }
+
+    @Test
+    void approve_isNotStaleWhenOnlyTheUseCountChanged() {
+        long id = code("BLOCKED", null);
+        jdbc.update("UPDATE discount_codes SET used_count = 1 WHERE id = ?", id);
+        long seen = version(id);
+        assertThat(tx.<Integer>execute(s -> discountCodeRepository.releaseUsage(id))).isEqualTo(1);
+
+        assertThat(decide(admin(), id, "approve", Map.of("version", seen)).getStatusCode().value()).isEqualTo(200);
+    }
+
+    @Test
+    void approveTwice_secondIsRefused() {
+        long id = code("WAITING", null);
+        String admin = admin();
+        assertThat(decide(admin, id, "approve", Map.of("version", version(id))).getStatusCode().value()).isEqualTo(200);
+
+        assertRefused(decide(admin, id, "approve", Map.of("version", version(id))), WRONG_STEP_TEXT);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"APPROVED", "REJECTED", "BLOCKED"})
+    void reject_onlyAWaitingCode(String from) {
+        long id = code(from, null);
+
+        assertRefused(decide(admin(), id, "reject", Map.of("version", version(id), "reason", "Zu viel")), WRONG_STEP_TEXT);
+        assertThat(row(id).get("approval_status")).isEqualTo(from);
+    }
+
+    @Test
+    void blockedCode_staysOffUntilTheAdminApproves() {
+        long id = code("APPROVED", null);
+        String admin = admin();
+
+        ResponseEntity<Map> blocked = decide(admin, id, "block", null);
+        assertThat(blocked.getStatusCode().value()).as("%s", blocked.getBody()).isEqualTo(200);
+        assertThat(blocked.getBody().get("approvalStatus")).isEqualTo("BLOCKED");
+        assertThat(blocked.getBody().get("active")).isEqualTo(true);
+        assertRefused(update(id, "{\"active\":true}"), BLOCKED_TEXT);
+        assertRefused(order("ACME10"), "Discount code is not active");
+
+        assertThat(decide(admin, id, "approve", Map.of("version", version(id))).getStatusCode().value()).isEqualTo(200);
+        assertThat(order("ACME10").getStatusCode().value()).isEqualTo(201);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"WAITING", "REJECTED", "BLOCKED"})
+    void block_worksInEveryState_andDropsTheReason(String from) {
+        long id = code(from, from.equals("REJECTED") ? "Zu viel" : null);
+
+        assertThat(decide(admin(), id, "block", null).getStatusCode().value()).isEqualTo(200);
+
+        assertThat(row(id).get("approval_status")).isEqualTo("BLOCKED");
+        assertThat(row(id).get("rejection_reason")).isNull();
+    }
+
+    @Test
+    void adminCode_hasNoApproval() {
+        String admin = admin();
+        long id = adminCode(admin);
+        Map<String, Object> before = row(id);
+
+        assertRefused(decide(admin, id, "approve", Map.of("version", version(id))), WRONG_STEP_TEXT);
+        assertRefused(decide(admin, id, "reject", Map.of("version", version(id), "reason", "Zu viel")), WRONG_STEP_TEXT);
+        assertRefused(decide(admin, id, "block", null), WRONG_STEP_TEXT);
+
+        assertThat(row(id)).isEqualTo(before);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{\"active\":true}", "{\"percent\":0.05}"})
+    void adminCannotEditABrandCode(String change) {
+        long id = code("APPROVED", null);
+        Map<String, Object> before = row(id);
+
+        assertRefused(put("/admin/discounts/" + id, admin(), change),
+                "Marken-Codes werden freigegeben, abgelehnt oder gesperrt, nicht bearbeitet.");
+
+        assertThat(row(id)).isEqualTo(before);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"approve", "reject", "block"})
+    void onlyTheAdminDecides(String decision) {
+        long id = code("WAITING", null);
+        Map<String, Object> body = switch (decision) {
+            case "approve" -> Map.of("version", version(id));
+            case "reject" -> Map.of("version", version(id), "reason", "Zu viel");
+            default -> null;
+        };
+
+        assertThat(decide(brand, id, decision, body).getStatusCode().value()).isEqualTo(403);
+        assertThat(decide(customer, id, decision, body).getStatusCode().value()).isEqualTo(403);
+        assertThat(rest.exchange("/admin/discounts/" + id + "/" + decision, HttpMethod.POST,
+                new HttpEntity<>(body), Map.class).getStatusCode().value()).isEqualTo(401);
+        assertThat(row(id).get("approval_status")).isEqualTo("WAITING");
+    }
+
     // ===== two at once =====
+
+    @Test
+    void approveWhileTheBrandRaisesTheOffer_isRefused() throws Exception {
+        long id = code("WAITING", null);
+        long seen = version(id);
+        String admin = admin();
+
+        ResponseEntity<Map> resp = requestDuringUpdate(
+                "UPDATE discount_codes SET percent = 0.15, version = version + 1 WHERE id = ?", id,
+                () -> decide(admin, id, "approve", Map.of("version", seen)));
+
+        assertRefused(resp, STALE_TEXT);
+        assertThat(row(id).get("approval_status")).isEqualTo("WAITING");
+    }
+
+    @Test
+    void blockDuringACheckout_losesNoUse() throws Exception {
+        long id = code("APPROVED", null);
+        String admin = admin();
+
+        ResponseEntity<Map> resp = requestDuringUpdate(
+                "UPDATE discount_codes SET used_count = used_count + 1 WHERE id = ?", id,
+                () -> decide(admin, id, "block", null));
+
+        assertThat(resp.getStatusCode().value()).as("%s", resp.getBody()).isEqualTo(200);
+        assertThat(usedCount("ACME10")).isEqualTo(1);
+    }
 
     @ParameterizedTest
     @CsvSource({"/brand/discounts/, BRAND", "/admin/discounts/, ADMIN"})
@@ -286,6 +471,16 @@ class DiscountApprovalIntegrationTest extends AbstractDiscountIntegrationTest {
     private String admin() {
         seedUser("admin@it.local", "Admin123!", Role.ADMIN);
         return login("admin@it.local", "Admin123!");
+    }
+
+    private long adminCode(String admin) {
+        return ((Number) createAdminDiscount(admin, Map.of("code", "WELCOME10", "percent", 0.10))
+                .getBody().get("id")).longValue();
+    }
+
+    private ResponseEntity<Map> decide(String token, long id, String decision, Map<?, ?> body) {
+        return rest.exchange("/admin/discounts/" + id + "/" + decision, HttpMethod.POST,
+                new HttpEntity<>(body, auth(token)), Map.class);
     }
 
     /** ACME10 with 10 percent and no limits. The decision itself comes from the admin, so it is set by hand here. */

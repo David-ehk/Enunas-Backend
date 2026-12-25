@@ -35,6 +35,7 @@ import java.util.List;
 public class DiscountService {
 
     private static final BigDecimal TWO = BigDecimal.valueOf(2);
+    private static final String WRONG_STEP = "Das geht im jetzigen Zustand des Codes nicht.";
 
     private final DiscountCodeRepository discountCodeRepository;
     private final BrandPartnerService brandPartnerService;
@@ -61,7 +62,64 @@ public class DiscountService {
     @Transactional
     public DiscountResponseDto updateAsAdmin(Long id, UpdateDiscountDto dto) {
         DiscountCode code = findByIdForUpdate(id);
+        if (code.getType() == DiscountType.BRAND) {
+            throw new IllegalStateException(
+                    "Marken-Codes werden freigegeben, abgelehnt oder gesperrt, nicht bearbeitet.");
+        }
         applyUpdates(code, dto);
+        return DiscountResponseDto.from(discountCodeRepository.saveAndFlush(code));
+    }
+
+    // ===== Admin decision on a brand code =====
+
+    /** Also lifts a block. {@code seenVersion} is the version of the offer the admin has looked at. */
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional
+    public DiscountResponseDto approve(Long id, Long seenVersion) {
+        DiscountCode code = findForDecision(id, seenVersion);
+        if (code.getApproval() == DiscountApproval.APPROVED) {
+            throw new IllegalStateException(WRONG_STEP);
+        }
+        return decide(code, DiscountApproval.APPROVED, null);
+    }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional
+    public DiscountResponseDto reject(Long id, Long seenVersion, String reason) {
+        DiscountCode code = findForDecision(id, seenVersion);
+        if (code.getApproval() != DiscountApproval.WAITING) {
+            throw new IllegalStateException(WRONG_STEP);
+        }
+        return decide(code, DiscountApproval.REJECTED, reason);
+    }
+
+    /** Needs no version: a block is right whatever the brand has changed meanwhile. */
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional
+    public DiscountResponseDto block(Long id) {
+        return decide(findBrandCodeForUpdate(id), DiscountApproval.BLOCKED, null);
+    }
+
+    private DiscountCode findForDecision(Long id, Long seenVersion) {
+        DiscountCode code = findBrandCodeForUpdate(id);
+        if (!code.getVersion().equals(seenVersion)) {
+            throw new IllegalStateException("Der Code wurde inzwischen geändert. Bitte prüfe ihn noch einmal.");
+        }
+        return code;
+    }
+
+    /** An admin code is always approved, so there is nothing to decide. */
+    private DiscountCode findBrandCodeForUpdate(Long id) {
+        DiscountCode code = findByIdForUpdate(id);
+        if (code.getType() != DiscountType.BRAND) {
+            throw new IllegalStateException(WRONG_STEP);
+        }
+        return code;
+    }
+
+    private DiscountResponseDto decide(DiscountCode code, DiscountApproval approval, String reason) {
+        code.setApproval(approval);
+        code.setRejectionReason(reason);
         return DiscountResponseDto.from(discountCodeRepository.saveAndFlush(code));
     }
 

@@ -237,8 +237,8 @@ class SuspendedBrandEditIntegrationTest extends AbstractDiscountIntegrationTest 
         jdbc.update("DELETE FROM listings WHERE id = ?", listing);
         setBrand("suspend");
 
-        assertOk(PUT, "/admin/discounts/" + code, admin, Map.of("active", false));
-        assertThat(jdbc.queryForObject("SELECT active FROM discount_codes WHERE id = ?", Boolean.class, code)).isFalse();
+        assertOk(POST, "/admin/discounts/" + code + "/block", admin, null);
+        assertThat(jdbc.queryForObject("SELECT approval_status FROM discount_codes WHERE id = ?", String.class, code)).isEqualTo("BLOCKED");
         assertThat(call(DELETE, "/admin/products/" + product + "/videos/" + video, admin, null)
                 .getStatusCode().value()).isEqualTo(204);
         assertThat(call(DELETE, "/admin/products/" + product, admin, null).getStatusCode().value()).isEqualTo(204);
