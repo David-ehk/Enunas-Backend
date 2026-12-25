@@ -269,7 +269,7 @@ public class BrandPartnerService {
         if (dto.getAddressStreet() != null) brand.setAddressStreet(dto.getAddressStreet());
         if (dto.getAddressPostalCode() != null) brand.setAddressPostalCode(dto.getAddressPostalCode());
         if (dto.getAddressCity() != null) brand.setAddressCity(dto.getAddressCity());
-        if (dto.getAddressCountry() != null) brand.setAddressCountry(dto.getAddressCountry());
+        if (dto.getAddressCountry() != null) applyAddressCountry(brand, dto.getAddressCountry());
 
         // Returns destination. Logistics only — deliberately NOT routed through applyMasterData,
         // because `domestic` must stay derived from addressCountry: a warehouse in another country
@@ -354,15 +354,20 @@ public class BrandPartnerService {
     private void applyMasterData(BrandPartner brand, String legalName, String addressStreet,
                                  String addressPostalCode, String addressCity, String addressCountry,
                                  String vatId, String taxNumber) {
-        String normalizedCountry = normalizeCountry(addressCountry);
         brand.setLegalName(legalName);
         brand.setAddressStreet(addressStreet);
         brand.setAddressPostalCode(addressPostalCode);
         brand.setAddressCity(addressCity);
-        brand.setAddressCountry(normalizedCountry);
-        brand.setDomestic("DE".equals(normalizedCountry)); // derived — single source of truth
+        applyAddressCountry(brand, addressCountry);
         brand.setVatId(vatId);
         brand.setTaxNumber(taxNumber);
+    }
+
+    /** The only place that sets {@code domestic}: always together with the country it is derived from. */
+    private void applyAddressCountry(BrandPartner brand, String addressCountry) {
+        String normalizedCountry = normalizeCountry(addressCountry);
+        brand.setAddressCountry(normalizedCountry);
+        brand.setDomestic("DE".equals(normalizedCountry));
     }
 
     /** ISO 3166-1 alpha-2 normalization, shared by the §22f and returns-address paths. */

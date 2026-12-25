@@ -5,6 +5,8 @@ import com.enunas.backend.brandpartner.brandpayoutprofile.BrandPayoutProfile;
 import com.enunas.backend.brandpartner.brandpayoutprofile.BrandPayoutProfileRepository;
 import com.enunas.backend.user.EmailService;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -252,6 +254,32 @@ class Vat22fComplianceTest extends AbstractDiscountIntegrationTest {
         assertThat(patchBrand(admin, bid, toDe).getBody().get("domestic")).isEqualTo(true);
     }
 
+    /** The brand's own profile save follows the same rule as the admin's; it decides the commission VAT. */
+    @ParameterizedTest
+    @CsvSource({"DE, true, at, AT, false", "AT, false, de, DE, true"})
+    void brandUpdate_changingCountry_derivesDomestic(
+            String before, boolean domesticBefore, String sent, String after, boolean domesticAfter) {
+        BrandFixture a = seedBrand("BrandA", "brand-a", "0.18");
+        jdbc.update("UPDATE brand_partners SET address_country = ?, domestic = ?, address_city = 'Berlin' WHERE id = ?",
+                before, domesticBefore, a.brand().getId());
+
+        patchMe(Map.of("addressCountry", sent));
+
+        assertThat(countryRow(a)).containsEntry("address_country", after).containsEntry("domestic", domesticAfter)
+                .containsEntry("address_city", "Berlin");
+    }
+
+    @Test
+    void brandUpdate_changingReturnCountry_leavesDomesticAlone() {
+        BrandFixture a = seedBrand("BrandA", "brand-a", "0.18");
+        jdbc.update("UPDATE brand_partners SET address_country = 'DE', domestic = true WHERE id = ?", a.brand().getId());
+
+        patchMe(Map.of("returnCountry", "AT"));
+
+        assertThat(countryRow(a)).containsEntry("address_country", "DE").containsEntry("domestic", true)
+                .containsEntry("return_country", "AT");
+    }
+
     @Test
     void e2e_commissionVat_domesticDE19Percent_foreignFRreverseCharge() {
         seedAdmin();
@@ -286,6 +314,17 @@ class Vat22fComplianceTest extends AbstractDiscountIntegrationTest {
     }
 
     // ===== helpers =====
+
+    private void patchMe(Map<String, String> body) {
+        var resp = rest.exchange("/brandpartner/me", HttpMethod.PATCH,
+                new HttpEntity<>(body, auth(login("brand-a@it.local", "Brand123!"))), Map.class);
+        assertThat(resp.getStatusCode().value()).as("%s", resp.getBody()).isEqualTo(200);
+    }
+
+    private Map<String, Object> countryRow(BrandFixture brand) {
+        return jdbc.queryForMap("SELECT address_country, domestic, address_city, return_country "
+                + "FROM brand_partners WHERE id = ?", brand.brand().getId());
+    }
 
     private Map<String, Object> masterData() {
         Map<String, Object> body = new HashMap<>();
