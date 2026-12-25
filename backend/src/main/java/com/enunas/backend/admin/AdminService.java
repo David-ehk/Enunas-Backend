@@ -250,7 +250,7 @@ public class AdminService {
     /** One mail to the brand listing its incomplete products, 14-day deadline (Berlin). */
     @Transactional
     public void sendSafetyReminder(Long brandId) {
-        BrandPartner brand = findBrand(brandId);
+        BrandPartner brand = lockBrand(brandId);
         List<SafetyIncompleteProductDto> incomplete = safetyIncompleteProducts().stream()
                 .filter(d -> brandId.equals(d.brandId())).toList();
         if (incomplete.isEmpty()) {
