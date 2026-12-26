@@ -175,6 +175,13 @@ class EmailTemplatesTest {
     }
 
     @Test
+    void accountErased_namesNoFixedYears() {
+        // The periods differ by document and have been changed by law, so the mail names the rule, not a number.
+        assertThat(PlainText.of(templates.render("account-erased", Map.of())))
+                .contains("solange das Gesetz es verlangt (§ 147 AO, § 257 HGB)").doesNotContain("zehn Jahre");
+    }
+
+    @Test
     void longWordsWrapInBodyText() {
         // A one-word brand name wider than a phone would otherwise widen the whole mail.
         String wraps = "<p [^>]*word-break:break-word[^>]*>";

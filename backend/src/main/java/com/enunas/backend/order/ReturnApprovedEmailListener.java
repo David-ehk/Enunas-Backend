@@ -27,10 +27,10 @@ public class ReturnApprovedEmailListener {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onReturnApproved(ReturnApprovedEvent event) {
         try {
-            String brand = event.brandName() != null ? event.brandName() : "dem Verkäufer";
+            String brand = event.brandName() != null ? event.brandName() : "der Marke";
             emailService.sendHtmlEmail(
                     event.buyerEmail(),
-                    "Rückgabe an " + brand + " für Bestellung " + event.orderNumber() + " genehmigt",
+                    "Rücksendeadresse von " + brand + " für Bestellung " + event.orderNumber(),
                     templates.render("return-approved", Map.of(
                             "orderNumber", event.orderNumber(),
                             "brand", brand,

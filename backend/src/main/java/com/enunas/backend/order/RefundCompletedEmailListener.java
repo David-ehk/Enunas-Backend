@@ -27,7 +27,7 @@ public class RefundCompletedEmailListener {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onRefundCompleted(RefundCompletedEvent event) {
         try {
-            String brand = event.brandName() != null ? event.brandName() : "dem Verkäufer";
+            String brand = event.brandName() != null ? event.brandName() : "der Marke";
             String amount = EmailTemplates.money(event.refundAmount(), event.currency());
             emailService.sendHtmlEmail(
                     event.buyerEmail(),
