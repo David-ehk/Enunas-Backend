@@ -47,7 +47,6 @@ enunas:
   platform:
     commission-rate: 0.18
   payout:
-    hold-days: 7
     release-cron: "0 0 2 * * ?"
   shipping:
     default-rate: 4.99

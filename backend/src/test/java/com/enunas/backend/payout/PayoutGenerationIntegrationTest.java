@@ -24,7 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /** At most one open payout per brand and type (audit P2). Every brand here has sold 50.00: 41.00 + 4.90 for it. */
 class PayoutGenerationIntegrationTest extends AbstractDiscountIntegrationTest {
 
-    @Autowired PayoutGenerationScheduler weeklyJob;
+    @Autowired PayoutGenerationScheduler monthlyJob;
     @Autowired TransactionTemplate tx;
     @Autowired BrandShippingProfileRepository brandShippingProfileRepository;
 
@@ -63,11 +63,11 @@ class PayoutGenerationIntegrationTest extends AbstractDiscountIntegrationTest {
     }
 
     @Test
-    void weeklyJob_goesOnWhenOneBrandCollides() throws Exception {
+    void monthlyJob_goesOnWhenOneBrandCollides() throws Exception {
         List<Long> brands = brandsWithBalance("brand-a", "brand-b", "brand-c");
 
         whileAnotherCallCreatesThePayoutsOf(brands.get(1), () -> {
-            weeklyJob.runWeeklyPayoutGeneration();
+            monthlyJob.runPayoutGeneration();
             return null;
         });
 

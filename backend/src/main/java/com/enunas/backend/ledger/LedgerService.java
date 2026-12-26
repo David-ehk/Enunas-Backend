@@ -39,7 +39,7 @@ public class LedgerService {
     @Value("${enunas.platform.commission-rate:0.18}")
     private BigDecimal globalCommissionRate;
 
-    @Value("${enunas.payout.hold-days:7}")
+    @Value("${enunas.payout.hold-days:30}")
     private int holdDays;
 
     /**
