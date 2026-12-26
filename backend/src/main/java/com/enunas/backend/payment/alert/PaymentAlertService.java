@@ -28,6 +28,13 @@ import java.util.List;
 @RequiredArgsConstructor
 public class PaymentAlertService {
 
+    /** The claim key of the automatic refund of a whole order is this plus the order number; it is sent once. */
+    public static final String AUTO_REFUND_KEY = "late-refund-";
+
+    /** German, no full stop at the end: the website adds it. */
+    private static final String UNCLEAR_REFUND = "Ergebnis unklar: Mollie hat auf die automatische Erstattung nicht "
+            + "geantwortet. Bitte zuerst in Mollie prüfen, ob das Geld schon zurückgegangen ist";
+
     private final PaymentAlertRepository alertRepository;
     private final PaymentProvider paymentProvider;
     private final LedgerService ledgerService;
@@ -40,10 +47,18 @@ public class PaymentAlertService {
      */
     public void detect(Payment payment) {
         detectFailedRefunds(payment);
+        String notRecordedYet = null;
         for (ProviderReversal reversal : paymentProvider.listReversals(payment.getTransactionId())) {
             boolean chargeback = reversal.type() == ProviderReversal.Type.CHARGEBACK;
             if (!chargeback && alertRepository.isRefundKnownToApp(reversal.reference(), reversal.claimKey())) continue;
             if (alertRepository.existsByProviderReference(reversal.reference())) continue;
+            if (reversal.claimKey() != null && reversal.claimKey().startsWith(AUTO_REFUND_KEY)) {
+                if (alertRepository.existsByProviderReference(payment.getTransactionId())) continue;   // shown as unclear
+                if (payment.getPaidAt().isAfter(LocalDateTime.now().minusMinutes(10))) {
+                    notRecordedYet = reversal.claimKey();
+                    continue;
+                }
+            }
 
             Booking booking = chargeback ? bookChargeback(payment.getOrder(), reversal) : null;
             alertRepository.save(PaymentAlert.builder()
@@ -58,6 +73,11 @@ public class PaymentAlertService {
             log.error("EXTERNAL_REVERSAL: {} {} of {} on payment {} — {}; an admin has to handle it",
                     reversal.type(), reversal.reference(), reversal.amount(), payment.getTransactionId(),
                     booking == null ? "not booked, brand balance unchanged" : booking.describe());
+        }
+        // The automatic refund exists, but its answer may still be on the way. Mollie redelivers, and by
+        // then the refund is stored, alerted, or really unknown.
+        if (notRecordedYet != null) {
+            throw new IllegalStateException("automatic refund " + notRecordedYet + " is not recorded yet");
         }
     }
 
@@ -117,8 +137,28 @@ public class PaymentAlertService {
      * when no refund exists.
      */
     public void refundFailed(Order order, String reference, BigDecimal amount) {
+        saveRefundAlert(order, reference, amount, null);
+    }
+
+    /**
+     * After a refund without an answer: the id of the refund with this claim key if Mollie has it. Otherwise,
+     * also when Mollie does not answer, alerts the admin that the result is unclear and returns null.
+     */
+    public String findRefundOrAlert(Order order, Payment payment, String claimKey) {
+        try {
+            for (ProviderReversal reversal : paymentProvider.listReversals(payment.getTransactionId())) {
+                if (claimKey.equals(reversal.claimKey())) return reversal.reference();
+            }
+        } catch (RuntimeException e) {
+            log.error("REFUND_CHECK_FAILED: payment {}: {}", payment.getTransactionId(), e.getMessage());
+        }
+        saveRefundAlert(order, payment.getTransactionId(), payment.getAmount(), UNCLEAR_REFUND);
+        return null;
+    }
+
+    private void saveRefundAlert(Order order, String reference, BigDecimal amount, String note) {
         alertRepository.save(PaymentAlert.builder().order(order).type(PaymentAlert.Type.ITEM_REFUND_FAILED)
-                .providerReference(reference).amount(amount).detectedAt(LocalDateTime.now()).build());
+                .providerReference(reference).amount(amount).detectedAt(LocalDateTime.now()).bookingNote(note).build());
     }
 
     /**

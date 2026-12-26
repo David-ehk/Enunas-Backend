@@ -16,6 +16,7 @@ import com.enunas.backend.order.dto.ShippingProblemDto;
 import com.enunas.backend.order.dto.ShippingSnapshotDto;
 import com.enunas.backend.order.dto.UploadReturnLabelDto;
 import com.enunas.backend.exception.PaymentException;
+import com.enunas.backend.exception.PaymentRejectedException;
 import com.enunas.backend.media.storage.MediaUrlResolver;
 import com.enunas.backend.payment.Payment;
 import com.enunas.backend.payment.PaymentProvider;
@@ -664,19 +665,8 @@ public class OrderService {
             return;
         }
 
-        String refundId;
-        try {
-            refundId = paymentProvider.refundPayment(new RefundCommand(
-                    payment.getTransactionId(),
-                    payment.getAmount(),
-                    "Automatic refund: payment received for cancelled order " + order.getOrderNumber(),
-                    "late-refund-" + order.getOrderNumber())).refundId();
-        } catch (Exception e) {
-            log.error("REFUND_REQUIRED: order {} — automatic refund of payment {} FAILED, refund manually in Mollie: {}",
-                    order.getOrderNumber(), payment.getTransactionId(), e.getMessage());
-            paymentAlertService.refundFailed(order, payment.getTransactionId(), payment.getAmount());
-            return;
-        }
+        String refundId = sendAutomaticRefund(order, payment);
+        if (refundId == null) return;
 
         try {
             transactionTemplate.executeWithoutResult(status -> {
@@ -701,6 +691,32 @@ public class OrderService {
 
         log.info("Webhook: order {} — captured payment {} refunded automatically (refund {})",
                 order.getOrderNumber(), payment.getTransactionId(), refundId);
+    }
+
+    /** The refund id, also when only Mollie's answer was lost. Null: the admin was alerted. */
+    private String sendAutomaticRefund(Order order, Payment payment) {
+        String claimKey = PaymentAlertService.AUTO_REFUND_KEY + order.getOrderNumber();
+        try {
+            String refundId = paymentProvider.refundPayment(new RefundCommand(
+                    payment.getTransactionId(),
+                    payment.getAmount(),
+                    "Automatic refund: payment received for cancelled order " + order.getOrderNumber(),
+                    claimKey,
+                    Map.of("claimKey", claimKey))).refundId();
+            if (refundId == null || refundId.isBlank()) {
+                throw new PaymentException("the provider returned no refund id");
+            }
+            return refundId;
+        } catch (PaymentRejectedException e) {
+            log.error("REFUND_REQUIRED: order {} — automatic refund of payment {} FAILED, refund manually in Mollie: {}",
+                    order.getOrderNumber(), payment.getTransactionId(), e.getMessage());
+            paymentAlertService.refundFailed(order, payment.getTransactionId(), payment.getAmount());
+            return null;
+        } catch (Exception e) {
+            log.error("REFUND_REQUIRED: order {} — outcome of the automatic refund of payment {} is unknown, asking Mollie: {}",
+                    order.getOrderNumber(), payment.getTransactionId(), e.getMessage());
+            return paymentAlertService.findRefundOrAlert(order, payment, claimKey);
+        }
     }
 
     /**

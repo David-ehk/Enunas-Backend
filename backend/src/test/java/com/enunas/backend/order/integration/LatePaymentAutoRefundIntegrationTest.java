@@ -1,12 +1,18 @@
 package com.enunas.backend.order.integration;
 
 import com.enunas.backend.discount.integration.AbstractDiscountIntegrationTest;
+import com.enunas.backend.exception.PaymentException;
+import com.enunas.backend.exception.PaymentRejectedException;
 import com.enunas.backend.order.OrderExpiryService;
 import com.enunas.backend.payment.PaymentProvider;
 import com.enunas.backend.payment.RefundCommand;
+import com.enunas.backend.payment.RefundResult;
 import com.enunas.backend.payment.RefundStatusResult;
 import com.enunas.backend.user.EmailService;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
@@ -14,7 +20,9 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -23,6 +31,9 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doCallRealMethod;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -122,6 +133,124 @@ class LatePaymentAutoRefundIntegrationTest extends AbstractDiscountIntegrationTe
         assertOneFailedRefundAlert(oid, (String) paymentRow(oid).get("transaction_id"));
     }
 
+    /** Mollie took the refund, only its answer was lost: the money is back, so nothing may look failed. */
+    @Test
+    void lostAnswer_refundIsThere_isRecordedWithoutAnyAlert() {
+        long oid = placeExpiredOrder();
+        List<String> made = refundWorksButTheAnswerIsLost();
+
+        confirmPaid(oid);
+        webhook(oid);
+
+        assertThat(jdbc.queryForList("SELECT * FROM payment_alerts WHERE order_id = ?", oid)).isEmpty();
+        Map<String, Object> order = orderRow(oid);
+        assertThat(order.get("refund_transaction_id")).isEqualTo(made.get(0));
+        assertThat((String) order.get("cancellation_note")).contains("AUTO_REFUNDED").doesNotContain("REFUND_REQUIRED");
+        assertThat(paymentRow(oid).get("status")).isEqualTo("REFUNDED");
+        verify(paymentProvider, times(1)).refundPayment(any(RefundCommand.class));
+    }
+
+    @Test
+    void lostAnswer_noRefundOfOursThere_isOneUnclearAlert() {
+        long oid = placeExpiredOrder();
+        String tx = (String) paymentRow(oid).get("transaction_id");
+        doThrow(new PaymentException("read timed out")).when(paymentProvider).refundPayment(any());
+
+        confirmPaid(oid);
+        webhook(oid);
+
+        assertOneFailedRefundAlert(oid, tx);
+        assertThat(alertNote(oid)).isEqualTo(UNCLEAR);
+        verify(paymentProvider, times(1)).refundPayment(any(RefundCommand.class));
+    }
+
+    /** The refund exists, but Mollie answers the check too late: the later webhook must not add a second alert. */
+    @Test
+    void lostAnswer_mollieDoesNotAnswerTheCheck_isOneUnclearAlert() {
+        long oid = placeExpiredOrder();
+        String tx = (String) paymentRow(oid).get("transaction_id");
+        refundWorksButTheAnswerIsLost();
+        doThrow(new PaymentException("read timed out")).when(paymentProvider).listReversals(anyString());
+        mockPaymentStore.markPaid(tx);
+        assertThat(rest.postForEntity("/webhooks/mollie?id=" + tx, null, Void.class).getStatusCode().value())
+                .isEqualTo(500); // the reversal check got no answer either, Mollie redelivers
+
+        doCallRealMethod().when(paymentProvider).listReversals(anyString());
+        webhook(oid);
+
+        assertOneFailedRefundAlert(oid, tx);
+        assertThat(alertNote(oid)).isEqualTo(UNCLEAR);
+        verify(paymentProvider, times(1)).refundPayment(any(RefundCommand.class));
+    }
+
+    /** Mollie announces the refund while the app still waits for the answer that never comes. */
+    @Test
+    void lostAnswer_webhookDuringTheRefund_isNoAlert() {
+        long oid = placeExpiredOrder();
+        String tx = (String) paymentRow(oid).get("transaction_id");
+        doAnswer(call -> {
+            call.callRealMethod();
+            rest.postForEntity("/webhooks/mollie?id=" + tx, null, Void.class);
+            throw new PaymentException("read timed out");
+        }).when(paymentProvider).refundPayment(any());
+
+        confirmPaid(oid);
+        webhook(oid); // Mollie redelivers
+
+        assertThat(jdbc.queryForList("SELECT * FROM payment_alerts WHERE order_id = ?", oid)).isEmpty();
+        assertThat(paymentRow(oid).get("status")).isEqualTo("REFUNDED");
+        verify(paymentProvider, times(1)).refundPayment(any(RefundCommand.class));
+    }
+
+    /** An answer without a refund id proves nothing, so it counts like no answer. */
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = " ")
+    void answerWithoutRefundId_isOneUnclearAlert(String refundId) {
+        long oid = placeExpiredOrder();
+        doReturn(new RefundResult(refundId)).when(paymentProvider).refundPayment(any());
+
+        confirmPaid(oid);
+
+        assertOneFailedRefundAlert(oid, (String) paymentRow(oid).get("transaction_id"));
+        assertThat(alertNote(oid)).isEqualTo(UNCLEAR);
+        assertThat(paymentRow(oid).get("status")).isEqualTo("PAID");
+    }
+
+    /** Only our own refund waits for its answer, a chargeback of the same payment is shown at once. */
+    @Test
+    void chargebackWhileTheRefundIsInFlight_isShownWithoutWaiting() {
+        long oid = placeExpiredOrder();
+        String tx = (String) paymentRow(oid).get("transaction_id");
+        List<Map<String, Object>> duringTheRefund = new ArrayList<>();
+        doAnswer(call -> {
+            Object made = call.callRealMethod();
+            mockPaymentStore.addChargeback(tx, "chb_1", new BigDecimal("10.00"));
+            assertThat(rest.postForEntity("/webhooks/mollie?id=" + tx, null, Void.class).getStatusCode().value())
+                    .isEqualTo(500); // Mollie redelivers for the refund
+            duringTheRefund.addAll(jdbc.queryForList("SELECT * FROM payment_alerts WHERE order_id = ?", oid));
+            return made;
+        }).when(paymentProvider).refundPayment(any());
+
+        confirmPaid(oid);
+
+        assertThat(duringTheRefund).singleElement()
+                .satisfies(alert -> assertThat(alert).containsEntry("provider_reference", "chb_1"));
+    }
+
+    @Test
+    void rejectedRefund_isOneFailedAlertWithoutTheUnclearNote() {
+        long oid = placeExpiredOrder();
+        doThrow(new PaymentRejectedException("amount too high", null)).when(paymentProvider).refundPayment(any());
+
+        confirmPaid(oid);
+        webhook(oid);
+
+        assertOneFailedRefundAlert(oid, (String) paymentRow(oid).get("transaction_id"));
+        assertThat(alertNote(oid)).isNull();
+        verify(paymentProvider, times(1)).refundPayment(any(RefundCommand.class));
+    }
+
     @Test
     @SuppressWarnings("rawtypes")
     void paidAt_distinguishesPaidThenCancelledFromNeverPaid() {
@@ -154,6 +283,22 @@ class LatePaymentAutoRefundIntegrationTest extends AbstractDiscountIntegrationTe
     }
 
     // ===== helpers =====
+
+    private static final String UNCLEAR = "Ergebnis unklar: Mollie hat auf die automatische Erstattung nicht "
+            + "geantwortet. Bitte zuerst in Mollie prüfen, ob das Geld schon zurückgegangen ist";
+
+    private String alertNote(long oid) {
+        return jdbc.queryForObject("SELECT booking_note FROM payment_alerts WHERE order_id = ?", String.class, oid);
+    }
+
+    private List<String> refundWorksButTheAnswerIsLost() {
+        List<String> made = new ArrayList<>();
+        doAnswer(call -> {
+            made.add(((RefundResult) call.callRealMethod()).refundId());
+            throw new PaymentException("read timed out");
+        }).when(paymentProvider).refundPayment(any());
+        return made;
+    }
 
     private void webhook(long oid) {
         assertThat(rest.postForEntity("/webhooks/mollie?id=" + paymentRow(oid).get("transaction_id"), null, Void.class)

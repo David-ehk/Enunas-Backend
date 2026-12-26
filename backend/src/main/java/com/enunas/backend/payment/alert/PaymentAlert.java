@@ -56,7 +56,7 @@ public class PaymentAlert {
     @Column(name = "booking_status", length = 30)
     private BookingStatus bookingStatus;
 
-    /** Detail for a FAILED booking. */
+    /** Detail for a FAILED booking, or for an ITEM_REFUND_FAILED whose result is unclear. */
     @Column(name = "booking_note", length = 500)
     private String bookingNote;
 }
