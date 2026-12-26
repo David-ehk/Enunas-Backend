@@ -75,6 +75,14 @@ class WithdrawalLookupIntegrationTest extends AbstractReturnRefundIntegrationTes
     }
 
     @Test
+    void lookup_returnsTheNameOfTheOrder() {
+        Fixture f = paidTwoBrandOrder(null);
+        ResponseEntity<Map> r = lookup("198.51.100.9", numberOf(f.orderId()), "customer@it.local");
+
+        assertThat(r.getBody().get("customerName")).isEqualTo("John Doe");
+    }
+
+    @Test
     void deliveredThirtyDaysAgo_deadlinePassed() {
         ReturnFixture f = deliveredOrder(null);
         jdbc.update("UPDATE orders SET delivered_at = now() - interval '30 days' WHERE id = ?", f.orderId());

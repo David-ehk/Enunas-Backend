@@ -6,11 +6,15 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.core.retry.RetryPolicy;
+import org.springframework.core.retry.RetryTemplate;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
+import java.time.Duration;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
@@ -40,6 +44,9 @@ public class EmailService {
     // domain verification, which is worse than refusing to start.
     @Value("${enunas.mail.from-address}")
     private String fromEmail;
+
+    @Value("${enunas.mail.retry-delay}")
+    private Duration retryDelay;
 
     // verificationCode/code are server-generated 6-digit strings (see BrandPartnerService /
     // AuthenticationService) — never user input; the renderer HTML-escapes them regardless.
@@ -101,6 +108,29 @@ public class EmailService {
             log.error("❌ Failed to send plain text email to {}: {}", to, e.getMessage());
             throw new RuntimeException("Failed to send email", e);
         }
+    }
+
+    /**
+     * Sends in the background and tries again for some minutes, so a short mail outage does not swallow
+     * the mail. Call it from another bean: a call with {@code this.} would not be asynchronous.
+     */
+    @Async
+    public void sendPlainTextEmailReliably(String type, String reference, String to, String subject, String content) {
+        retry(type, reference, () -> sendPlainTextEmail(to, subject, content));
+    }
+
+    private void retry(String type, String reference, Runnable send) {
+        try {
+            new RetryTemplate(retryPolicy(retryDelay)).invoke(send);
+        } catch (Exception e) {
+            // EMAIL_DELIVERY_FAILURE — stable marker for a log-based alert.
+            log.error("EMAIL_DELIVERY_FAILURE type={} order={} reason={}", type, reference, e.getMessage());
+        }
+    }
+
+    static RetryPolicy retryPolicy(Duration firstDelay) {
+        return RetryPolicy.builder().maxRetries(5).delay(firstDelay).multiplier(3)
+                .maxDelay(Duration.ofMinutes(3)).build();
     }
 
     public void sendPasswordResetEmail(String to, String code) {

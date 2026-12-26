@@ -64,6 +64,21 @@ class UnavailableProductCheckoutIntegrationTest extends AbstractReturnRefundInte
         assertThat(jdbc.queryForObject("SELECT count(*) FROM orders", Long.class)).isZero();
     }
 
+    /** Every line is checked, not only the first one. */
+    @Test
+    void listingInAnotherCurrency_cannotBeOrdered_whenTheEuroLineComesFirst() {
+        BrandFixture a = seedBrand("BrandA", "brand-a", "0.18");
+        long forint = seedListing(a.brand(), a.user(), "10.00", 5);
+        long euro = seedListing(a.brand(), a.user(), "1000.00", 5);
+        jdbc.update("UPDATE listings SET currency = 'HUF' WHERE id = ?", forint);
+        String customer = customer();
+        List<Map<String, Object>> cart = List.of(item(euro, 1), item(forint, 1));
+
+        assertRefused(preview(customer, cart), "Listing " + forint + " is no longer available");
+        assertRefused(postOrder(customer, null, cart), "Listing " + forint + " is no longer available");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM orders", Long.class)).isZero();
+    }
+
     /** The date answers come first: an item that is only not on sale yet must not be called gone. */
     @Test
     void dateChecks_keepTheirOwnAnswer_alsoWhileTheBrandIsSuspended() {

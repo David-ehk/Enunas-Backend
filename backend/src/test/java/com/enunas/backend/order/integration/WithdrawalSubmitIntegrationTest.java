@@ -12,6 +12,7 @@ import org.springframework.test.context.TestPropertySource;
 import java.sql.Timestamp;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -30,12 +31,17 @@ import static org.mockito.Mockito.verify;
 class WithdrawalSubmitIntegrationTest extends AbstractReturnRefundIntegrationTest {
 
     private ResponseEntity<Map> submit(String ip, long orderId, List<Long> itemIds) {
+        return submit(ip, orderId, itemIds, null);
+    }
+
+    private ResponseEntity<Map> submit(String ip, long orderId, List<Long> itemIds, String note) {
         HttpHeaders h = new HttpHeaders();
         h.set("X-Forwarded-For", ip);
         h.setContentType(MediaType.APPLICATION_JSON);
-        return rest.exchange("/public/withdrawals", HttpMethod.POST, new HttpEntity<>(
-                Map.of("orderNumber", numberOf(orderId), "email", "customer@it.local", "itemIds", itemIds), h),
-                Map.class);
+        Map<String, Object> body = new HashMap<>(
+                Map.of("orderNumber", numberOf(orderId), "email", "customer@it.local", "itemIds", itemIds));
+        if (note != null) body.put("note", note);
+        return rest.exchange("/public/withdrawals", HttpMethod.POST, new HttpEntity<>(body, h), Map.class);
     }
 
     private String numberOf(long orderId) {
@@ -55,6 +61,8 @@ class WithdrawalSubmitIntegrationTest extends AbstractReturnRefundIntegrationTes
     private List<String> sentSubjects() {
         ArgumentCaptor<String> subject = ArgumentCaptor.forClass(String.class);
         verify(emailService, atLeastOnce()).sendPlainTextEmail(anyString(), subject.capture(), anyString());
+        verify(emailService, atLeastOnce()).sendPlainTextEmailReliably(
+                anyString(), anyString(), anyString(), subject.capture(), anyString());
         return subject.getAllValues();
     }
 
@@ -62,6 +70,8 @@ class WithdrawalSubmitIntegrationTest extends AbstractReturnRefundIntegrationTes
         ArgumentCaptor<String> subject = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
         verify(emailService, atLeastOnce()).sendPlainTextEmail(anyString(), subject.capture(), body.capture());
+        verify(emailService, atLeastOnce()).sendPlainTextEmailReliably(
+                anyString(), anyString(), anyString(), subject.capture(), body.capture());
         for (int i = 0; i < subject.getAllValues().size(); i++) {
             if (subject.getAllValues().get(i).startsWith(prefix)) return body.getAllValues().get(i);
         }
@@ -90,6 +100,104 @@ class WithdrawalSubmitIntegrationTest extends AbstractReturnRefundIntegrationTes
                 "Widerruf eingegangen: Bestellung " + numberOf(f.orderId()));
         assertThat(bodyOfSubjectStartingWith("Nicht versenden")).contains("Sendungsnummer");
         assertThat(bodyOfSubjectStartingWith("Widerruf eingegangen")).contains("Erstatten");
+    }
+
+    @Test
+    void receipt_isComplete() {
+        ReturnFixture f = deliveredOrder(null);
+        jdbc.update("UPDATE brand_partners SET return_recipient = 'Lager A', return_street = 'Lagerweg 2', "
+                + "return_postal_code = '20095', return_city = 'Hamburg', return_country = 'DE' WHERE id = ?", f.brandAId());
+        jdbc.update("UPDATE brand_partners SET address_street = 'Hofstr. 5', address_postal_code = '10117', "
+                + "address_city = 'Berlin' WHERE id = ?", f.brandBId());
+
+        assertThat(submit("203.0.113.30", f.orderId(), List.of(f.a1(), f.b1()), "Zu groß & zu weit")
+                .getStatusCode().value()).isEqualTo(201);
+
+        Timestamp receivedAt = jdbc.queryForObject(
+                "SELECT received_at FROM withdrawal_declaration WHERE order_id = ?", Timestamp.class, f.orderId());
+        String berlin = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm 'Uhr'")
+                .format(receivedAt.toInstant().atZone(ZoneId.of("Europe/Berlin")));
+        ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
+        verify(emailService).sendPlainTextEmailReliably(eq("withdrawal-customer"), eq(numberOf(f.orderId())),
+                eq("customer@it.local"), eq("Eingangsbestätigung deines Widerrufs"), body.capture());
+        assertThat(body.getValue()).isEqualTo("""
+                Wir haben deinen Widerruf zu Bestellung %s am %s erhalten.
+
+                Name: John Doe
+                E-Mail: customer@it.local
+
+                Betroffene Artikel:
+
+                BrandA
+                - %s (Black, M) × 2
+                Rücksendeadresse:
+                Lager A
+                Lagerweg 2
+                20095 Hamburg
+                DE
+
+                BrandB
+                - %s (Black, M) × 1
+                Rücksendeadresse:
+                Hofstr. 5
+                10117 Berlin
+
+                Deine Anmerkung:
+                Zu groß & zu weit""".formatted(numberOf(f.orderId()), berlin, productName(f.a1()), productName(f.b1())))
+                .doesNotContain(productName(f.a2()));
+    }
+
+    private static final String NOTE_WITH_ANGLE_BRACKETS =
+            "Größe < M & <b>zu weit</b> <script>alert(1)</script>";
+
+    @Test
+    void noteWithAngleBrackets_isStoredAndSentUnchanged() {
+        ReturnFixture f = deliveredOrder(null);
+
+        assertThat(submit("203.0.113.33", f.orderId(), List.of(f.a1()), NOTE_WITH_ANGLE_BRACKETS)
+                .getStatusCode().value()).isEqualTo(201);
+
+        assertThat(jdbc.queryForList("SELECT note FROM withdrawal_declaration WHERE order_id = ?",
+                String.class, f.orderId())).containsExactly(NOTE_WITH_ANGLE_BRACKETS);
+        assertThat(bodyOfSubjectStartingWith("Eingangsbestätigung"))
+                .endsWith("\n\nDeine Anmerkung:\n" + NOTE_WITH_ANGLE_BRACKETS);
+    }
+
+    @Test
+    void adminList_returnsNoteWithAngleBracketsUnchanged_asJson() {
+        ReturnFixture f = deliveredOrder(null);
+        submit("203.0.113.34", f.orderId(), List.of(f.a1()), NOTE_WITH_ANGLE_BRACKETS);
+
+        ResponseEntity<Map> r = rest.exchange("/admin/withdrawals", HttpMethod.GET,
+                new HttpEntity<>(null, auth(f.adminToken())), Map.class);
+
+        assertThat(r.getHeaders().getContentType().isCompatibleWith(MediaType.APPLICATION_JSON)).isTrue();
+        assertThat((List<Map>) r.getBody().get("content")).extracting(m -> m.get("note"))
+                .containsExactly(NOTE_WITH_ANGLE_BRACKETS);
+    }
+
+    @Test
+    void brandWithoutAddress_namesInfoMail() {
+        ReturnFixture f = deliveredOrder(null);
+        jdbc.update("UPDATE brand_partners SET address_country = 'DE' WHERE id = ?", f.brandAId());
+
+        submit("203.0.113.31", f.orderId(), List.of(f.a1()));
+
+        assertThat(bodyOfSubjectStartingWith("Eingangsbestätigung")).endsWith("Rücksendeadresse:\n"
+                + "Bitte schreib uns an info@enunas.com. Wir nennen dir die Rücksendeadresse.");
+    }
+
+    @Test
+    void notShipped_namesNoAddress() {
+        Fixture f = paidTwoBrandOrder(null);
+        jdbc.update("UPDATE brand_partners SET return_street = 'Lagerweg 2', return_postal_code = '20095', "
+                + "return_city = 'Hamburg'");
+
+        submit("203.0.113.32", f.orderId(), List.of(f.a1()));
+
+        assertThat(bodyOfSubjectStartingWith("Eingangsbestätigung"))
+                .contains("Noch nicht versendet, wir fragen bei der Marke nach.")
+                .doesNotContain("Lagerweg", "Rücksendeadresse");
     }
 
     @Test
