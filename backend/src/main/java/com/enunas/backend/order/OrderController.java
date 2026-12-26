@@ -1,5 +1,6 @@
 package com.enunas.backend.order;
 
+import com.enunas.backend.common.SortFields;
 import com.enunas.backend.order.dto.CreateOrderDto;
 import com.enunas.backend.order.dto.OrderPreviewResponseDto;
 import com.enunas.backend.order.dto.OrderResponseDto;
@@ -47,7 +48,7 @@ public class OrderController {
     public Page<OrderResponseDto> getMyOrders(
             @PageableDefault(size = 10, sort = "createdAt") Pageable pageable,
             @AuthenticationPrincipal User buyer) {
-        return orderService.getMyOrders(buyer, pageable);
+        return orderService.getMyOrders(buyer, SortFields.only(SortFields.ORDER, pageable));
     }
 
     @GetMapping("/{orderId}")

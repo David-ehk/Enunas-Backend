@@ -1,5 +1,6 @@
 package com.enunas.backend.product.productlisting;
 
+import com.enunas.backend.common.SortFields;
 import com.enunas.backend.product.productlisting.dto.CreateListingDto;
 import com.enunas.backend.product.productlisting.dto.ListingResponseDto;
 import com.enunas.backend.product.productlisting.dto.UpdateListingDto;
@@ -57,7 +58,8 @@ public class ProductListingController {
     public ResponseEntity<Page<ListingResponseDto>> getListingsByRegion(
             @RequestParam(required = false) String region,
             @PageableDefault(size = 20) Pageable pageable) {
-        return ResponseEntity.ok(productListingService.getActiveListingsByRegion(region, pageable));
+        return ResponseEntity.ok(productListingService.getActiveListingsByRegion(
+                region, SortFields.only(SortFields.LISTING, pageable)));
     }
 
     @PutMapping("/products/{productId}/listings/{listingId}")

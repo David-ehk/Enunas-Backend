@@ -17,6 +17,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 
 /**
@@ -319,5 +320,67 @@ class BrandShipmentIsolationIntegrationTest extends AbstractDiscountIntegrationT
                 "SELECT COUNT(*) FROM order_shipments WHERE order_id = ? AND status = 'SHIPPED'",
                 Long.class, o.orderId());
         assertThat(shippedRows).isEqualTo(2);
+    }
+
+    // ===== A problem report reaches the Enunas team =====
+
+    @Test
+    void problemReport_mailsTheTeam_withOrderBrandAndText() {
+        TwoBrandOrder o = placeTwoBrandOrder();
+        String number = jdbc.queryForObject("SELECT order_number FROM orders WHERE id = ?", String.class, o.orderId());
+
+        reportProblem(o.tokenB(), o.orderId(), "Karton & Ware nass");
+
+        ArgumentCaptor<String> subject = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
+        verify(emailService).sendPlainTextEmail(eq("seed-admin@test.local"), subject.capture(), body.capture());
+        assertThat(subject.getValue()).contains(number);
+        assertThat(body.getValue()).contains(number, "Beta", "Karton & Ware nass");
+    }
+
+    @Test
+    void problemReport_isStored_whenTheMailFails() {
+        TwoBrandOrder o = placeTwoBrandOrder();
+        doThrow(new RuntimeException("SMTP down")).when(emailService)
+                .sendPlainTextEmail(anyString(), anyString(), anyString());
+
+        assertThat(reportProblem(o.tokenB(), o.orderId(), "Lost in warehouse").getStatusCode().value()).isEqualTo(200);
+
+        verify(emailService).sendPlainTextEmail(anyString(), anyString(), anyString());
+        assertThat(jdbc.queryForObject("SELECT problem_description FROM order_shipments WHERE order_id = ?",
+                String.class, o.orderId())).isEqualTo("Lost in warehouse");
+    }
+
+    @Test
+    void problemText_isShownToTheAdmin_andNeverToTheCustomer() {
+        TwoBrandOrder o = placeTwoBrandOrder();
+        reportProblem(o.tokenB(), o.orderId(), "Lost in warehouse");
+
+        List<Map<String, Object>> asAdmin = (List<Map<String, Object>>) rest.exchange("/admin/orders/" + o.orderId(),
+                HttpMethod.GET, new HttpEntity<>(auth(o.adminToken())), Map.class).getBody().get("shipments");
+        assertThat(asAdmin).hasSize(1);
+        assertThat(asAdmin.get(0)).containsEntry("brandName", "Beta")
+                .containsEntry("problemDescription", "Lost in warehouse");
+        assertThat(asAdmin.get(0).get("problemReportedAt")).isNotNull();
+
+        String customerToken = login("customer@it.local", "Customer123!");
+        for (String path : List.of("/orders/me", "/orders/" + o.orderId())) {
+            ResponseEntity<String> asCustomer = rest.exchange(path, HttpMethod.GET,
+                    new HttpEntity<>(auth(customerToken)), String.class);
+            assertThat(asCustomer.getStatusCode().value()).isEqualTo(200);
+            assertThat(asCustomer.getBody()).as(path).contains("shipments")
+                    .doesNotContain("Lost in warehouse")
+                    .doesNotContainPattern("\"problemReportedAt\":\"");
+        }
+    }
+
+    @Test
+    void brandCanStillShip_afterReportingAProblem() {
+        TwoBrandOrder o = placeTwoBrandOrder();
+        reportProblem(o.tokenB(), o.orderId(), "Lost in warehouse");
+
+        assertThat(ship(o.tokenB(), o.orderId(), "TRACK-B").getStatusCode().value()).isEqualTo(200);
+
+        assertThat(orderStatus(o.orderId())).isEqualTo("PARTIALLY_SHIPPED");
     }
 }

@@ -10,7 +10,7 @@ import java.time.LocalDateTime;
 /** One brand's shipment progress on an order. A multi-brand order carries several of these — see
  *  {@link com.enunas.backend.order.OrderShipment}. */
 @Getter
-@Builder
+@Builder(toBuilder = true)
 public class OrderShipmentDto {
 
     /** The brand whose parcel this is. Null only for a row whose brand FK failed to resolve. */
@@ -29,7 +29,7 @@ public class OrderShipmentDto {
     /** When this brand dispatched. Never null while {@link #status} is SHIPPED (V29 check constraint). */
     private LocalDateTime shippedAt;
 
-    /** Max 1000 chars, per the column. Set together with PROBLEM. */
+    /** The brand's own words to the Enunas team; admin and that brand only. Set together with PROBLEM. */
     private String problemDescription;
 
     private LocalDateTime problemReportedAt;
@@ -47,6 +47,11 @@ public class OrderShipmentDto {
                 .brandName(brandName)
                 .status(ShipmentStatus.AWAITING_SHIPMENT)
                 .build();
+    }
+
+    /** For the customer, who must not read what a brand reported to the Enunas team. */
+    public OrderShipmentDto withoutProblem() {
+        return toBuilder().problemDescription(null).problemReportedAt(null).build();
     }
 
     /** Maps a persisted row. Never called with null — see the call sites in OrderService, which
