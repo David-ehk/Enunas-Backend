@@ -202,6 +202,50 @@ class LatePaymentAutoRefundIntegrationTest extends AbstractDiscountIntegrationTe
         verify(paymentProvider, times(1)).refundPayment(any(RefundCommand.class));
     }
 
+    /** The server died between Mollie's refund and our record: after 10 minutes nothing will record it any more. */
+    @Test
+    void refundNeverRecorded_isOneAlertAfterTenMinutes() {
+        long oid = placeExpiredOrder();
+        String tx = (String) paymentRow(oid).get("transaction_id");
+        List<String> made = new ArrayList<>();
+        doAnswer(call -> {
+            made.add(((RefundResult) call.callRealMethod()).refundId());
+            throw new Error("server died");
+        }).when(paymentProvider).refundPayment(any());
+        mockPaymentStore.markPaid(tx);
+        rest.postForEntity("/webhooks/mollie?id=" + tx, null, Void.class);
+        assertThat(rest.postForEntity("/webhooks/mollie?id=" + tx, null, Void.class).getStatusCode().value())
+                .as("may still be recorded").isEqualTo(500);
+        assertThat(jdbc.queryForList("SELECT * FROM payment_alerts WHERE order_id = ?", oid)).isEmpty();
+
+        jdbc.update("UPDATE payments SET paid_at = paid_at - interval '11 minutes' WHERE order_id = ?", oid);
+        webhook(oid);
+        webhook(oid);
+
+        assertThat(jdbc.queryForList("SELECT * FROM payment_alerts WHERE order_id = ?", oid)).singleElement()
+                .satisfies(alert -> {
+                    assertThat(alert).containsEntry("type", "EXTERNAL_REFUND")
+                            .containsEntry("provider_reference", made.get(0));
+                    assertThat((BigDecimal) alert.get("amount")).isEqualByComparingTo("123.99");
+                });
+    }
+
+    /** Some other refund of the payment is no proof that ours went out. */
+    @Test
+    void lostAnswer_onlyAForeignRefundThere_staysUnclear() {
+        long oid = placeExpiredOrder();
+        String tx = (String) paymentRow(oid).get("transaction_id");
+        mockPaymentStore.addExternalRefund(tx, "re_other", new BigDecimal("10.00"));
+        doThrow(new PaymentException("read timed out")).when(paymentProvider).refundPayment(any());
+
+        confirmPaid(oid);
+
+        assertThat(jdbc.queryForList("SELECT booking_note FROM payment_alerts WHERE order_id = ? "
+                + "AND type = 'ITEM_REFUND_FAILED'", String.class, oid)).containsExactly(UNCLEAR);
+        assertThat(paymentRow(oid).get("status")).isEqualTo("PAID");
+        assertThat(orderRow(oid).get("refund_transaction_id")).isNull();
+    }
+
     /** An answer without a refund id proves nothing, so it counts like no answer. */
     @ParameterizedTest
     @NullSource
