@@ -99,8 +99,9 @@ public class OrderService {
         return forCustomer(toDto(order));
     }
 
-    /** The customer view of an order: everything except admin-only return notes. */
+    /** The customer view of an order: everything except admin-only return notes and the brands' problem reports. */
     private OrderResponseDto forCustomer(OrderResponseDto dto) {
+        dto = dto.toBuilder().shipments(dto.getShipments().stream().map(OrderShipmentDto::withoutProblem).toList()).build();
         if (dto.getReturns() == null) return dto;
         return dto.toBuilder()
                 .returns(dto.getReturns().stream().map(ReturnSummaryDto::withoutOverrideReason).toList()).build();
@@ -457,6 +458,8 @@ public class OrderService {
 
         log.warn("BrandPartner {} reported a shipping problem for their items on order {}: {}",
                 brandPartner.getEmail(), order.getOrderNumber(), dto.getDescription());
+        eventPublisher.publishEvent(new ShippingProblemReportedEvent(
+                order.getOrderNumber(), brand.getBrandName(), dto.getDescription()));
         return toBrandScopedDto(saved, brandPartner, loadRelations(List.of(saved)));
     }
 
