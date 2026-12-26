@@ -38,7 +38,8 @@ public class ProductListingService {
     @Transactional
     public ListingResponseDto createListing(Long productId, CreateListingDto dto, User creator) {
         Product product = ProductEditAccess.requireEditable(productRepository, productId, creator);
-        ProductVariant variant = variantRepository.findById(dto.getVariantId())
+        // Locked, so two requests at once cannot both find the variant without a price.
+        ProductVariant variant = variantRepository.findByIdWithLock(dto.getVariantId())
                 .orElseThrow(() -> new ProductNotFoundException("Variant not found with id: " + dto.getVariantId()));
 
         if (!variant.getProduct().getId().equals(product.getId())) {
@@ -62,10 +63,30 @@ public class ProductListingService {
             setPricePair(productListing, dto.getDiscountPrice(), dto.getPriceInputMode(), true);
             requireSaleBelowPrice(productListing);
         }
+        requireNoOtherPriceInWindow(productListing);
 
         ProductListing saved = productListingRepository.save(productListing);
         recordPrice(saved);
         return ListingResponseDto.from(saved);
+    }
+
+    /**
+     * A variant has one price at a time: the shop takes whichever listing it finds first, whatever its
+     * region. Prices for separate time windows are fine, and one that has ended is out of the way. A
+     * switched-off listing counts, because it can be switched back on.
+     */
+    private void requireNoOtherPriceInWindow(ProductListing listing) {
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime from = listing.getAvailableFrom() == null || listing.getAvailableFrom().isBefore(now)
+                ? now : listing.getAvailableFrom();
+        LocalDateTime until = listing.getAvailableUntil();
+        boolean taken = productListingRepository.findByVariantId(listing.getVariant().getId()).stream()
+                .anyMatch(other -> (other.getAvailableUntil() == null || other.getAvailableUntil().isAfter(from))
+                        && (until == null || other.getAvailableFrom() == null || other.getAvailableFrom().isBefore(until)));
+        if (taken) {
+            throw new IllegalStateException("Für diese Variante gibt es schon einen Preis. "
+                    + "Bitte ändere den vorhandenen Preis, statt einen zweiten anzulegen.");
+        }
     }
 
     /**
