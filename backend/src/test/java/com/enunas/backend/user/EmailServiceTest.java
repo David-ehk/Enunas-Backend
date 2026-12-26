@@ -7,8 +7,11 @@ import jakarta.mail.internet.MimeMessage;
 import org.junit.jupiter.api.Test;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.util.backoff.BackOffExecution;
 
+import java.time.Duration;
 import java.util.Map;
+import java.util.stream.LongStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -50,6 +53,14 @@ class EmailServiceTest {
                 Viele Grüße
                 Dein Enunas Team
                 """);
+    }
+
+    @Test
+    void retriesForSomeMinutes() {
+        BackOffExecution waits = EmailService.retryPolicy(Duration.ofSeconds(10)).getBackOff().start();
+
+        assertThat(LongStream.generate(waits::nextBackOff).limit(6))
+                .containsExactly(10_000L, 30_000L, 90_000L, 180_000L, 180_000L, BackOffExecution.STOP);
     }
 
     /** The first part of that type, searched through the nested multiparts; null when there is none. */

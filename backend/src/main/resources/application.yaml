@@ -45,6 +45,13 @@ spring:
         # round trips the same data takes, never which rows are returned.
         default_batch_fetch_size: 50
 
+  task:
+    execution:
+      # A mail that is being sent in the background may finish before the server stops.
+      shutdown:
+        await-termination: true
+        await-termination-period: 30s
+
   servlet:
     multipart:
       # Spring's default is 1MB. Only the size-guide upload sends files through the app.
@@ -115,6 +122,8 @@ enunas:
     # verified in whatever provider MAIL_HOST points at (Resend, currently) — an unverified sender
     # domain gets silently rejected by the provider, not caught here.
     from-address: ${MAIL_FROM_ADDRESS}
+    # First wait before a failed background mail is tried again; the next waits are longer (EmailService).
+    retry-delay: 10s
   platform:
     commission-rate: 0.18
   payout:
