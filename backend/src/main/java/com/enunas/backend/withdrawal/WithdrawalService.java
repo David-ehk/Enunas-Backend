@@ -14,7 +14,9 @@ import com.enunas.backend.order.OrderItem;
 import com.enunas.backend.order.OrderRepository;
 import com.enunas.backend.order.OrderShipmentRepository;
 import com.enunas.backend.order.OrderStatus;
+import com.enunas.backend.order.ReturnOrder;
 import com.enunas.backend.order.ReturnOrderRepository;
+import com.enunas.backend.order.ReturnStatus;
 import com.enunas.backend.payment.PaymentRepository;
 import com.enunas.backend.user.EmailNormalizer;
 import com.enunas.backend.withdrawal.WithdrawalItemDto.Reason;
@@ -33,6 +35,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
@@ -114,18 +117,26 @@ public class WithdrawalService {
     }
 
     /**
-     * The admin's one-click refund: cancels every withdrawn item that is still not shipped and not yet
-     * refunded, one cancellation per brand (refund at Mollie + ledger reversal). Not transactional itself:
-     * each cancellation commits on its own, so a failure part-way keeps the brands already refunded and a
-     * second click does the rest.
+     * The admin refunds the chosen withdrawn items: those not shipped and not yet refunded are cancelled,
+     * one cancellation per brand (refund at Mollie + ledger reversal). Not transactional itself: each
+     * cancellation commits on its own, so a failure part-way keeps the brands already refunded and the
+     * same click again does the rest.
      */
-    public WithdrawalSummaryDto refund(Long declarationId, User admin) {
+    public WithdrawalSummaryDto refund(Long declarationId, WithdrawalRefundRequestDto dto, User admin) {
         record Open(Long orderId, Map<Long, List<Long>> itemIdsByBrand) {}
         Open open = transactionTemplate.execute(s -> {
             WithdrawalDeclaration d = declaration(declarationId);
+            if (!d.getOrderItemIds().containsAll(dto.itemIds())) {
+                throw new IllegalArgumentException("Ein gewählter Artikel gehört nicht zu diesem Widerruf.");
+            }
             Order order = orderRepository.findById(d.getOrderId()).orElseThrow();
-            Set<Long> ids = itemsOf(d, order).stream().filter(WithdrawalService::refundOpen)
-                    .map(WithdrawalItemDto::itemId).collect(Collectors.toSet());
+            List<WithdrawalItemDto> chosen = itemsOf(d, order).stream()
+                    .filter(i -> dto.itemIds().contains(i.itemId()) && refundOpen(i)).toList();
+            if (!dto.withoutBrandAnswer() && !chosen.stream().allMatch(WithdrawalItemDto::notShippedConfirmed)) {
+                throw new IllegalStateException("Die Marke hat noch nicht geantwortet. Bitte bestätige, dass du "
+                        + "ohne Antwort erstatten willst"); // -> 409
+            }
+            Set<Long> ids = chosen.stream().map(WithdrawalItemDto::itemId).collect(Collectors.toSet());
             return new Open(order.getId(), order.getItems().stream().filter(i -> ids.contains(i.getId())).collect(
                     Collectors.groupingBy(OrderItem::getBrandId, Collectors.mapping(OrderItem::getId, Collectors.toList()))));
         });
@@ -194,14 +205,20 @@ public class WithdrawalService {
         Set<Long> withdrawn = declarationRepository.findWithdrawnItemIds(orderId);
         Map<Long, Integer> returned = returnOrderRepository.returnedUnits(orderId);
         boolean passed = order.isWithdrawalPeriodOver(Instant.now());
+        Map<Long, ReturnStatus> returnStatus = new HashMap<>(); // oldest first, so the newest return wins
+        for (ReturnOrder r : returnOrderRepository.findByOrder_IdOrderByIdAsc(orderId)) {
+            r.getItems().forEach(ri -> returnStatus.put(ri.getOrderItem().getId(), r.getStatus()));
+        }
 
         return order.getItems().stream().map(i -> {
-            Status status = !orderShipmentRepository.brandShipped(orderId, i.getBrandId()) ? Status.NOT_SHIPPED
+            boolean neverLeft = i.getNotShippedConfirmedAt() != null;
+            Status status = neverLeft || !orderShipmentRepository.brandShipped(orderId, i.getBrandId()) ? Status.NOT_SHIPPED
                     : order.getDeliveredAt() != null ? Status.DELIVERED : Status.SHIPPED;
             Reason reason = reasonFor(i, withdrawn, returned, passed);
             return new WithdrawalItemDto(i.getId(), i.getProductSnapshotName(), i.getBrandSnapshotName(),
                     i.getVariantSnapshotSize(), i.getVariantSnapshotColor(), i.getQuantity(), status,
-                    order.withdrawalDeadline(), reason == null, reason);
+                    order.withdrawalDeadline(), reason == null, reason, i.getBrandId(), neverLeft,
+                    returnStatus.get(i.getId()));
         }).toList();
     }
 

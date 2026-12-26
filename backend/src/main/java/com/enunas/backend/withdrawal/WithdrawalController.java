@@ -44,10 +44,12 @@ public class WithdrawalController {
         return withdrawalService.list(pageable);
     }
 
-    /** One click after the brand confirmed it did not ship: refunds the open items via Mollie. */
+    /** Refunds the chosen open items via Mollie; without the brand's answer only when the admin insists. */
     @PostMapping("/admin/withdrawals/{declarationId}/refund")
-    public WithdrawalSummaryDto refund(@PathVariable Long declarationId, @AuthenticationPrincipal User admin) {
-        return withdrawalService.refund(declarationId, admin);
+    public WithdrawalSummaryDto refund(@PathVariable Long declarationId,
+                                       @Valid @RequestBody WithdrawalRefundRequestDto dto,
+                                       @AuthenticationPrincipal User admin) {
+        return withdrawalService.refund(declarationId, dto, admin);
     }
 
     /** Controller-local so it wins over GlobalExceptionHandler's catch-all; same body shape plus {@code items}. */
