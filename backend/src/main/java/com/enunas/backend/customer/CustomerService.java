@@ -69,6 +69,12 @@ public class CustomerService {
         return customerRepository.save(customer);
     }
 
+    /** Keeps the saved addresses, but the customer has to choose one again. */
+    @Transactional
+    public void clearDefaultAddress(User user) {
+        userAddressRepository.findByUserOrderByCreatedAtDesc(user).forEach(address -> address.setDefault(false));
+    }
+
     @Transactional(readOnly = true)
     public CustomerResponseDto getMyProfile(User user) {
         Customer customer = findByUser(user);

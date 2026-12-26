@@ -177,6 +177,22 @@ public class AuthenticationService {
     }
 
     /**
+     * Customer signup never proves the email, so the password may belong to a stranger who prepared
+     * the account. Google has now proven it: only this person stays logged in. The user is managed
+     * by the transaction of the caller, so the changes are written without a save.
+     */
+    private void removeUnprovenAccess(User user) {
+        user.setPassword(null);
+        user.setPasswordResetToken(null);
+        user.setPasswordResetExpiresAt(null);
+        user.setPasswordResetAttempts(0);
+        user.endLogins();
+        customerService.clearDefaultAddress(user);
+        applicationEventPublisher.publishEvent(new PasswordRemovedEvent(user.getEmail()));
+        log.info("Google login: removed the unproven password of {}", user.getEmail());
+    }
+
+    /**
      * Resolves a verified Google identity to a {@link User}, in priority order: (1) a returning
      * Google identity (matched by provider + providerUserId — Google's stable {@code sub} claim,
      * which never changes even if the person changes their Google email) — this path trusts the
@@ -219,6 +235,9 @@ public class AuthenticationService {
                     .provider(OAuthProvider.GOOGLE)
                     .providerUserId(payload.subject())
                     .build());
+            if (user.getRole() == Role.CUSTOMER && user.getPassword() != null) {
+                removeUnprovenAccess(user);
+            }
             log.info("Google login: linked new Google identity to existing user {}", user.getEmail());
             return user;
         }

@@ -47,6 +47,7 @@ class EmailTemplatesTest {
                 Map.entry("brand-pending-approval", Map.of()),
                 Map.entry("brand-approved", Map.of()),
                 Map.entry("account-erased", Map.of()),
+                Map.entry("password-removed", Map.of()),
                 Map.entry("discount-approved", Map.of("code", "ACME10")),
                 Map.entry("discount-rejected", Map.of("code", "ACME10", "reason", "Bitte höchstens 10 %")),
                 Map.entry("brand-verified-admin", Map.of("infoHtml",
