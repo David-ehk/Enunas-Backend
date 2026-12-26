@@ -5,11 +5,14 @@ import com.enunas.backend.brandpartner.brandshippingprofile.BrandShippingProfile
 import com.enunas.backend.brandpartner.brandshippingprofile.BrandShippingProfileRepository;
 import com.enunas.backend.discount.integration.AbstractDiscountIntegrationTest;
 import com.enunas.backend.payout.dto.MarkAsPaidDto;
+import com.enunas.backend.user.EmailService;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -25,8 +28,11 @@ import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
 
 /** At most one open payout per brand and type (audit P2). Every brand here has sold 50.00: 41.00 + 4.90 for it. */
 class PayoutGenerationIntegrationTest extends AbstractDiscountIntegrationTest {
@@ -34,6 +40,7 @@ class PayoutGenerationIntegrationTest extends AbstractDiscountIntegrationTest {
     @Autowired PayoutGenerationScheduler monthlyJob;
     @Autowired PayoutService payoutService;
     @MockitoSpyBean PayoutRepository payoutRepository;
+    @MockitoBean EmailService emailService;
     @Autowired TransactionTemplate tx;
     @Autowired BrandShippingProfileRepository brandShippingProfileRepository;
 
@@ -150,6 +157,59 @@ class PayoutGenerationIntegrationTest extends AbstractDiscountIntegrationTest {
                 BigDecimal.class)).isEqualByComparingTo("4.90");
     }
 
+    @Test
+    void monthlyJob_goesOnAfterAnErrorAndMailsTheAdminWhatHappened() {
+        List<Long> brands = brandsWithBalance("brand-failing", "brand-open", "brand-no-profile", "brand-good");
+        generate(login("admin@it.local", "Admin123!"));
+        jdbc.update("DELETE FROM payouts WHERE brand_partner_id <> ?", brands.get(1));
+        jdbc.update("DELETE FROM brand_payout_profiles WHERE brand_id = ?", brands.get(2));
+
+        whilePayoutsFailFor(brands.get(0), monthlyJob::runPayoutGeneration);
+
+        assertThat(openPayouts(brands.get(0))).isEmpty();
+        assertThat(openPayouts(brands.get(3))).containsExactly("REVENUE 41.00", "SHIPPING 4.90");
+        String mail = adminMail();
+        assertThat(mail).contains("Erstellte Auszahlungen: 2").doesNotContain("brand-good", "DE89", "IBAN");
+        assertThat(mail.lines().filter(line -> line.startsWith("- "))).satisfiesExactlyInAnyOrder(
+                line -> assertThat(line).contains("brand-open").contains("offene Auszahlung"),
+                line -> assertThat(line).contains("brand-no-profile").contains("kein Auszahlungsprofil"),
+                line -> assertThat(line).contains("brand-failing"));
+        assertThat(mail.indexOf("brand-failing")).isGreaterThan(mail.indexOf("Fehler"));
+    }
+
+    @Test
+    void monthlyJob_mailsAlsoWhenNothingWasCreated() {
+        monthlyJob.runPayoutGeneration();
+
+        assertThat(adminMail()).contains("Erstellte Auszahlungen: 0");
+    }
+
+    @Test
+    void monthlyJob_survivesAMailError() {
+        long brand = brandsWithBalance("brand-a").get(0);
+        doThrow(new RuntimeException("mail server down")).when(emailService)
+                .sendPlainTextEmail(anyString(), anyString(), anyString());
+
+        monthlyJob.runPayoutGeneration();
+
+        adminMail();
+        assertThat(openPayouts(brand)).containsExactly("REVENUE 41.00", "SHIPPING 4.90");
+    }
+
+    @Test
+    void theButton_createsTheOthersAndStillReportsTheError() {
+        List<Long> brands = brandsWithBalance("brand-failing", "brand-good");
+        String admin = login("admin@it.local", "Admin123!");
+
+        whilePayoutsFailFor(brands.get(0), () -> {
+            ResponseEntity<String> response = generate(admin);
+            assertThat(response.getStatusCode().value()).isEqualTo(409);
+            assertThat(response.getBody()).contains("brand-failing").doesNotContain("DE89");
+        });
+
+        assertThat(openPayouts(brands.get(1))).containsExactly("REVENUE 41.00", "SHIPPING 4.90");
+    }
+
     // ===== Steps =====
 
     private List<Long> brandsWithBalance(String... slugs) {
@@ -237,6 +297,22 @@ class PayoutGenerationIntegrationTest extends AbstractDiscountIntegrationTest {
     private ResponseEntity<String> payoutAction(String adminToken, long payout, String action) {
         return rest.exchange("/admin/payouts/" + payout + "/" + action, HttpMethod.POST,
                 new HttpEntity<>(auth(adminToken)), String.class);
+    }
+
+    /** The database refuses every payout of {@code brand}; its error text holds the whole row with the IBAN. */
+    private void whilePayoutsFailFor(long brand, Runnable run) {
+        jdbc.execute("ALTER TABLE payouts ADD CONSTRAINT test_refused CHECK (brand_partner_id <> " + brand + ")");
+        try {
+            run.run();
+        } finally {
+            jdbc.execute("ALTER TABLE payouts DROP CONSTRAINT test_refused");
+        }
+    }
+
+    private String adminMail() {
+        ArgumentCaptor<String> text = ArgumentCaptor.forClass(String.class);
+        verify(emailService).sendPlainTextEmail(eq("seed-admin@test.local"), anyString(), text.capture());
+        return text.getValue();
     }
 
     private ResponseEntity<String> generate(String adminToken) {
