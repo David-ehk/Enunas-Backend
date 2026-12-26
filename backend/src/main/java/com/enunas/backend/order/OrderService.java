@@ -149,14 +149,41 @@ public class OrderService {
 
     /**
      * Withdrawal (Widerruf) returns: same-brand items merge into one REQUESTED return. The caller
-     * checks the window itself. Returns the distinct return numbers touched.
+     * checks the window itself. Items of a brand whose return is already past REQUESTED are skipped:
+     * they wait until that one is refunded. Returns the distinct return numbers touched.
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public List<String> requestWithdrawalReturns(Order order, List<Long> orderItemIds) {
-        return orderItemIds.stream()
+        Set<Long> waiting = order.getItems().stream()
+                .filter(i -> orderItemIds.contains(i.getId()) && hasReturnPastRequested(order.getId(), i.getBrandId()))
+                .map(OrderItem::getId).collect(Collectors.toSet());
+        if (!waiting.isEmpty()) {
+            log.info("Order {}: withdrawn items {} wait, their brand already has a return in progress",
+                    order.getOrderNumber(), waiting);
+        }
+        return orderItemIds.stream().filter(id -> !waiting.contains(id))
                 .flatMap(id -> doRequestReturn(
                         order, new ReturnRequestDto(id, null, ReturnReason.WITHDRAWAL, null), false).stream())
                 .map(ReturnOrder::getReturnNumber).distinct().toList();
+    }
+
+    private boolean hasReturnPastRequested(Long orderId, Long brandId) {
+        return returnOrderRepository
+                .findFirstByOrder_IdAndBrand_IdAndStatusNot(orderId, brandId, ReturnStatus.REFUNDED)
+                .filter(r -> r.getStatus() != ReturnStatus.REQUESTED).isPresent();
+    }
+
+    /** Opens the return for every withdrawn item that was shipped and is not fully on a return yet. */
+    void openWithdrawalReturns(Order order) {
+        Set<Long> withdrawn = withdrawalRepository.findWithdrawnItemIds(order.getId());
+        Map<Long, Integer> returned = returnOrderRepository.returnedUnits(order.getId());
+        // The unit check matters: doRequestReturn throws on a fully returned item, and after a refund
+        // that would roll back money the provider has already paid.
+        List<Long> open = order.getItems().stream()
+                .filter(i -> withdrawn.contains(i.getId()) && i.isShippable()
+                        && returned.getOrDefault(i.getId(), 0) < i.getQuantity())
+                .map(OrderItem::getId).toList();
+        if (!open.isEmpty()) requestWithdrawalReturns(order, open);
     }
 
     /** Creates or merges the brand returns for the request; returns exactly the ones it touched. */
@@ -887,6 +914,8 @@ public class OrderService {
 
         log.info("Order {} status: {} → {}", order.getOrderNumber(), current, order.getStatus());
         Order saved = orderRepository.save(order);
+
+        if (newStatus == OrderStatus.DELIVERED) openWithdrawalReturns(saved);
 
         // Record ledger entries for admin-forced payment confirmation.
         if (newStatus == OrderStatus.PAID && current == OrderStatus.PENDING) {
