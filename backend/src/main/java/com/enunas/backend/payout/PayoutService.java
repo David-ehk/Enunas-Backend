@@ -54,7 +54,8 @@ public class PayoutService {
      *
      * Brands already holding a PENDING or APPROVED payout are skipped — idempotent.
      * Each brand has its own transaction: when a parallel call creates a brand's payouts first, the unique
-     * index refuses ours, the other brands go on, and the call ends with a 409.
+     * index refuses ours and the other brands go on. A call that lost every collision and created nothing
+     * ends with a 409.
      * Brands with no payout profile are skipped with a warning.
      * Brands whose available balance is fully consumed by outstanding debt get no payout
      * (they will show in the dashboard as negative-balance warnings instead).
@@ -76,7 +77,7 @@ public class PayoutService {
         }
 
         log.info("generatePayouts: {} payout record(s) created", created.size());
-        if (collided) {
+        if (collided && created.isEmpty()) {
             throw new IllegalStateException(
                     "Die Auszahlungen werden gerade schon erstellt. Bitte die Liste neu laden.");
         }
