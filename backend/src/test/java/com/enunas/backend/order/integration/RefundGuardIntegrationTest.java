@@ -3,6 +3,7 @@ package com.enunas.backend.order.integration;
 import com.enunas.backend.exception.PaymentException;
 import com.enunas.backend.exception.PaymentRetryLaterException;
 import com.enunas.backend.payment.RefundCommand;
+import com.enunas.backend.payment.RefundStatusResult;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -36,6 +37,11 @@ class RefundGuardIntegrationTest extends AbstractReturnRefundIntegrationTest {
             + "ist. Es wurde nichts erstattet. Bitte zuerst unter „Zahlungswarnungen“ klären";
     private static final String NO_ANSWER = "Mollie konnte nicht geprüft werden. Es wurde nichts geändert und nichts "
             + "erstattet. Bitte in einigen Minuten erneut versuchen";
+    private static final String OVER_PAYMENT = "Es wurde nichts erstattet: Zusammen mit Rückbuchungen und früheren "
+            + "Erstattungen wäre es mehr, als der Kunde bezahlt hat. Ist das Paket noch nicht versendet, soll die "
+            + "Marke es stoppen";
+    private static final String WHOLE_ORDER_REFUNDED = "Es wurde nichts erstattet: Die ganze Bestellung ist schon "
+            + "erstattet. Ist ein Paket noch nicht versendet, soll die Marke es stoppen";
 
     @Test
     void dashboardRefund_webhookNotHereYet_nothingIsSent() {
@@ -224,7 +230,131 @@ class RefundGuardIntegrationTest extends AbstractReturnRefundIntegrationTest {
                 .satisfies(alert -> assertThat(alert).containsEntry("provider_reference", second));
     }
 
+    // ===== never more than the customer paid =====
+
+    @Test
+    void fullChargeback_alertClosed_noCancelIsSent() {
+        Fixture f = paidTwoBrandOrder(null);
+        closedChargeback(f.orderId(), f.adminToken(), paid(f.orderId()));
+
+        assertRefused(cancelWholeOrder(f), OVER_PAYMENT);
+        assertRefused(cancelItems(f.adminToken(), f.orderId(), List.of(f.a1())), OVER_PAYMENT);
+
+        assertSent(0);
+        assertThat(claimKeyOf(f.a1())).isNull();
+        assertThat(orderStatus(f.orderId())).isEqualTo("PAID");
+    }
+
+    /** Both reasons apply; the open alert is the one the admin can act on. */
+    @Test
+    void fullChargeback_alertOpen_adminReadsToClearTheAlert() {
+        Fixture f = paidTwoBrandOrder(null);
+        mockPaymentStore.addChargeback(transactionIdOf(f.orderId()), "chb_1", paid(f.orderId()));
+        webhook(f.orderId());
+
+        assertRefused(cancelWholeOrder(f), UNCLEAR);
+        assertRefused(cancelItems(f.adminToken(), f.orderId(), List.of(f.a1())), UNCLEAR);
+
+        assertSent(0);
+    }
+
+    @Test
+    void fullChargeback_alertClosed_noReturnRefundIsSent() {
+        ReturnFixture f = twoBrandsDelivered();
+        String a = receivedReturn(f, f.a1(), 1);
+        closedChargeback(f.orderId(), f.adminToken(), paid(f.orderId()));
+
+        assertRefused(releaseRefund(f.adminToken(), a, null), OVER_PAYMENT);
+
+        assertSent(0);
+        assertThat(returnRow(a).get("refund_claim_key")).isNull();
+    }
+
+    /** A resend is a new refund at Mollie, so it is checked like the first one. */
+    @Test
+    void fullChargeback_alertClosed_noFailedRefundIsSentAgain() {
+        ReturnFixture f = twoBrandsDelivered();
+        String a = receivedReturn(f, f.a1(), 1);
+        mockPaymentStore.forceNextRefundStatus(RefundStatusResult.Status.FAILED);
+        assertThat(releaseRefund(f.adminToken(), a, null).getStatusCode().value()).isEqualTo(200);
+        assertThat(returnRow(a).get("refund_state")).isEqualTo("FAILED");
+        closedChargeback(f.orderId(), f.adminToken(), paid(f.orderId()));
+
+        assertRefused(releaseRefund(f.adminToken(), a, null), OVER_PAYMENT);
+
+        assertSent(1);
+        assertThat(returnRow(a).get("refund_state")).isEqualTo("FAILED");
+    }
+
+    @Test
+    void smallChargeback_leavesRoomForAReturn() {
+        ReturnFixture f = twoBrandsDelivered();
+        String a = receivedReturn(f, f.a1(), 1);
+        closedChargeback(f.orderId(), f.adminToken(), new BigDecimal("20.00"));
+
+        assertThat(releaseRefund(f.adminToken(), a, null).getStatusCode().value()).isEqualTo(200);
+
+        assertThat(assertSent(1).get(0).amount()).isEqualByComparingTo("50.00");
+    }
+
+    /** The first return of 50.00 fills the payment to the cent, the second one has no room left. */
+    @Test
+    void refundUpToExactlyThePayment_isSent_theNextOneIsNot() {
+        ReturnFixture f = twoBrandsDelivered();
+        String a = receivedReturn(f, f.a1(), 1);
+        String b = receivedReturn(f, f.b1(), 1);
+        closedChargeback(f.orderId(), f.adminToken(), paid(f.orderId()).subtract(new BigDecimal("50.00")));
+
+        assertThat(releaseRefund(f.adminToken(), a, null).getStatusCode().value()).isEqualTo(200);
+        assertRefused(releaseRefund(f.adminToken(), b, null), OVER_PAYMENT);
+
+        assertThat(assertSent(1).get(0).amount()).isEqualByComparingTo("50.00");
+        assertThat(returnRow(b).get("refund_claim_key")).isNull();
+    }
+
+    /** Brand A ships while the whole order is refunded: all money is back, the order goes on. */
+    @Test
+    void wholeOrderRefundedInACancelRace_nothingMoreIsSent() {
+        Fixture f = paidTwoBrandOrder(null);
+        doAnswer(call -> {
+            assertThat(ship(f.brandAToken(), f.orderId()).getStatusCode().value()).isEqualTo(200);
+            return call.callRealMethod();
+        }).when(paymentProvider).refundPayment(any());
+        assertThat(cancelWholeOrder(f).getStatusCode().value()).isEqualTo(409);
+
+        assertThat(paymentStatus(f.orderId())).isEqualTo("REFUNDED");
+        assertRefused(cancelItems(f.adminToken(), f.orderId(), List.of(f.b1())), WHOLE_ORDER_REFUNDED);
+        assertThat(cancelWholeOrder(f).getStatusCode().value()).isEqualTo(409);
+
+        assertThat(ship(f.brandBToken(), f.orderId()).getStatusCode().value()).isEqualTo(200);
+        assertThat(adminSetStatus(f.adminToken(), f.orderId(), "DELIVERED").getStatusCode().value()).isEqualTo(200);
+        String a = receivedReturn(new ReturnFixture(f.orderId(), f.brandAId(), f.brandBId(), f.a1(), f.a2(), f.b1(),
+                f.adminToken(), f.customerToken(), f.brandAToken(), f.brandBToken()), f.a1(), 1);
+        assertRefused(releaseRefund(f.adminToken(), a, null), WHOLE_ORDER_REFUNDED);
+
+        assertSent(1);
+    }
+
     // ===== helpers =====
+
+    private BigDecimal paid(long orderId) {
+        return jdbc.queryForObject("SELECT amount FROM payments WHERE order_id = ?", BigDecimal.class, orderId);
+    }
+
+    /** The bank took this much back, and the admin has closed the alert. */
+    private void closedChargeback(long orderId, String adminToken, BigDecimal amount) {
+        mockPaymentStore.addChargeback(transactionIdOf(orderId), "chb_1", amount);
+        webhook(orderId);
+        long alertId = jdbc.queryForObject("SELECT id FROM payment_alerts WHERE provider_reference = 'chb_1'", Long.class);
+        assertThat(rest.exchange("/admin/payment-alerts/" + alertId + "/resolve", HttpMethod.POST,
+                new HttpEntity<>(Map.of("note", "gesehen"), auth(adminToken)), Map.class)
+                .getStatusCode().value()).isEqualTo(200);
+    }
+
+    private ResponseEntity<Map> cancelWholeOrder(Fixture f) {
+        return rest.exchange("/admin/orders/" + f.orderId() + "/cancel", HttpMethod.POST,
+                new HttpEntity<>(Map.of("reason", "OTHER"), auth(f.adminToken())), Map.class);
+    }
 
     private ReturnFixture twoBrandsDelivered() {
         seedCustomer();

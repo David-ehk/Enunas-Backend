@@ -973,6 +973,9 @@ public class OrderService {
             OrderStatus.PENDING, OrderStatus.PAID, OrderStatus.SHIPPING_PROBLEM,
             OrderStatus.AWAITING_ADMIN, OrderStatus.MANUAL_REVIEW);
 
+    private static final String ITEMS_ALREADY_CANCELLED =
+            "Einzelne Artikel sind schon storniert. Bitte die übrigen einzeln stornieren";
+
     private CancelPreflight validateCancellable(Long orderId) {
         Order order = findById(orderId);
         if (!CANCELLABLE.contains(order.getStatus())) {
@@ -986,6 +989,9 @@ public class OrderService {
         if (order.hasUnsettledCancellationClaim()) {
             throw new IllegalStateException("Order " + order.getOrderNumber()
                     + " has an item-level cancellation in progress — reconcile it before cancelling the whole order.");
+        }
+        if (order.getItems().stream().anyMatch(OrderItem::isCancelled)) {
+            throw new IllegalStateException(ITEMS_ALREADY_CANCELLED);
         }
         Payment payment = paymentRepository.findByOrderId(orderId).orElse(null);
         boolean wasPaid = payment != null && payment.getStatus() == PaymentStatus.PAID && payment.getPaidAt() != null;
@@ -1005,7 +1011,11 @@ public class OrderService {
             throw new IllegalStateException("Order " + order.getOrderNumber() + " is in status " + order.getStatus()
                     + " but has no captured payment — refusing to cancel; this needs a manual check.");
         }
-        if (wasPaid) paymentAlertService.assertNoUnclearMoney(orderId);
+        if (wasPaid) {
+            paymentAlertService.assertWithinPayment(order, payment, payment.getAmount().add(
+                    PaymentRefundStatus.refundedSoFar(order, returnOrderRepository.findClaimedByOrderId(orderId),
+                            r -> true, orderShippingSnapshotRepository)), BigDecimal.ZERO);
+        }
         return new CancelPreflight(order.getOrderNumber(), wasPaid,
                 wasPaid ? payment.getTransactionId() : null,
                 wasPaid ? payment.getAmount() : null);
@@ -1072,6 +1082,12 @@ public class OrderService {
                     "Reconcile the claim before retrying.",
                     "developed an item-level cancellation claim while the refund was in flight",
                     "has an item-level cancellation in progress — reconcile it before cancelling the whole order.");
+        }
+
+        if (order.getItems().stream().anyMatch(OrderItem::isCancelled)) {
+            return recordRefundAndBlock(order, refundId, "CANCEL_RACE_ITEM_CANCELLED",
+                    "had an item cancelled while its refund was in flight", "Check in Mollie what went back.",
+                    "had an item cancelled while the refund was in flight", "was not cancelled: " + ITEMS_ALREADY_CANCELLED);
         }
 
         order.setCancellationReason(dto.getReason());

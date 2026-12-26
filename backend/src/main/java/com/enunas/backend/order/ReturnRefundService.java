@@ -69,11 +69,7 @@ public class ReturnRefundService {
         returnOrderRepository.findByReturnNumber(returnNumber)
                 .flatMap(r -> paymentRepository.findByOrderId(r.getOrder().getId()))
                 .ifPresent(paymentAlertService::askBeforeRefund);
-        Claim claim = transactionTemplate.execute(s -> {
-            Claim c = claim(returnNumber, overrideReason, reimbursePostage, admin);
-            paymentAlertService.assertNoUnclearMoney(c.orderId());   // throwing rolls the claim back
-            return c;
-        });
+        Claim claim = transactionTemplate.execute(s -> claim(returnNumber, overrideReason, reimbursePostage, admin));
         String refundId = refund(claim);
         try {
             transactionTemplate.executeWithoutResult(s -> finalizeRefund(claim, refundId));
@@ -266,6 +262,8 @@ public class ReturnRefundService {
         if (ret.getRefundState() == ReturnRefundState.FAILED) {
             // Resend: same claim, same amounts, new Mollie refund. State goes back to "in flight" (null)
             // so a second overlapping resend sees a claim in progress and 409s.
+            assertWithinPayment(order, payment, ret, returnOrderRepository.findClaimedByOrderId(orderId),
+                    ret.getRefundAmount(), storedPostage(ret));
             ret.setRefundResendCount(ret.getRefundResendCount() + 1);
             ret.setRefundState(null);
             ret.setRefundClaimedAt(LocalDateTime.now());   // "stuck" is judged by the latest attempt
@@ -294,18 +292,7 @@ public class ReturnRefundService {
                 ? ret.getCustomerPostageCost() : BigDecimal.ZERO;
         RefundQuote quote = quote(ret, claimed, now, shipping, postage);
 
-        // Safety net: open claims count, whatever their state — a stuck claim may still have refunded.
-        BigDecimal claimedSoFar = PaymentRefundStatus.refundedSoFar(order, claimed,
-                r -> !r.getId().equals(ret.getId()), orderShippingSnapshotRepository);
-        BigDecimal headroom = payment.getAmount().subtract(claimedSoFar);
-        if (quote.total().compareTo(headroom) > 0) {
-            log.error("RETURN_REFUND_OVER_TOTAL: return {} would refund {} (postage {}) on top of {} already claimed; "
-                    + "payment is {}", returnNumber, quote.total(), postage, claimedSoFar, payment.getAmount());
-            boolean goodsAloneFit = quote.total().subtract(postage).compareTo(headroom) <= 0;
-            throw new IllegalStateException(goodsAloneFit ? "Rücksendekosten übersteigen den erstattbaren Betrag"
-                    : "Refunding return " + returnNumber + " would exceed the payment amount of order "
-                    + order.getOrderNumber() + ".");
-        }
+        assertWithinPayment(order, payment, ret, claimed, quote.total(), postage);
 
         ret.setRefundClaimKey("return-refund-" + returnNumber + "-" + UUID.randomUUID());
         ret.setRefundItemsAmount(quote.itemsAmount());
@@ -317,6 +304,13 @@ public class ReturnRefundService {
         ret.setRefundOverrideReason(override ? overrideReason.trim() : null);
         returnOrderRepository.save(ret);
         return claimOf(ret, order, payment, false);
+    }
+
+    /** The other returns' claims count, whatever their state: a stuck claim may still have refunded. */
+    private void assertWithinPayment(Order order, Payment payment, ReturnOrder ret, List<ReturnOrder> claimed,
+                                     BigDecimal total, BigDecimal postage) {
+        paymentAlertService.assertWithinPayment(order, payment, total.add(PaymentRefundStatus.refundedSoFar(order, claimed,
+                r -> !r.getId().equals(ret.getId()), orderShippingSnapshotRepository)), postage);
     }
 
     private Claim claimOf(ReturnOrder ret, Order order, Payment payment, boolean resend) {

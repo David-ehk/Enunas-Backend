@@ -78,11 +78,7 @@ public class OrderItemCancellationService {
     @PreAuthorize("hasRole('ADMIN')")
     public void cancelItems(Long orderId, CancelOrderItemsDto dto, User admin) {
         paymentRepository.findByOrderId(orderId).ifPresent(paymentAlertService::askBeforeRefund);
-        Claim claim = transactionTemplate.execute(s -> {
-            Claim c = claim(orderId, dto, admin);
-            paymentAlertService.assertNoUnclearMoney(orderId);   // throwing rolls the claim back
-            return c;
-        });
+        Claim claim = transactionTemplate.execute(s -> claim(orderId, dto, admin));
         String refundId = refund(orderId, claim);
         try {
             transactionTemplate.executeWithoutResult(s -> finalizeClaim(orderId, claim.claimKey(), refundId));
@@ -189,6 +185,9 @@ public class OrderItemCancellationService {
             item.claimCancellation(claimKey, dto.getReason(), dto.getNote(), admin.getEmail(), includesShipping, now);
         }
         orderRepository.save(order);
+        paymentAlertService.assertWithinPayment(order, payment, PaymentRefundStatus.refundedSoFar(order,
+                returnOrderRepository.findClaimedByOrderId(orderId), r -> true, orderShippingSnapshotRepository),
+                BigDecimal.ZERO);   // throwing rolls the claim back
 
         BrandPartner brand = targets.get(0).getVariant().getProduct().getBrand();
         return new Claim(claimKey, order.getOrderNumber(), brand.getBrandName(), targets.size(),

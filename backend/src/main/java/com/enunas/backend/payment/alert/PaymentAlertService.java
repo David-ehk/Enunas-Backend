@@ -84,7 +84,7 @@ public class PaymentAlertService {
     /**
      * Asks the provider what already went back, so that a refund made there is flagged before the app
      * sends one. Without an answer nothing may be sent. Call it outside any transaction, and
-     * {@link #assertNoUnclearMoney} afterwards, under the order's lock.
+     * {@link #assertWithinPayment} afterwards, under the order's lock.
      */
     public void askBeforeRefund(Payment payment) {
         if (payment.getPaidAt() == null || payment.getTransactionId() == null) return;
@@ -99,12 +99,36 @@ public class PaymentAlertService {
     }
 
     /** An open alert about money that left without the app stops every further refund of the order (409). */
-    public void assertNoUnclearMoney(Long orderId) {
+    private void assertNoUnclearMoney(Long orderId) {
         if (alertRepository.existsByOrder_IdAndResolvedAtIsNullAndTypeIn(orderId,
                 List.of(PaymentAlert.Type.EXTERNAL_REFUND, PaymentAlert.Type.CHARGEBACK))) {
             throw new IllegalStateException("Für diese Bestellung ist schon Geld zurückgegangen, das noch nicht geklärt "
                     + "ist. Es wurde nichts erstattet. Bitte zuerst unter „Zahlungswarnungen“ klären");
         }
+    }
+
+    /**
+     * The customer never gets back more than was paid (409). {@code outgoing} is every refund recorded,
+     * claimed or about to be sent, the new one included; {@code postage} is the return postage in the new one.
+     * Chargebacks count also after their alert is closed. External refunds do not: a failed refund that was
+     * repaid by hand would count twice. Call it under the lock the claim is stored under.
+     * An open alert is refused first: that text tells the admin what to do.
+     */
+    public void assertWithinPayment(Order order, Payment payment, BigDecimal outgoing, BigDecimal postage) {
+        assertNoUnclearMoney(order.getId());
+        if (order.getRefundTransactionId() != null) {
+            throw new IllegalStateException("Es wurde nichts erstattet: Die ganze Bestellung ist schon erstattet. "
+                    + "Ist ein Paket noch nicht versendet, soll die Marke es stoppen");
+        }
+        BigDecimal chargedBack = alertRepository.chargedBack(order.getId());
+        BigDecimal excess = outgoing.add(chargedBack).subtract(payment.getAmount());
+        if (excess.signum() <= 0) return;
+        log.error("REFUND_OVER_PAYMENT: order {} — refunds of {} (postage {}) and chargebacks of {} exceed the payment of {}",
+                order.getOrderNumber(), outgoing, postage, chargedBack, payment.getAmount());
+        throw new IllegalStateException(excess.compareTo(postage) <= 0
+                ? "Rücksendekosten übersteigen den erstattbaren Betrag"
+                : "Es wurde nichts erstattet: Zusammen mit Rückbuchungen und früheren Erstattungen wäre es mehr, als der "
+                        + "Kunde bezahlt hat. Ist das Paket noch nicht versendet, soll die Marke es stoppen");
     }
 
     /** Outcome of booking a chargeback; {@code note} is only set for FAILED. */

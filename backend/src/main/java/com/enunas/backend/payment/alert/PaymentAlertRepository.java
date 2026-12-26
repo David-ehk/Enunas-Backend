@@ -5,6 +5,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.math.BigDecimal;
 import java.util.Collection;
 import java.util.List;
 
@@ -25,6 +26,11 @@ public interface PaymentAlertRepository extends JpaRepository<PaymentAlert, Long
     long countByResolvedAtIsNull();
 
     boolean existsByOrder_IdAndResolvedAtIsNullAndTypeIn(Long orderId, Collection<PaymentAlert.Type> types);
+
+    /** Money the customer's bank took back, whether the alert is still open or not. */
+    @Query("SELECT COALESCE(SUM(a.amount), 0) FROM PaymentAlert a WHERE a.order.id = :orderId "
+            + "AND a.type = com.enunas.backend.payment.alert.PaymentAlert.Type.CHARGEBACK")
+    BigDecimal chargedBack(@Param("orderId") Long orderId);
 
     /**
      * True when the app itself stored this refund id anywhere — i.e. it issued (or reconciled) it — or

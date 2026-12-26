@@ -21,6 +21,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeast;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -157,6 +158,45 @@ class AdminItemCancellationIntegrationTest extends AbstractItemCancellationInteg
         ResponseEntity<Map> wholeOrder = rest.exchange("/admin/orders/" + f.orderId() + "/cancel", HttpMethod.POST,
                 new HttpEntity<>(Map.of("reason", "CUSTOMER_REQUEST"), auth(f.adminToken())), Map.class);
         assertThat(wholeOrder.getStatusCode().value()).isEqualTo(409);
+    }
+
+    @Test
+    void wholeOrderCancelAfterOneItem_isRefused_andTheItemsStockComesBackOnce() {
+        Fixture f = paidTwoBrandOrder(null);
+        assertThat(cancelItems(f.adminToken(), f.orderId(), List.of(f.a1())).getStatusCode().value()).isEqualTo(200);
+        int stock = stockOfItem(f.a1());
+
+        ResponseEntity<Map> resp = cancelWholeOrder(f);
+
+        assertThat(resp.getStatusCode().value()).isEqualTo(409);
+        assertThat(message(resp))
+                .isEqualTo("Einzelne Artikel sind schon storniert. Bitte die übrigen einzeln stornieren");
+        assertThat(refundCalls()).hasSize(1);
+        assertThat(stockOfItem(f.a1())).isEqualTo(stock);
+        assertThat(orderStatus(f.orderId())).isEqualTo("PAID");
+    }
+
+    /** The money is out already, so it is recorded; the order is left to a human. */
+    @Test
+    void itemIsCancelledWhileTheWholeOrderIsRefunded_recordsTheRefundButDoesNotCancel() {
+        Fixture f = paidTwoBrandOrder(null);
+        int stock = stockOfItem(f.a1());
+        doAnswer(call -> {
+            settleCancelledViaJdbc(f.a1());
+            return call.callRealMethod();
+        }).when(paymentProvider).refundPayment(any());
+
+        assertThat(cancelWholeOrder(f).getStatusCode().value()).isEqualTo(409);
+
+        assertThat(orderStatus(f.orderId())).isEqualTo("PAID");
+        assertThat((String) orderRow(f.orderId()).get("refund_transaction_id")).startsWith("ref_mock_");
+        assertThat(stockOfItem(f.a1())).isEqualTo(stock);
+        assertThat(reversals(f.orderId())).isEmpty();
+    }
+
+    private ResponseEntity<Map> cancelWholeOrder(Fixture f) {
+        return rest.exchange("/admin/orders/" + f.orderId() + "/cancel", HttpMethod.POST,
+                new HttpEntity<>(Map.of("reason", "CUSTOMER_REQUEST"), auth(f.adminToken())), Map.class);
     }
 
     @Test
