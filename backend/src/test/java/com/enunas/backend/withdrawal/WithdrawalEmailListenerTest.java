@@ -39,7 +39,7 @@ class WithdrawalEmailListenerTest {
                 null, List.of(new Line("Hemd", "BrandA", null, Status.NOT_SHIPPED, null))));
 
         verify(email).sendPlainTextEmailReliably(eq("withdrawal-customer"), eq("N-1"), eq("c@x.de"),
-                 eq("Eingangsbestätigung deines Widerrufs"), anyString());
+                eq("Eingangsbestätigung deines Widerrufs"), anyString());
         verify(email).sendPlainTextEmail(eq("admin@x.de"), eq("Widerruf eingegangen: Bestellung N-1"), anyString());
         verifyNoMoreInteractions(email);
     }

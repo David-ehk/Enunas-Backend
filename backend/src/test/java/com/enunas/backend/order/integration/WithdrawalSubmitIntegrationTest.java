@@ -110,7 +110,7 @@ class WithdrawalSubmitIntegrationTest extends AbstractReturnRefundIntegrationTes
         jdbc.update("UPDATE brand_partners SET address_street = 'Hofstr. 5', address_postal_code = '10117', "
                 + "address_city = 'Berlin' WHERE id = ?", f.brandBId());
 
-        assertThat(submit("203.0.113.30", f.orderId(), List.of(f.a1(), f.b1()), "Zu groß <b>")
+        assertThat(submit("203.0.113.30", f.orderId(), List.of(f.a1(), f.b1()), "Zu groß & zu weit")
                 .getStatusCode().value()).isEqualTo(201);
 
         Timestamp receivedAt = jdbc.queryForObject(
@@ -143,12 +143,8 @@ class WithdrawalSubmitIntegrationTest extends AbstractReturnRefundIntegrationTes
                 10117 Berlin
 
                 Deine Anmerkung:
-                Zu groß <b>""".formatted(numberOf(f.orderId()), berlin, productName(f.a1()), productName(f.b1())))
+                Zu groß & zu weit""".formatted(numberOf(f.orderId()), berlin, productName(f.a1()), productName(f.b1())))
                 .doesNotContain(productName(f.a2()));
-    }
-
-    private String productName(long itemId) {
-        return jdbc.queryForObject("SELECT product_snapshot_name FROM order_items WHERE id = ?", String.class, itemId);
     }
 
     @Test
