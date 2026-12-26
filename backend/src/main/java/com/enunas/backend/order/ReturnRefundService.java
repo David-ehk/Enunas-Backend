@@ -466,6 +466,8 @@ public class ReturnRefundService {
         orderRepository.save(orderService.syncOrderStatus(order));
         // A fully refunded order no longer has a discounted sale to its name; a partial refund keeps it.
         if (order.getStatus() == OrderStatus.REFUNDED) discountService.releaseUsageOnce(order);
+        // Withdrawn items that had to wait for this return get theirs now.
+        else orderService.openWithdrawalReturns(order);
         eventPublisher.publishEvent(new RefundCompletedEvent(order.getBuyer().getEmail(), order.getOrderNumber(),
                 returnNumber, ret.getBrand().getBrandName(), ret.getRefundAmount(), order.getCurrency()));
     }

@@ -1,5 +1,7 @@
 package com.enunas.backend.order.integration;
 
+import com.enunas.backend.payment.RefundCommand;
+import com.enunas.backend.payment.RefundStatusResult;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.http.HttpEntity;
@@ -8,14 +10,21 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.never;
@@ -28,13 +37,17 @@ class WithdrawalBrandAnswerIntegrationTest extends AbstractReturnRefundIntegrati
     private static int ip;
 
     private void withdraw(long orderId, Long... itemIds) {
+        assertThat(submitWithdrawal(orderId, itemIds).getStatusCode().is2xxSuccessful()).isTrue();
+    }
+
+    private ResponseEntity<Map> submitWithdrawal(long orderId, Long... itemIds) {
         HttpHeaders h = new HttpHeaders();
         h.set("X-Forwarded-For", "198.51.100." + (++ip & 255));
         h.setContentType(MediaType.APPLICATION_JSON);
         String number = jdbc.queryForObject("SELECT order_number FROM orders WHERE id = ?", String.class, orderId);
-        assertThat(rest.exchange("/public/withdrawals", HttpMethod.POST, new HttpEntity<>(
+        return rest.exchange("/public/withdrawals", HttpMethod.POST, new HttpEntity<>(
                 Map.of("orderNumber", number, "email", "customer@it.local", "itemIds", List.of(itemIds)), h),
-                Map.class).getStatusCode().is2xxSuccessful()).isTrue();
+                Map.class);
     }
 
     private ResponseEntity<Map> notShipped(String token, long orderId) {
@@ -389,5 +402,254 @@ class WithdrawalBrandAnswerIntegrationTest extends AbstractReturnRefundIntegrati
                 .containsEntry("buyerEmail", "customer@it.local");
         assertThat(get("/admin/orders/" + f.orderId(), f.adminToken()).getBody())
                 .containsEntry("buyerEmail", "customer@it.local");
+    }
+
+    // ---- The return for withdrawn items opens by itself ----
+
+    private int returnCount(long orderId) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM returns WHERE order_id = ?", Integer.class, orderId);
+    }
+
+    private int declarations(long orderId) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM withdrawal_declaration WHERE order_id = ?",
+                Integer.class, orderId);
+    }
+
+    private List<Long> itemsOnReturn(String returnNumber) {
+        return jdbc.queryForList("SELECT ri.order_item_id FROM return_items ri JOIN returns r "
+                + "ON r.id = ri.return_order_id WHERE r.return_number = ?", Long.class, returnNumber);
+    }
+
+    private ResponseEntity<Map> deliver(String adminToken, long orderId) {
+        return adminSetStatus(adminToken, orderId, "DELIVERED");
+    }
+
+    /** Delivered order whose brand A has a running, already approved return for a1. */
+    private String approvedReturnForA1(ReturnFixture f) {
+        assertThat(requestReturn(f.customerToken(), f.orderId(), f.a1(), null).getStatusCode().value())
+                .isEqualTo(200);
+        String rn = returnNumberOf(f.orderId(), f.brandAId());
+        assertThat(approve(f.adminToken(), rn).getStatusCode().value()).isEqualTo(200);
+        return rn;
+    }
+
+    /** Brand receives the return and the admin releases the refund; the provider then answers {@code result}. */
+    private void refundRunningReturn(ReturnFixture f, String rn, RefundStatusResult.Status result) {
+        int before = returnCount(f.orderId());
+        assertThat(brandReceive(f.brandAToken(), rn).getStatusCode().value()).isEqualTo(200);
+        mockPaymentStore.forceNextRefundStatus(RefundStatusResult.Status.PROCESSING);
+        assertThat(releaseRefund(f.adminToken(), rn, null).getStatusCode().value()).isEqualTo(200);
+        assertThat(returnCount(f.orderId())).isEqualTo(before);
+        mockPaymentStore.setRefundStatus((String) returnRow(rn).get("refund_transaction_id"), result);
+        confirmRefunds(f.orderId());
+    }
+
+    @Test
+    void delivered_opensOneReturnPerBrandForWithdrawnShippedItems() {
+        Fixture f = paidTwoBrandOrder(null);
+        assertThat(ship(f.brandAToken(), f.orderId()).getStatusCode().value()).isEqualTo(200);
+        assertThat(ship(f.brandBToken(), f.orderId()).getStatusCode().value()).isEqualTo(200);
+        withdraw(f.orderId(), f.a1(), f.a2(), f.b1());
+        assertThat(returnCount(f.orderId())).isZero();
+
+        ResponseEntity<Map> r = deliver(f.adminToken(), f.orderId());
+
+        assertThat(r.getStatusCode().value()).isEqualTo(200);
+        assertThat(r.getBody()).containsEntry("status", "RETURN_REQUESTED");
+        assertThat(orderStatus(f.orderId())).isEqualTo("RETURN_REQUESTED");
+        assertThat(orderRow(f.orderId()).get("delivered_at")).isNotNull();
+        assertThat(returnCount(f.orderId())).isEqualTo(2);
+        String rnA = returnNumberOf(f.orderId(), f.brandAId());
+        String rnB = returnNumberOf(f.orderId(), f.brandBId());
+        assertThat(List.of(returnRow(rnA), returnRow(rnB))).allSatisfy(row -> assertThat(row)
+                .containsEntry("status", "REQUESTED").containsEntry("reason", "WITHDRAWAL"));
+        assertThat(itemsOnReturn(rnA)).containsExactlyInAnyOrder(f.a1(), f.a2());
+        assertThat(itemsOnReturn(rnB)).containsExactly(f.b1());
+    }
+
+    @Test
+    void delivered_withoutWithdrawal_opensNone() {
+        Fixture f = paidTwoBrandOrder(null);
+        assertThat(adminSetStatus(f.adminToken(), f.orderId(), "SHIPPED").getStatusCode().value()).isEqualTo(200);
+
+        assertThat(deliver(f.adminToken(), f.orderId()).getStatusCode().value()).isEqualTo(200);
+
+        assertThat(orderStatus(f.orderId())).isEqualTo("DELIVERED");
+        assertThat(returnCount(f.orderId())).isZero();
+    }
+
+    @Test
+    void delivered_leavesConfirmedItemsOut() {
+        Fixture f = paidTwoBrandOrder(null);
+        withdraw(f.orderId(), f.a1());
+        assertThat(notShipped(f.brandAToken(), f.orderId()).getStatusCode().value()).isEqualTo(200);
+        withdraw(f.orderId(), f.a2());
+        assertThat(shipWithdrawn(f.brandAToken(), f.orderId()).getStatusCode().value()).isEqualTo(200);
+        assertThat(ship(f.brandBToken(), f.orderId()).getStatusCode().value()).isEqualTo(200);
+
+        assertThat(deliver(f.adminToken(), f.orderId()).getStatusCode().value()).isEqualTo(200);
+
+        assertThat(returnCount(f.orderId())).isEqualTo(1);
+        assertThat(itemsOnReturn(returnNumberOf(f.orderId(), f.brandAId()))).containsExactly(f.a2());
+    }
+
+    @Test
+    void delivered_leavesRefundedItemsOut() {
+        Fixture f = paidTwoBrandOrder(null);
+        withdraw(f.orderId(), f.a1(), f.a2());
+        settleCancelledViaJdbc(f.a1());
+        assertThat(shipWithdrawn(f.brandAToken(), f.orderId()).getStatusCode().value()).isEqualTo(200);
+        assertThat(ship(f.brandBToken(), f.orderId()).getStatusCode().value()).isEqualTo(200);
+
+        assertThat(deliver(f.adminToken(), f.orderId()).getStatusCode().value()).isEqualTo(200);
+
+        assertThat(returnCount(f.orderId())).isEqualTo(1);
+        assertThat(itemsOnReturn(returnNumberOf(f.orderId(), f.brandAId()))).containsExactly(f.a2());
+    }
+
+    @Test
+    void delivered_twice_opensNoSecondReturn() {
+        Fixture f = paidTwoBrandOrder(null);
+        assertThat(adminSetStatus(f.adminToken(), f.orderId(), "SHIPPED").getStatusCode().value()).isEqualTo(200);
+        withdraw(f.orderId(), f.a1());
+        assertThat(deliver(f.adminToken(), f.orderId()).getStatusCode().value()).isEqualTo(200);
+
+        assertThat(deliver(f.adminToken(), f.orderId()).getStatusCode().value()).isEqualTo(409);
+
+        assertThat(returnCount(f.orderId())).isEqualTo(1);
+    }
+
+    @Test
+    void withdrawal_whileReturnOfSameBrandIsApproved_isStored() {
+        ReturnFixture f = deliveredOrder(null);
+        String running = approvedReturnForA1(f);
+        clearInvocations(emailService);
+
+        ResponseEntity<Map> r = submitWithdrawal(f.orderId(), f.a2());
+
+        assertThat(r.getStatusCode().value()).isEqualTo(201);
+        assertThat((List<?>) r.getBody().get("returnNumbers")).isEmpty();
+        assertThat(declarations(f.orderId())).isEqualTo(1);
+        verify(emailService).sendPlainTextEmail(eq("customer@it.local"),
+                startsWith("Eingangsbestätigung deines Widerrufs"), anyString());
+        assertThat(returnCount(f.orderId())).isEqualTo(1);
+        assertThat(returnRow(running)).containsEntry("status", "APPROVED");
+        assertThat(itemsOnReturn(running)).containsExactly(f.a1());
+    }
+
+    @Test
+    void withdrawal_overTwoBrands_opensOnlyTheFreeOne() {
+        ReturnFixture f = deliveredOrder(null);
+        String running = approvedReturnForA1(f);
+
+        ResponseEntity<Map> r = submitWithdrawal(f.orderId(), f.a2(), f.b1());
+
+        assertThat(r.getStatusCode().value()).isEqualTo(201);
+        assertThat(returnCount(f.orderId())).isEqualTo(2);
+        String rnB = returnNumberOf(f.orderId(), f.brandBId());
+        assertThat(r.getBody()).containsEntry("returnNumbers", List.of(rnB));
+        assertThat(itemsOnReturn(rnB)).containsExactly(f.b1());
+        assertThat(itemsOnReturn(running)).containsExactly(f.a1());
+    }
+
+    @Test
+    void customersOwnReturn_whileOneRuns_isStill409() {
+        ReturnFixture f = deliveredOrder(null);
+        approvedReturnForA1(f);
+
+        assertThat(requestReturn(f.customerToken(), f.orderId(), f.a2(), null).getStatusCode().value())
+                .isEqualTo(409);
+
+        assertThat(declarations(f.orderId())).isZero();
+        assertThat(returnCount(f.orderId())).isEqualTo(1);
+    }
+
+    @Test
+    void runningReturnRefunded_opensTheWaitingOne() {
+        ReturnFixture f = deliveredOrder(null);
+        String running = approvedReturnForA1(f);
+        withdraw(f.orderId(), f.a2());
+
+        refundRunningReturn(f, running, RefundStatusResult.Status.REFUNDED);
+
+        assertThat(returnRow(running)).containsEntry("status", "REFUNDED");
+        assertThat(returnCount(f.orderId())).isEqualTo(2);
+        String waiting = returnNumberOf(f.orderId(), f.brandAId());
+        assertThat(waiting).isNotEqualTo(running);
+        assertThat(returnRow(waiting)).containsEntry("status", "REQUESTED").containsEntry("reason", "WITHDRAWAL");
+        assertThat(itemsOnReturn(waiting)).containsExactly(f.a2());
+        assertThat(orderStatus(f.orderId())).isEqualTo("RETURN_REQUESTED");
+
+        confirmRefunds(f.orderId());
+
+        assertThat(returnCount(f.orderId())).isEqualTo(2);
+        verify(paymentProvider, times(1)).refundPayment(any());
+
+        // The withdrawn item is now fully returned: its own refund must go through and open nothing more.
+        assertThat(approve(f.adminToken(), waiting).getStatusCode().value()).isEqualTo(200);
+        refundRunningReturn(f, waiting, RefundStatusResult.Status.REFUNDED);
+
+        assertThat(returnRow(waiting)).containsEntry("status", "REFUNDED");
+        assertThat(returnCount(f.orderId())).isEqualTo(2);
+        ArgumentCaptor<RefundCommand> sent = ArgumentCaptor.forClass(RefundCommand.class);
+        verify(paymentProvider, times(2)).refundPayment(sent.capture());
+        // All of brand A's goods (2 x 119.00 + 59.50) and its shipping once.
+        assertThat(sent.getAllValues().stream().map(RefundCommand::amount).reduce(BigDecimal.ZERO, BigDecimal::add))
+                .isEqualByComparingTo(new BigDecimal("297.50").add(shippingOf(f.orderId(), f.brandAId())));
+    }
+
+    @Test
+    void runningReturnOfOneUnitRefunded_opensTheReturnForTheOtherUnit() {
+        ReturnFixture f = deliveredOrder(null);
+        assertThat(requestReturn(f.customerToken(), f.orderId(), f.a1(), 1).getStatusCode().value()).isEqualTo(200);
+        String running = returnNumberOf(f.orderId(), f.brandAId());
+        assertThat(approve(f.adminToken(), running).getStatusCode().value()).isEqualTo(200);
+        withdraw(f.orderId(), f.a1());
+
+        refundRunningReturn(f, running, RefundStatusResult.Status.REFUNDED);
+
+        assertThat(returnCount(f.orderId())).isEqualTo(2);
+        String waiting = returnNumberOf(f.orderId(), f.brandAId());
+        assertThat(itemsOnReturn(waiting)).containsExactly(f.a1());
+        assertThat(quantityOnReturn(waiting, f.a1())).isEqualTo(1);
+    }
+
+    @Test
+    void runningReturnRefundFails_opensNothing() {
+        ReturnFixture f = deliveredOrder(null);
+        String running = approvedReturnForA1(f);
+        withdraw(f.orderId(), f.a2());
+
+        refundRunningReturn(f, running, RefundStatusResult.Status.FAILED);
+
+        assertThat(returnRow(running)).containsEntry("refund_state", "FAILED");
+        assertThat(returnCount(f.orderId())).isEqualTo(1);
+    }
+
+    @Test
+    void deliveryAndWithdrawalAtOnce_openOneReturn() throws Exception {
+        ReturnFixture f = deliveredOrder(null); // a1 has two units; put the order back on its way
+        jdbc.update("UPDATE orders SET status = 'SHIPPED', delivered_at = NULL WHERE id = ?", f.orderId());
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            CountDownLatch start = new CountDownLatch(1);
+            Future<Integer> delivery = pool.submit(() -> {
+                start.await();
+                return deliver(f.adminToken(), f.orderId()).getStatusCode().value();
+            });
+            Future<Integer> withdrawal = pool.submit(() -> {
+                start.await();
+                return submitWithdrawal(f.orderId(), f.a1()).getStatusCode().value();
+            });
+            start.countDown();
+            assertThat(delivery.get(30, TimeUnit.SECONDS)).isEqualTo(200);
+            assertThat(withdrawal.get(30, TimeUnit.SECONDS)).isEqualTo(201);
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertThat(returnCount(f.orderId())).isEqualTo(1);
+        assertThat(quantityOnReturn(returnNumberOf(f.orderId(), f.brandAId()), f.a1())).isEqualTo(2);
     }
 }
