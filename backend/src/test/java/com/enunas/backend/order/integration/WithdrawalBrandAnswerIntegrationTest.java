@@ -1,5 +1,6 @@
 package com.enunas.backend.order.integration;
 
+import com.enunas.backend.payment.RefundCommand;
 import com.enunas.backend.payment.RefundStatusResult;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -9,6 +10,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
@@ -433,10 +435,11 @@ class WithdrawalBrandAnswerIntegrationTest extends AbstractReturnRefundIntegrati
 
     /** Brand receives the return and the admin releases the refund; the provider then answers {@code result}. */
     private void refundRunningReturn(ReturnFixture f, String rn, RefundStatusResult.Status result) {
+        int before = returnCount(f.orderId());
         assertThat(brandReceive(f.brandAToken(), rn).getStatusCode().value()).isEqualTo(200);
         mockPaymentStore.forceNextRefundStatus(RefundStatusResult.Status.PROCESSING);
         assertThat(releaseRefund(f.adminToken(), rn, null).getStatusCode().value()).isEqualTo(200);
-        assertThat(returnCount(f.orderId())).isEqualTo(1);
+        assertThat(returnCount(f.orderId())).isEqualTo(before);
         mockPaymentStore.setRefundStatus((String) returnRow(rn).get("refund_transaction_id"), result);
         confirmRefunds(f.orderId());
     }
@@ -581,6 +584,34 @@ class WithdrawalBrandAnswerIntegrationTest extends AbstractReturnRefundIntegrati
 
         assertThat(returnCount(f.orderId())).isEqualTo(2);
         verify(paymentProvider, times(1)).refundPayment(any());
+
+        // The withdrawn item is now fully returned: its own refund must go through and open nothing more.
+        assertThat(approve(f.adminToken(), waiting).getStatusCode().value()).isEqualTo(200);
+        refundRunningReturn(f, waiting, RefundStatusResult.Status.REFUNDED);
+
+        assertThat(returnRow(waiting)).containsEntry("status", "REFUNDED");
+        assertThat(returnCount(f.orderId())).isEqualTo(2);
+        ArgumentCaptor<RefundCommand> sent = ArgumentCaptor.forClass(RefundCommand.class);
+        verify(paymentProvider, times(2)).refundPayment(sent.capture());
+        // All of brand A's goods (2 x 119.00 + 59.50) and its shipping once.
+        assertThat(sent.getAllValues().stream().map(RefundCommand::amount).reduce(BigDecimal.ZERO, BigDecimal::add))
+                .isEqualByComparingTo(new BigDecimal("297.50").add(shippingOf(f.orderId(), f.brandAId())));
+    }
+
+    @Test
+    void runningReturnOfOneUnitRefunded_opensTheReturnForTheOtherUnit() {
+        ReturnFixture f = deliveredOrder(null);
+        assertThat(requestReturn(f.customerToken(), f.orderId(), f.a1(), 1).getStatusCode().value()).isEqualTo(200);
+        String running = returnNumberOf(f.orderId(), f.brandAId());
+        assertThat(approve(f.adminToken(), running).getStatusCode().value()).isEqualTo(200);
+        withdraw(f.orderId(), f.a1());
+
+        refundRunningReturn(f, running, RefundStatusResult.Status.REFUNDED);
+
+        assertThat(returnCount(f.orderId())).isEqualTo(2);
+        String waiting = returnNumberOf(f.orderId(), f.brandAId());
+        assertThat(itemsOnReturn(waiting)).containsExactly(f.a1());
+        assertThat(quantityOnReturn(waiting, f.a1())).isEqualTo(1);
     }
 
     @Test
