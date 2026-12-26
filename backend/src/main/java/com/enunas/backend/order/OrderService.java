@@ -2,7 +2,6 @@ package com.enunas.backend.order;
 
 import com.enunas.backend.brandpartner.BrandPartner;
 import com.enunas.backend.brandpartner.BrandReturnAddress;
-import com.enunas.backend.brandpartner.BrandPartnerRepository;
 import com.enunas.backend.exception.OrderNotFoundException;
 import com.enunas.backend.order.dto.CancelOrderDto;
 import com.enunas.backend.order.dto.OrderItemResponseDto;
@@ -63,7 +62,6 @@ public class OrderService {
     private final OrderRepository orderRepository;
     private final ProductVariantRepository productVariantRepository;
     private final PaymentRepository paymentRepository;
-    private final BrandPartnerRepository brandPartnerRepository;
     private final ReturnOrderRepository returnOrderRepository;
     private final PaymentProvider paymentProvider;
     private final PaymentAlertService paymentAlertService;
@@ -510,7 +508,7 @@ public class OrderService {
     /**
      * Applies a provider-verified "paid" to the order. Two outcomes:
      * <ul>
-     *   <li>PENDING with stock for every line → PAID, ledger booked, confirmation mail.</li>
+     *   <li>PENDING with stock for every line → PAID, ledger booked, brands notified.</li>
      *   <li>Money captured for an order that will never be fulfilled — the order was already
      *       CANCELLED (auto-expired, customer finished paying at Mollie afterwards) or a line sold
      *       out in the meantime. The payment is recorded with its {@code paidAt}, the order is
@@ -601,7 +599,6 @@ public class OrderService {
         ledgerService.recordOrderPayment(order);
         ledgerService.recordShippingRevenue(order, shippingSnapshots);
 
-        sendOrderConfirmationEmail(order, shippingSnapshots);
         publishBrandNewOrderEvents(order);
         founderNoteService.schedule(order);
 
@@ -700,58 +697,6 @@ public class OrderService {
 
         log.info("Webhook: order {} — captured payment {} refunded automatically (refund {})",
                 order.getOrderNumber(), payment.getTransactionId(), refundId);
-    }
-
-    /**
-     * Publishes a confirmation event once payment is captured. Sent from the webhook path only
-     * (not {@code CheckoutService.createOrder}) — that's the point where money has actually changed hands, not
-     * just where a Mollie payment intent was opened. The actual send happens AFTER_COMMIT in
-     * {@link OrderConfirmationEmailListener} so an SMTP failure can never roll back the
-     * already-committed PENDING → PAID transition (see that class for the best-effort contract).
-     */
-    private void sendOrderConfirmationEmail(Order order, List<OrderShippingSnapshot> shippingSnapshots) {
-        List<OrderItemLine> items = order.getItems().stream()
-                .map(item -> new OrderItemLine(item.getProductSnapshotName(),
-                        item.getVariantSnapshotColor(), item.getVariantSnapshotSize(),
-                        item.getQuantity(), item.getLineTotal(),
-                        mediaUrlResolver.resolve(item.getVariantSnapshotImageKey())))
-                .toList();
-
-        ShippingAddress addr = order.getShippingAddress();
-        String addressBlock = addr == null ? "" :
-                addr.getFirstName() + " " + addr.getLastName() + "\n"
-                + addr.getStreet() + " " + addr.getHouseNumber() + "\n"
-                + (addr.getAddressLine2() != null && !addr.getAddressLine2().isBlank()
-                        ? addr.getAddressLine2() + "\n" : "")
-                + addr.getPostalCode() + " " + addr.getCity() + "\n"
-                + addr.getCountry();
-
-        // Per-brand breakdown only when there's more than one shipping line — a single-brand
-        // order's shipping is already fully explained by the one shippingTotal figure.
-        List<OrderConfirmationEvent.ShippingLine> shippingBreakdown = List.of();
-        if (shippingSnapshots.size() > 1) {
-            Map<Long, String> brandNames = brandPartnerRepository
-                    .findAllById(shippingSnapshots.stream().map(OrderShippingSnapshot::getBrandPartnerId).toList())
-                    .stream()
-                    .collect(Collectors.toMap(BrandPartner::getId, BrandPartner::getBrandName));
-            shippingBreakdown = shippingSnapshots.stream()
-                    .map(s -> new OrderConfirmationEvent.ShippingLine(
-                            brandNames.getOrDefault(s.getBrandPartnerId(), "Marke"), s.getAmount(), s.getCurrency()))
-                    .toList();
-        }
-
-        eventPublisher.publishEvent(new OrderConfirmationEvent(
-                order.getBuyer().getEmail(),
-                order.getOrderNumber(),
-                order.getCreatedAt(),
-                items,
-                order.getSubtotal(),
-                order.getShippingTotal(),
-                shippingBreakdown,
-                order.getDiscountAmount(),
-                order.getTotal(),
-                order.getCurrency(),
-                addressBlock));
     }
 
     /**

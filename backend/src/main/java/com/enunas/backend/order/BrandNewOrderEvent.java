@@ -6,7 +6,7 @@ import java.util.List;
 
 /**
  * One brand's share of a newly paid order — published once per brand (so a multi-brand order
- * notifies each brand about its own items only), AFTER_COMMIT like {@link OrderConfirmationEvent}.
+ * notifies each brand about its own items only), AFTER_COMMIT like {@link ShipmentConfirmedEvent}.
  * Only published when the brand has {@code notifyNewOrders} on and has an address to write to.
  */
 public record BrandNewOrderEvent(

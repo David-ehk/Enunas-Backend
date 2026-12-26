@@ -3,17 +3,14 @@ package com.enunas.backend.order;
 import java.math.BigDecimal;
 
 /**
- * One order line as shown to the customer in an order-confirmation or shipment-confirmation email
- * — product name, chosen color/size, quantity, and (order confirmation only) the line total, plus the product image URL.
- * Shared by {@link OrderConfirmationEvent} and {@link ShipmentConfirmedEvent} so both events
- * describe an item the same way. {@code lineTotal} is null on a shipment line — a shipment mail
- * describes what's in the parcel, not what was paid for it.
+ * One order line as shown to the customer in the shipment-confirmation email ({@link ShipmentConfirmedEvent})
+ * — product name, chosen color/size, quantity and the product image URL. {@code lineTotal} is null
+ * there — a shipment mail describes what's in the parcel, not what was paid for it.
  *
- * <p>Replaces what used to be a pre-formatted {@code List<String>} on both events: the display
+ * <p>Replaces what used to be a pre-formatted {@code List<String>} on the event: the display
  * string ("2x Product (Color, Size) – €X") was built once, at publish time, which meant the plain
- * text email was the only shape either event's items could ever take. Carrying the fields
- * separately lets each listener render its own layout — an HTML table row now, anything else later
- * — from the same event.
+ * text email was the only shape its items could ever take. Carrying the fields separately lets the
+ * listener render its own layout.
  */
 public record OrderItemLine(
         String productName,

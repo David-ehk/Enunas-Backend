@@ -15,7 +15,7 @@ import java.util.stream.Collectors;
 /**
  * Notifies the buyer that their order shipped, AFTER the shipment-confirmation transaction
  * commits. Best-effort: an SMTP failure is logged and swallowed, same as {@link
- * OrderConfirmationEmailListener} — it must never undo an already-committed PAID → SHIPPED
+ * BrandNewOrderEmailListener} — it must never undo an already-committed PAID → SHIPPED
  * transition.
  *
  * <p>No delivery-address block here, unlike the order-confirmation mail's — {@link

@@ -50,6 +50,7 @@ public class CheckoutService {
     private final OrderExpiryScheduler orderExpiryScheduler;
     private final CheckoutPricing checkoutPricing;
     private final OrderLinks orderLinks;
+    private final OrderConfirmationMail orderConfirmationMail;
 
     /**
      * Places an order and opens a payment for it, in three steps with a hard rule between them:
@@ -124,14 +125,18 @@ public class CheckoutService {
             throw paymentFailure(maybeCharged, e);
         }
 
+        boolean linked;
         try {
-            attachProviderPayment(pending.paymentId(), paymentResult.paymentId());
+            linked = attachProviderPayment(pending.paymentId(), paymentResult.paymentId());
         } catch (Exception e) {
             // PAYMENT_LINK_FAILURE — stable marker for a log-based alert, same convention as
             // EMAIL_DELIVERY_FAILURE. Everything needed to link the two by hand is on this line.
             log.error("PAYMENT_LINK_FAILURE order={} paymentId={} reason={}",
                     saved.getOrderNumber(), paymentResult.paymentId(), e.getMessage());
             throw paymentFailure(dto.getPaymentMethod() == CheckoutPaymentMethod.APPLE_PAY, e);
+        }
+        if (linked) {
+            orderConfirmationMail.send(saved.getId());
         }
 
         log.info("Order created: {} for buyer: {} (brands: {}, paymentId: {})",
@@ -268,13 +273,16 @@ public class CheckoutService {
      * find the order by directly, so it is written in its own short transaction immediately after
      * the call returns. The webhook may have stored it already (found by order number): finding the
      * same id is success.
+     *
+     * @return true when this call stored the id, false when the webhook had stored the same one
      */
-    private void attachProviderPayment(Long paymentId, String providerPaymentId) {
-        if (paymentRepository.attachTransactionId(paymentId, providerPaymentId) == 0
-                && paymentRepository.findByTransactionId(providerPaymentId)
-                        .filter(p -> p.getId().equals(paymentId)).isEmpty()) {
+    private boolean attachProviderPayment(Long paymentId, String providerPaymentId) {
+        if (paymentRepository.attachTransactionId(paymentId, providerPaymentId) == 1) return true;
+        if (paymentRepository.findByTransactionId(providerPaymentId)
+                .filter(p -> p.getId().equals(paymentId)).isEmpty()) {
             throw new IllegalStateException("Payment row " + paymentId + " is missing or has another id");
         }
+        return false;
     }
 
     @PreAuthorize("hasRole('CUSTOMER')")
