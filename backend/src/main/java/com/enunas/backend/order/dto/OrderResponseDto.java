@@ -65,6 +65,9 @@ public class OrderResponseDto {
     /** Why an admin cancelled. Null unless the order is CANCELLED. */
     private CancelReason cancellationReason;
 
+    /** Admin only: since when a whole-order cancellation waits for its refund. Null when none is open. */
+    private LocalDateTime cancelClaimedAt;
+
     /** Mollie refund id if the cancellation refunded a captured payment. */
     private String refundTransactionId;
 
@@ -128,7 +131,8 @@ public class OrderResponseDto {
                 .upsellDiscountAmount(order.getUpsellOfferId() != null ? order.getDiscountAmount() : null)
                 .notes(order.getNotes())
                 .hasShippingProblem(order.isShippingProblem())
-                .cancellationReason(order.getCancellationReason())
+                .cancellationReason(order.getCancelClaimedAt() == null ? order.getCancellationReason() : null)
+                .cancelClaimedAt(order.getCancelClaimedAt())
                 .refundTransactionId(order.getRefundTransactionId())
                 .createdAt(order.getCreatedAt())
                 .updatedAt(order.getUpdatedAt())

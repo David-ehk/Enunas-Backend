@@ -8,6 +8,7 @@ import com.enunas.backend.order.dto.CancelOrderDto;
 import com.enunas.backend.order.dto.OrderItemResponseDto;
 import com.enunas.backend.order.dto.OrderResponseDto;
 import com.enunas.backend.order.dto.OrderShipmentDto;
+import com.enunas.backend.order.dto.ReconcileOrderCancelDto;
 import com.enunas.backend.order.dto.ReturnRequestDto;
 import com.enunas.backend.order.dto.SaveReturnShipmentDto;
 import com.enunas.backend.order.dto.ReturnSummaryDto;
@@ -23,6 +24,7 @@ import com.enunas.backend.payment.PaymentProvider;
 import com.enunas.backend.payment.PaymentRepository;
 import com.enunas.backend.payment.PaymentStatus;
 import com.enunas.backend.payment.RefundCommand;
+import com.enunas.backend.payment.RefundVerifier;
 import com.enunas.backend.payment.alert.PaymentAlertService;
 import com.enunas.backend.product.productvariant.ProductVariant;
 import com.enunas.backend.product.productvariant.ProductVariantRepository;
@@ -100,11 +102,13 @@ public class OrderService {
         return forCustomer(toDto(order));
     }
 
-    /** The customer view of an order: everything except admin-only return notes. */
+    /** The customer view of an order: everything except the admin-only parts. */
     private OrderResponseDto forCustomer(OrderResponseDto dto) {
-        if (dto.getReturns() == null) return dto;
-        return dto.toBuilder()
-                .returns(dto.getReturns().stream().map(ReturnSummaryDto::withoutOverrideReason).toList()).build();
+        var builder = dto.toBuilder().cancelClaimedAt(null);
+        if (dto.getReturns() != null) {
+            builder.returns(dto.getReturns().stream().map(ReturnSummaryDto::withoutOverrideReason).toList());
+        }
+        return builder.build();
     }
 
     @PreAuthorize("hasRole('CUSTOMER')")
@@ -329,6 +333,7 @@ public class OrderService {
                     "Your items on order " + order.getOrderNumber() + " were already marked shipped.");
         }
         assertInShippingWindow(order, "Shipment can only be confirmed");
+        assertCancelNotStuck(order);
         // Read before the shipment changes: once it is SHIPPED nothing counts as open any more.
         List<OrderItem> withdrawn = openWithdrawnItems(order, brand.getId());
         if (!withdrawn.isEmpty() && !dto.isWithdrawnItemsShipped()) {
@@ -889,6 +894,7 @@ public class OrderService {
         // that, so backfill a SHIPPED row for every brand that hasn't recorded one, keeping the
         // per-brand shipments list consistent with the order-wide status this call just set.
         if (newStatus == OrderStatus.SHIPPED) {
+            assertCancelNotStuck(order);
             bulkMarkAllBrandsShipped(order);
         }
 
@@ -919,39 +925,126 @@ public class OrderService {
     /**
      * Cancels an order and, when money was captured, refunds it at the provider first.
      *
-     * <p>Deliberately NOT {@code @Transactional}: phase 2 is an outbound Mollie call and must not
-     * hold a pooled DB connection (same rule as the refund flow in ReturnRefundService). Nothing is written until
-     * the refund succeeds, so a provider failure leaves no half-state.
+     * <p>Claim, refund, finalize, like {@link OrderItemCancellationService}. Deliberately NOT
+     * {@code @Transactional}: the Mollie call must not hold a pooled DB connection. The committed claim
+     * stops every other refund of the order meanwhile. It goes away when Mollie refuses, and stays when the
+     * result is unknown, until {@link #reconcileCancel}.
      */
     @PreAuthorize("hasRole('ADMIN')")
     public OrderResponseDto cancelOrder(Long orderId, CancelOrderDto dto, User admin) {
-        CancelPreflight pre = transactionTemplate.execute(s -> validateCancellable(orderId));
-
-        String refundId = null;
-        if (pre.wasPaid()) {
-            try {
-                refundId = paymentProvider.refundPayment(new RefundCommand(
-                        pre.transactionId(),
-                        pre.amount(),
-                        "Admin cancellation of order " + pre.orderNumber(),
-                        "order-cancel-" + pre.orderNumber())).refundId();
-            } catch (Exception e) {
-                log.error("Admin cancel: refund FAILED for order {} — order NOT cancelled: {}",
-                        pre.orderNumber(), e.getMessage());
-                throw new PaymentException("Refund failed at the payment provider — the order was NOT "
-                        + "cancelled. Please retry: " + e.getMessage(), e);
+        paymentRepository.findByOrderId(orderId).ifPresent(paymentAlertService::askBeforeRefund);
+        CancelPreflight pre = transactionTemplate.execute(s -> claimCancellation(orderId, dto, admin));
+        String refundId = pre.wasPaid() ? refundCancellation(orderId, pre) : null;
+        CancelOutcome outcome;
+        try {
+            outcome = transactionTemplate.execute(
+                    s -> persistCancellation(orderId, dto, admin.getEmail(), pre.wasPaid(), refundId));
+        } catch (RuntimeException e) {
+            if (refundId != null) {
+                log.error("CANCEL_RECORDING_FAILED: order {} — refund {} succeeded at the provider but was not "
+                        + "recorded; reconcile with RECORD and this refund id: {}", pre.orderNumber(), refundId, e.getMessage());
             }
+            throw e;
+        }
+        return finishCancellation(orderId, refundId, outcome);
+    }
+
+    private String refundCancellation(Long orderId, CancelPreflight pre) {
+        try {
+            String refundId = paymentProvider.refundPayment(new RefundCommand(
+                    pre.transactionId(),
+                    pre.amount(),
+                    "Admin cancellation of order " + pre.orderNumber(),
+                    pre.claimKey(),
+                    Map.of("claimKey", pre.claimKey()))).refundId();
             if (refundId == null || refundId.isBlank()) {
-                log.error("Admin cancel: provider returned no refund id for order {} — order NOT cancelled",
-                        pre.orderNumber());
-                throw new PaymentException("The payment provider returned no refund id — the order was NOT "
-                        + "cancelled. Check Mollie before retrying.");
+                throw new PaymentException("the provider returned no refund id");
+            }
+            return refundId;
+        } catch (PaymentRejectedException e) {   // also a rate limit: Mollie created nothing
+            log.error("Admin cancel: refund REJECTED for order {} — order NOT cancelled: {}",
+                    pre.orderNumber(), e.getMessage());
+            try {
+                transactionTemplate.executeWithoutResult(s -> releaseCancellation(orderLock.lockFresh(orderId)));
+            } catch (RuntimeException releaseFailure) {
+                log.error("CANCEL_RELEASE_FAILED: order {} — reconcile it with RELEASE: {}",
+                        pre.orderNumber(), releaseFailure.getMessage());
+            }
+            throw new PaymentException("Refund failed at the payment provider — the order was NOT "
+                    + "cancelled. Please retry: " + e.getMessage(), e);
+        } catch (RuntimeException e) {
+            log.error("CANCEL_AMBIGUOUS: order {} — refund outcome unknown, order NOT cancelled: {}",
+                    pre.orderNumber(), e.getMessage());
+            throw new PaymentException("Das Ergebnis der Erstattung ist unklar. Die Bestellung ist noch nicht storniert. "
+                    + "Bitte in Mollie prüfen, ob das Geld zurückgegangen ist, und nach "
+                    + OrderItem.STUCK_AFTER.toMinutes() + " Minuten die Stornierung klären", e);
+        }
+    }
+
+    /**
+     * Closes a stuck claim by an admin's explicit decision. RECORD finishes the cancellation with the refund
+     * found at Mollie, RELEASE undoes the claim once Mollie confirmed that no refund exists.
+     */
+    @PreAuthorize("hasRole('ADMIN')")
+    public OrderResponseDto reconcileCancel(Long orderId, ReconcileOrderCancelDto dto, User admin) {
+        boolean record = dto.action() == ReconcileOrderCancelDto.Action.RECORD;
+        if (record && (dto.refundId() == null || dto.refundId().isBlank())) {
+            throw new IllegalArgumentException("RECORD needs the refund id from Mollie.");
+        }
+        // ask Mollie outside the transaction, then re-check the claim under the lock
+        CancelPreflight claim = transactionTemplate.execute(s -> {
+            Order order = lockStuckCancel(orderId);
+            return paidPreflight(order, paymentRepository.findByOrderId(orderId).orElseThrow());
+        });
+        CancelOutcome outcome;
+        if (record) {
+            RefundVerifier.verify(paymentProvider, claim.transactionId(), claim.amount(), dto.refundId());
+            outcome = transactionTemplate.execute(s -> {
+                Order order = lockStuckCancel(orderId);
+                if (ledgerService.isRefundAlreadyRecorded(dto.refundId())) {
+                    throw new IllegalStateException("Refund id " + dto.refundId() + " is already recorded against a "
+                            + "different cancellation or return.");
+                }
+                CancelOrderDto decision = new CancelOrderDto();
+                decision.setReason(order.getCancellationReason());
+                decision.setNote(order.getCancellationNote());
+                return persistCancellation(orderId, decision, order.getCancelledByAdminEmail(), true, dto.refundId());
+            });
+        } else {
+            RefundVerifier.assertNoneExists(paymentProvider, claim.transactionId(), claim.claimKey());
+            outcome = transactionTemplate.execute(s -> {
+                Order order = releaseCancellation(lockStuckCancel(orderId));
+                return CancelOutcome.done(withPaymentId(OrderResponseDto.from(order, mediaUrlResolver), orderId));
+            });
+        }
+        log.warn("CANCEL_RECONCILED: admin {} {} order {}{}", admin.getEmail(), dto.action(), claim.orderNumber(),
+                record ? " with refund " + dto.refundId() : "");
+        return finishCancellation(orderId, record ? dto.refundId() : null, outcome);
+    }
+
+    private Order lockStuckCancel(Long orderId) {
+        Order order = orderLock.lockFresh(orderId);
+        if (!order.isCancelClaimStuck(LocalDateTime.now())) {
+            throw new IllegalStateException("Für diese Bestellung gibt es keine Stornierung zu klären, oder sie läuft noch. "
+                    + "Das geht erst nach " + OrderItem.STUCK_AFTER.toMinutes() + " Minuten");
+        }
+        return order;
+    }
+
+    private Order releaseCancellation(Order order) {
+        order.releaseCancellationClaim();
+        return orderRepository.save(order);
+    }
+
+    /** After the commit: a refund that is already dead at Mollie alerts the admin, even if no webhook follows. */
+    private OrderResponseDto finishCancellation(Long orderId, String refundId, CancelOutcome outcome) {
+        if (refundId != null) {
+            try {
+                paymentRepository.findByOrderId(orderId).ifPresent(paymentAlertService::detectFailedRefunds);
+            } catch (RuntimeException e) {   // the cancellation itself is done
+                log.error("CANCEL_REFUND_CHECK_FAILED: order {} refund {}: {}", orderId, refundId, e.getMessage());
             }
         }
-        final String finalRefundId = refundId;
-        final boolean wasPaid = pre.wasPaid();
-        CancelOutcome outcome = transactionTemplate.execute(
-                s -> persistCancellation(orderId, dto, admin, wasPaid, finalRefundId));
         if (outcome.blockedMessage() != null) {
             // Thrown only AFTER the transaction has committed. Throwing inside it would roll back the
             // very refund record persistCancellation may just have written — forgetting money already returned.
@@ -967,7 +1060,13 @@ public class OrderService {
     }
 
     /** What phase 1 establishes, carried into phases 2 and 3. */
-    private record CancelPreflight(String orderNumber, boolean wasPaid, String transactionId, BigDecimal amount) {}
+    private record CancelPreflight(String orderNumber, boolean wasPaid, String transactionId, BigDecimal amount,
+                                   String claimKey) {}
+
+    private static CancelPreflight paidPreflight(Order order, Payment payment) {
+        return new CancelPreflight(order.getOrderNumber(), true, payment.getTransactionId(), payment.getAmount(),
+                order.cancelClaimKey());
+    }
 
     private static final Set<OrderStatus> CANCELLABLE = EnumSet.of(
             OrderStatus.PENDING, OrderStatus.PAID, OrderStatus.SHIPPING_PROBLEM,
@@ -976,8 +1075,9 @@ public class OrderService {
     private static final String ITEMS_ALREADY_CANCELLED =
             "Einzelne Artikel sind schon storniert. Bitte die übrigen einzeln stornieren";
 
-    private CancelPreflight validateCancellable(Long orderId) {
-        Order order = findById(orderId);
+    /** Checks everything under the order's lock and, when money has to go back, stores the claim. */
+    private CancelPreflight claimCancellation(Long orderId, CancelOrderDto dto, User admin) {
+        Order order = orderLock.lockFresh(orderId);
         if (!CANCELLABLE.contains(order.getStatus())) {
             throw new IllegalStateException("Order " + order.getOrderNumber() + " cannot be cancelled from "
                     + order.getStatus() + ".");
@@ -1011,14 +1111,13 @@ public class OrderService {
             throw new IllegalStateException("Order " + order.getOrderNumber() + " is in status " + order.getStatus()
                     + " but has no captured payment — refusing to cancel; this needs a manual check.");
         }
-        if (wasPaid) {
-            paymentAlertService.assertWithinPayment(order, payment, payment.getAmount().add(
-                    PaymentRefundStatus.refundedSoFar(order, returnOrderRepository.findClaimedByOrderId(orderId),
-                            r -> true, orderShippingSnapshotRepository)), BigDecimal.ZERO);
-        }
-        return new CancelPreflight(order.getOrderNumber(), wasPaid,
-                wasPaid ? payment.getTransactionId() : null,
-                wasPaid ? payment.getAmount() : null);
+        if (!wasPaid) return new CancelPreflight(order.getOrderNumber(), false, null, null, null);
+        paymentAlertService.assertWithinPayment(order, payment, payment.getAmount().add(
+                PaymentRefundStatus.refundedSoFar(order, returnOrderRepository.findClaimedByOrderId(orderId),
+                        r -> true, orderShippingSnapshotRepository)), BigDecimal.ZERO);
+        order.claimCancellation(dto.getReason(), dto.getNote(), admin.getEmail(), LocalDateTime.now());
+        orderRepository.save(order);
+        return paidPreflight(order, payment);
     }
 
     /**
@@ -1034,6 +1133,7 @@ public class OrderService {
                 paymentRepository.save(p);
             });
             order.setRefundTransactionId(refundId);
+            order.releaseCancellationClaim();
             orderRepository.save(order);
             log.error(tag + ": order {} " + logWhat + "; refund {} recorded, order NOT cancelled. " + logAdvice,
                     order.getOrderNumber(), refundId);
@@ -1043,7 +1143,7 @@ public class OrderService {
                 : plainReason));
     }
 
-    private CancelOutcome persistCancellation(Long orderId, CancelOrderDto dto, User admin,
+    private CancelOutcome persistCancellation(Long orderId, CancelOrderDto dto, String adminEmail,
                                               boolean wasPaid, String refundId) {
         Order order = orderLock.lockFresh(orderId);
 
@@ -1090,9 +1190,7 @@ public class OrderService {
                     "had an item cancelled while the refund was in flight", "was not cancelled: " + ITEMS_ALREADY_CANCELLED);
         }
 
-        order.setCancellationReason(dto.getReason());
-        order.setCancellationNote(dto.getNote());
-        order.setCancelledByAdminEmail(admin.getEmail());
+        order.claimCancellation(dto.getReason(), dto.getNote(), adminEmail, null);
         order.setRefundTransactionId(refundId);
         order.setStatus(OrderStatus.CANCELLED);
 
@@ -1112,7 +1210,7 @@ public class OrderService {
                 order.getBuyer().getEmail(), order.getOrderNumber(), dto.getReason(),
                 refundedAmount, order.getCurrency()));
 
-        log.info("Order {} cancelled by admin {} — reason: {}{}", order.getOrderNumber(), admin.getEmail(),
+        log.info("Order {} cancelled by admin {} — reason: {}{}", order.getOrderNumber(), adminEmail,
                 dto.getReason(), refundId != null ? ", refund " + refundId : "");
         return CancelOutcome.done(withPaymentId(OrderResponseDto.from(order, mediaUrlResolver), order.getId()));
     }
@@ -1379,6 +1477,17 @@ public class OrderService {
         if (status != OrderStatus.PAID && status != OrderStatus.PARTIALLY_SHIPPED) {
             throw new IllegalStateException(
                     action + " for a paid order awaiting dispatch. Current status: " + status);
+        }
+    }
+
+    /**
+     * The customer may have the money back already. In the first minutes a parcel may still be confirmed:
+     * persistCancellation then records the refund without cancelling the order.
+     */
+    private static void assertCancelNotStuck(Order order) {
+        if (order.isCancelClaimStuck(LocalDateTime.now())) {
+            throw new IllegalStateException(
+                    "Diese Bestellung wird gerade storniert. Bitte nicht versenden, bis Enunas das geklärt hat");
         }
     }
 
@@ -1650,7 +1759,7 @@ public class OrderService {
                 .total(total)
                 .currency(order.getCurrency())
                 .notes(order.getNotes())
-                .cancellationReason(order.getCancellationReason())
+                .cancellationReason(order.getCancelClaimedAt() == null ? order.getCancellationReason() : null)
                 .createdAt(order.getCreatedAt())
                 .updatedAt(order.getUpdatedAt());
 

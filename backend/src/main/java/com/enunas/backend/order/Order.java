@@ -113,6 +113,41 @@ public class Order {
 
     private String cancelledByAdminEmail;
 
+    /**
+     * Open claim of a whole-order cancellation (V65): set before Mollie is asked for the refund, null again
+     * once the refund is recorded or the claim is released. Reason, note and admin above are stored with it.
+     */
+    private LocalDateTime cancelClaimedAt;
+
+    /** The idempotency and claim key of the refund. Always the same, so a retry can never pay a second time. */
+    public String cancelClaimKey() {
+        return "order-cancel-" + orderNumber;
+    }
+
+    public void claimCancellation(CancelReason reason, String note, String adminEmail, LocalDateTime now) {
+        cancelClaimedAt = now;
+        cancellationReason = reason;
+        cancellationNote = note;
+        cancelledByAdminEmail = adminEmail;
+    }
+
+    public void releaseCancellationClaim() {
+        claimCancellation(null, null, null, null);
+    }
+
+    /** Old enough that its refund is no longer in flight, see {@link OrderItem#STUCK_AFTER}. */
+    public boolean isCancelClaimStuck(LocalDateTime now) {
+        return cancelClaimedAt != null && !cancelClaimedAt.isAfter(now.minus(OrderItem.STUCK_AFTER));
+    }
+
+    /** No other refund of this order may be sent while its cancellation is open. Call it under the order's lock. */
+    public void assertNoOpenCancelClaim() {
+        if (cancelClaimedAt != null) {
+            throw new IllegalStateException("Die Stornierung der ganzen Bestellung ist noch nicht abgeschlossen. Es "
+                    + "wurde nichts erstattet. Bitte zuerst diese Stornierung klären");
+        }
+    }
+
     /** Last day of the withdrawal period (Berlin), see {@link WithdrawalPeriod}; null until delivered. */
     public LocalDate withdrawalDeadline() {
         return deliveredAt == null ? null : WithdrawalPeriod.lastDay(deliveredAt);

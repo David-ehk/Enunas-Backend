@@ -27,6 +27,7 @@ import com.enunas.backend.order.dto.CancelOrderDto;
 import com.enunas.backend.order.dto.CancelOrderItemsDto;
 import com.enunas.backend.order.dto.OrderResponseDto;
 import com.enunas.backend.order.dto.ReconcileItemCancellationDto;
+import com.enunas.backend.order.dto.ReconcileOrderCancelDto;
 import com.enunas.backend.order.dto.ReturnRequestDto;
 import com.enunas.backend.product.dto.UpdateProductDto;
 import com.enunas.backend.user.User;
@@ -303,6 +304,14 @@ public class AdminController {
             @Valid @RequestBody CancelOrderDto dto,
             @AuthenticationPrincipal User admin) {
         return ResponseEntity.ok(orderService.cancelOrder(orderId, dto, admin));
+    }
+
+    @PostMapping("/orders/{orderId}/cancel/reconcile")
+    public ResponseEntity<OrderResponseDto> reconcileOrderCancel(
+            @PathVariable Long orderId,
+            @Valid @RequestBody ReconcileOrderCancelDto dto,
+            @AuthenticationPrincipal User admin) {
+        return ResponseEntity.ok(orderService.reconcileCancel(orderId, dto, admin));
     }
 
     @PostMapping("/orders/{orderId}/cancel-items")

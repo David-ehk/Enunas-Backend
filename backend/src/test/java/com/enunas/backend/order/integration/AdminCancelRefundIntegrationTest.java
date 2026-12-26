@@ -393,14 +393,8 @@ class AdminCancelRefundIntegrationTest extends AbstractDiscountIntegrationTest {
     void concurrentCancels_refundOnceAndOneWins() throws Exception {
         Fixture f = paidOrder();
 
-        // cancelOrder's phase 2 (the Mollie call) runs BEFORE phase 3 takes any row lock (see its
-        // javadoc: phase 2 must not hold a pooled DB connection), so under genuine concurrency BOTH
-        // racing admin-cancel calls legitimately reach paymentProvider.refundPayment — verified
-        // empirically: it is invoked twice here, both from OrderService.cancelOrder. The "refund once"
-        // guarantee is therefore NOT "the method is called once" but "both calls resolve to the SAME
-        // refund id" — the payment provider's idempotency-key contract (real Mollie) / the atomic
-        // MockPaymentStore.replayOrMint (mock) ensures only one refund is ever minted, and the second
-        // caller replays it. Capture what each invocation actually returned to verify that directly.
+        // The winner stores its claim under the order's lock before it asks Mollie, so the loser is
+        // refused without a call.
         List<String> refundIds = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
         doAnswer(inv -> {
             RefundResult result = (RefundResult) inv.callRealMethod();
@@ -426,10 +420,7 @@ class AdminCancelRefundIntegrationTest extends AbstractDiscountIntegrationTest {
                 "SELECT COUNT(*) FROM ledger_entries WHERE order_id = ? AND entry_type = 'REFUND_REVERSAL'",
                 Integer.class, f.orderId())).isEqualTo(2); // one product + one shipping entry, single reversal
         assertThat(brandPending(f.brandId())).isEqualByComparingTo("0.00");
-        // Both calls happened, but both must have resolved to the SAME refund id — one refund at the
-        // provider, not two — proving the atomic replay-or-mint fix actually works under real threads.
-        assertThat(refundIds).hasSize(2);
-        assertThat(refundIds).as("both calls must resolve to the same refund id").containsOnly(refundIds.get(0));
+        assertThat(refundIds).hasSize(1);
     }
 
     // ===== helpers =====

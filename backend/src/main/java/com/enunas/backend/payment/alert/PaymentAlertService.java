@@ -112,9 +112,11 @@ public class PaymentAlertService {
      * claimed or about to be sent, the new one included; {@code postage} is the return postage in the new one.
      * Chargebacks count also after their alert is closed. External refunds do not: a failed refund that was
      * repaid by hand would count twice. Call it under the lock the claim is stored under.
-     * An open alert is refused first: that text tells the admin what to do.
+     * An open cancellation of the whole order blocks everything else, its refund may be on the way.
+     * An open alert is refused next: that text tells the admin what to do.
      */
     public void assertWithinPayment(Order order, Payment payment, BigDecimal outgoing, BigDecimal postage) {
+        order.assertNoOpenCancelClaim();
         assertNoUnclearMoney(order.getId());
         if (order.getRefundTransactionId() != null) {
             throw new IllegalStateException("Es wurde nichts erstattet: Die ganze Bestellung ist schon erstattet. "
@@ -189,7 +191,7 @@ public class PaymentAlertService {
      * Item and whole-order cancellations finalize at once, so a refund Mollie later fails or cancels would go unnoticed
      * and the customer would never get the money. Each such refund is flagged once.
      */
-    private void detectFailedRefunds(Payment payment) {
+    public void detectFailedRefunds(Payment payment) {
         for (String refundId : alertRepository.refundIdsToCheck(payment.getOrder().getId())) {
             if (alertRepository.existsByProviderReference(refundId)) continue;
             RefundStatusResult status;
