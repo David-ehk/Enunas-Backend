@@ -100,6 +100,7 @@ public class WithdrawalService {
         List<String> returnNumbers = delivered.isEmpty() ? List.of()
                 : orderService.requestWithdrawalReturns(order, delivered);
 
+        Map<Long, Integer> returned = returnOrderRepository.returnedUnits(order.getId());
         List<WithdrawalReceivedEvent.Line> lines = new ArrayList<>();
         for (OrderItem i : order.getItems()) {
             if (!ids.contains(i.getId())) continue;
@@ -110,7 +111,8 @@ public class WithdrawalService {
                     + ", " + i.getVariantSnapshotSize() + ") × " + i.getQuantity(),
                     brand.getBrandName(), brand.notificationEmail(), status,
                     status == Status.NOT_SHIPPED ? null
-                            : address.isRoutable() ? address.formatted() : BrandReturnAddress.UNAVAILABLE));
+                            : address.isRoutable() ? address.formatted() : BrandReturnAddress.UNAVAILABLE,
+                    status == Status.DELIVERED && returned.getOrDefault(i.getId(), 0) >= i.getQuantity()));
         }
         eventPublisher.publishEvent(new WithdrawalReceivedEvent(
                 order.getBuyer().getEmail(), customerName(order), order.getOrderNumber(), now, dto.note(), lines));

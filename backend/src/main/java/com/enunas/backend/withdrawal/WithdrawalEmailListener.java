@@ -58,7 +58,9 @@ public class WithdrawalEmailListener {
                         + list(e.lines(), l -> l.description() + " (" + l.brandName() + ", " + switch (l.status()) {
                             case NOT_SHIPPED -> "laut System nicht versendet: beim Brand prüfen, dann in der Widerrufsliste auf Erstatten klicken";
                             case SHIPPED -> "Retoure nach Zustellung anlegen";
-                            case DELIVERED -> "Retoure wurde angelegt";
+                            case DELIVERED -> l.returnOpened() ? "Retoure wurde angelegt"
+                                    : "Marke hat schon eine laufende Retoure: die Retoure für diesen Artikel "
+                                    + "öffnet sich, sobald die laufende erstattet ist";
                         } + ")"));
     }
 
