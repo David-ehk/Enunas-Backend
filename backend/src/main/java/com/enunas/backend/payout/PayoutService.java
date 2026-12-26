@@ -13,10 +13,12 @@ import com.enunas.backend.payout.dto.PayoutDashboardDto;
 import com.enunas.backend.payout.dto.PayoutResponseDto;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -34,6 +36,7 @@ public class PayoutService {
     private final BrandPayoutProfileRepository brandPayoutProfileRepository;
     private final LedgerService ledgerService;
     private final LedgerRepository ledgerRepository;
+    private final TransactionTemplate transactionTemplate;
 
     // ===== Generation =====
 
@@ -50,84 +53,104 @@ public class PayoutService {
      * or chargeback unrelated to it.
      *
      * Brands already holding a PENDING or APPROVED payout are skipped — idempotent.
+     * Each brand has its own transaction: when a parallel call creates a brand's payouts first, the unique
+     * index refuses ours and the other brands go on. A call that lost every collision and created nothing
+     * ends with a 409.
      * Brands with no payout profile are skipped with a warning.
      * Brands whose available balance is fully consumed by outstanding debt get no payout
      * (they will show in the dashboard as negative-balance warnings instead).
      */
-    @Transactional
     public List<PayoutResponseDto> generatePayouts() {
-        List<BrandEconomics> allEcos = brandEconomicsRepository.findAll();
         List<Payout> created = new ArrayList<>();
+        boolean collided = false;
 
-        for (BrandEconomics eco : allEcos) {
-            BrandPartner brand = eco.getBrandPartner();
-            Long brandId = brand.getId();
-
-            if (brand.getStatus() != BrandStatus.ACTIVE) {
-                log.debug("generatePayouts: brand {} status={} — skipping", brandId, brand.getStatus());
-                continue;
+        for (Long brandId : brandEconomicsRepository.findAllBrandIds()) {
+            try {
+                created.addAll(transactionTemplate.execute(tx -> generateForBrand(brandId)));
+            } catch (DataIntegrityViolationException e) {
+                if (!String.valueOf(e.getMostSpecificCause().getMessage()).contains("uq_payout_open")) {
+                    throw e;
+                }
+                log.warn("generatePayouts: brand {} got its payouts from a parallel call — skipping", brandId);
+                collided = true;
             }
-
-            if (payoutRepository.existsByBrandPartnerIdAndStatusIn(
-                    brandId, List.of(PayoutStatus.PENDING, PayoutStatus.APPROVED))) {
-                log.debug("generatePayouts: brand {} already has open payout — skipping", brandId);
-                continue;
-            }
-
-            BigDecimal available = eco.getPayoutBalance();
-            if (available.compareTo(BigDecimal.ZERO) <= 0) {
-                continue;
-            }
-
-            BrandPayoutProfile profile = brandPayoutProfileRepository.findByBrandPartner_Id(brandId).orElse(null);
-            if (profile == null) {
-                log.warn("generatePayouts: brand {} has payoutBalance={} but no payout profile", brandId, available);
-                continue;
-            }
-
-            BigDecimal debt         = eco.getOutstandingDebt();
-            BigDecimal debtAbsorbed = debt.min(available).setScale(2, RoundingMode.HALF_UP);
-            BigDecimal netAmount    = available.subtract(debtAbsorbed).setScale(2, RoundingMode.HALF_UP);
-
-            if (netAmount.compareTo(BigDecimal.ZERO) <= 0) {
-                log.warn("generatePayouts: brand {} available={} fully consumed by debt={} — no payout generated",
-                        brandId, available, debt);
-                continue;
-            }
-
-            BigDecimal grossShipping = ledgerRepository.sumAvailableShippingForBrand(brandId).orElse(BigDecimal.ZERO);
-            BigDecimal grossProduct  = ledgerRepository.sumAvailableProductForBrand(brandId).orElse(BigDecimal.ZERO);
-            BigDecimal grossTotal    = grossShipping.add(grossProduct);
-
-            // Shipping's share of the net amount (and of debt absorption), by the same ratio it
-            // has in the raw available balance. Revenue gets the remainder rather than its own
-            // ratio-based calculation, so the two rows always sum exactly to netAmount/debtAbsorbed
-            // with no rounding drift. grossTotal <= 0 shouldn't happen (netAmount > 0 implies some
-            // AVAILABLE money exists) but falls back to an all-REVENUE payout rather than dividing
-            // by zero.
-            BigDecimal shippingRatio = grossTotal.compareTo(BigDecimal.ZERO) > 0
-                    ? grossShipping.divide(grossTotal, 10, RoundingMode.HALF_UP)
-                    : BigDecimal.ZERO;
-
-            BigDecimal shippingAmount       = netAmount.multiply(shippingRatio).setScale(2, RoundingMode.HALF_UP);
-            BigDecimal revenueAmount        = netAmount.subtract(shippingAmount);
-            BigDecimal shippingDebtAbsorbed = debtAbsorbed.multiply(shippingRatio).setScale(2, RoundingMode.HALF_UP);
-            BigDecimal revenueDebtAbsorbed  = debtAbsorbed.subtract(shippingDebtAbsorbed);
-
-            if (revenueAmount.compareTo(BigDecimal.ZERO) > 0) {
-                created.add(payoutRepository.save(buildPayout(
-                        brandId, PayoutType.REVENUE, revenueAmount, revenueDebtAbsorbed, profile)));
-            }
-            if (shippingAmount.compareTo(BigDecimal.ZERO) > 0) {
-                created.add(payoutRepository.save(buildPayout(
-                        brandId, PayoutType.SHIPPING, shippingAmount, shippingDebtAbsorbed, profile)));
-            }
-            log.info("generatePayouts: brand={} revenue={} shipping={} debtAbsorbed={} (revenue={}/shipping={})",
-                    brandId, revenueAmount, shippingAmount, debtAbsorbed, revenueDebtAbsorbed, shippingDebtAbsorbed);
         }
 
         log.info("generatePayouts: {} payout record(s) created", created.size());
+        if (collided && created.isEmpty()) {
+            throw new IllegalStateException(
+                    "Die Auszahlungen werden gerade schon erstellt. Bitte die Liste neu laden.");
+        }
         return created.stream().map(PayoutResponseDto::from).toList();
+    }
+
+    private List<Payout> generateForBrand(Long brandId) {
+        BrandEconomics eco = brandEconomicsRepository.findByBrandPartner_Id(brandId).orElseThrow();
+        BrandPartner brand = eco.getBrandPartner();
+        List<Payout> created = new ArrayList<>();
+
+        if (brand.getStatus() != BrandStatus.ACTIVE) {
+            log.debug("generatePayouts: brand {} status={} — skipping", brandId, brand.getStatus());
+            return created;
+        }
+
+        if (payoutRepository.existsByBrandPartnerIdAndStatusIn(
+                brandId, List.of(PayoutStatus.PENDING, PayoutStatus.APPROVED))) {
+            log.debug("generatePayouts: brand {} already has open payout — skipping", brandId);
+            return created;
+        }
+
+        BigDecimal available = eco.getPayoutBalance();
+        if (available.compareTo(BigDecimal.ZERO) <= 0) {
+            return created;
+        }
+
+        BrandPayoutProfile profile = brandPayoutProfileRepository.findByBrandPartner_Id(brandId).orElse(null);
+        if (profile == null) {
+            log.warn("generatePayouts: brand {} has payoutBalance={} but no payout profile", brandId, available);
+            return created;
+        }
+
+        BigDecimal debt         = eco.getOutstandingDebt();
+        BigDecimal debtAbsorbed = debt.min(available).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal netAmount    = available.subtract(debtAbsorbed).setScale(2, RoundingMode.HALF_UP);
+
+        if (netAmount.compareTo(BigDecimal.ZERO) <= 0) {
+            log.warn("generatePayouts: brand {} available={} fully consumed by debt={} — no payout generated",
+                    brandId, available, debt);
+            return created;
+        }
+
+        BigDecimal grossShipping = ledgerRepository.sumAvailableShippingForBrand(brandId).orElse(BigDecimal.ZERO);
+        BigDecimal grossProduct  = ledgerRepository.sumAvailableProductForBrand(brandId).orElse(BigDecimal.ZERO);
+        BigDecimal grossTotal    = grossShipping.add(grossProduct);
+
+        // Shipping's share of the net amount (and of debt absorption), by the same ratio it
+        // has in the raw available balance. Revenue gets the remainder rather than its own
+        // ratio-based calculation, so the two rows always sum exactly to netAmount/debtAbsorbed
+        // with no rounding drift. grossTotal <= 0 shouldn't happen (netAmount > 0 implies some
+        // AVAILABLE money exists) but falls back to an all-REVENUE payout rather than dividing
+        // by zero.
+        BigDecimal shippingRatio = grossTotal.compareTo(BigDecimal.ZERO) > 0
+                ? grossShipping.divide(grossTotal, 10, RoundingMode.HALF_UP)
+                : BigDecimal.ZERO;
+
+        BigDecimal shippingAmount       = netAmount.multiply(shippingRatio).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal revenueAmount        = netAmount.subtract(shippingAmount);
+        BigDecimal shippingDebtAbsorbed = debtAbsorbed.multiply(shippingRatio).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal revenueDebtAbsorbed  = debtAbsorbed.subtract(shippingDebtAbsorbed);
+
+        if (revenueAmount.compareTo(BigDecimal.ZERO) > 0) {
+            created.add(payoutRepository.save(buildPayout(
+                    brandId, PayoutType.REVENUE, revenueAmount, revenueDebtAbsorbed, profile)));
+        }
+        if (shippingAmount.compareTo(BigDecimal.ZERO) > 0) {
+            created.add(payoutRepository.save(buildPayout(
+                    brandId, PayoutType.SHIPPING, shippingAmount, shippingDebtAbsorbed, profile)));
+        }
+        log.info("generatePayouts: brand={} revenue={} shipping={} debtAbsorbed={} (revenue={}/shipping={})",
+                brandId, revenueAmount, shippingAmount, debtAbsorbed, revenueDebtAbsorbed, shippingDebtAbsorbed);
+        return created;
     }
 
     private Payout buildPayout(Long brandId, PayoutType type, BigDecimal amount, BigDecimal debtAbsorbed,
@@ -146,11 +169,21 @@ public class PayoutService {
 
     // ===== State transitions =====
 
+    /**
+     * Refused when a refund since the generation left less balance than the brand's open payouts need. REVENUE
+     * and SHIPPING share one balance, so they are checked together: each paid one takes its part off both sides.
+     */
     @Transactional
     public PayoutResponseDto approvePayout(Long payoutId, String adminEmail) {
         Payout payout = findById(payoutId);
         if (payout.getStatus() != PayoutStatus.PENDING) {
             throw new IllegalStateException("Only PENDING payouts can be approved. Current: " + payout.getStatus());
+        }
+        BigDecimal balance = brandEconomicsRepository.findByBrandPartner_Id(payout.getBrandPartnerId())
+                .map(BrandEconomics::getPayoutBalance).orElse(BigDecimal.ZERO);
+        if (payoutRepository.sumOpenForBrand(payout.getBrandPartnerId()).compareTo(balance) > 0) {
+            throw new IllegalStateException("Seit der Erstellung gab es eine Erstattung. "
+                    + "Bitte noch nicht überwiesene Auszahlungen dieser Marke stornieren und neu generieren.");
         }
         payout.setStatus(PayoutStatus.APPROVED);
         payout.setApprovedAt(LocalDateTime.now());

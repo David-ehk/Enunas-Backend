@@ -88,12 +88,22 @@ public class BrandEconomics {
         return absorbed;
     }
 
-    /** Money sent to the brand ({@code net}) plus debt settled from it ({@code debtAbsorbed}); clipped at 0. */
+    /**
+     * Money sent to the brand ({@code net}) plus debt settled from it ({@code debtAbsorbed}). Balance minus debt
+     * always falls by exactly {@code net}: what the balance no longer covers becomes debt, and debt that is
+     * already gone stays on the balance.
+     */
     public void recordTransfer(BigDecimal net, BigDecimal debtAbsorbed) {
-        payoutBalance = payoutBalance.subtract(net.add(debtAbsorbed)).max(BigDecimal.ZERO);
         paidOutTotal = paidOutTotal.add(net);
-        if (debtAbsorbed.signum() > 0) {
-            outstandingDebt = outstandingDebt.subtract(debtAbsorbed).max(BigDecimal.ZERO);
+        payoutBalance = payoutBalance.subtract(net).subtract(debtAbsorbed);
+        outstandingDebt = outstandingDebt.subtract(debtAbsorbed);
+        if (payoutBalance.signum() < 0) {
+            outstandingDebt = outstandingDebt.subtract(payoutBalance);
+            payoutBalance = BigDecimal.ZERO;
+        }
+        if (outstandingDebt.signum() < 0) {
+            payoutBalance = payoutBalance.subtract(outstandingDebt);
+            outstandingDebt = BigDecimal.ZERO;
         }
     }
 

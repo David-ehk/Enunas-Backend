@@ -127,8 +127,9 @@ enunas:
   platform:
     commission-rate: 0.18
   payout:
-    hold-days: 7
+    hold-days: 30
     release-cron: "0 0 2 * * ?"
+    generation-cron: "0 0 6 1 * *"
   vat:
     product-rate: 0.19
     service-rate: 0.19

@@ -12,10 +12,10 @@ public class PayoutGenerationScheduler {
 
     private final PayoutService payoutService;
 
-    // Every Monday at 06:00 — override via enunas.payout.generation-cron
-    @Scheduled(cron = "${enunas.payout.generation-cron:0 0 6 * * MON}")
-    public void runWeeklyPayoutGeneration() {
-        log.info("PayoutGenerationScheduler: starting weekly payout generation");
+    // The 1st of every month at 06:00 UTC — override via enunas.payout.generation-cron
+    @Scheduled(cron = "${enunas.payout.generation-cron:0 0 6 1 * *}")
+    public void runPayoutGeneration() {
+        log.info("PayoutGenerationScheduler: starting monthly payout generation");
         try {
             var payouts = payoutService.generatePayouts();
             log.info("PayoutGenerationScheduler: {} payout record(s) generated", payouts.size());
