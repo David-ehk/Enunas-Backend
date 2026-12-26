@@ -530,8 +530,8 @@ class WithdrawalBrandAnswerIntegrationTest extends AbstractReturnRefundIntegrati
         assertThat(r.getStatusCode().value()).isEqualTo(201);
         assertThat((List<?>) r.getBody().get("returnNumbers")).isEmpty();
         assertThat(declarations(f.orderId())).isEqualTo(1);
-        verify(emailService).sendPlainTextEmail(eq("customer@it.local"),
-                startsWith("Eingangsbestätigung deines Widerrufs"), anyString());
+        verify(emailService).sendPlainTextEmailReliably(eq("withdrawal-customer"), anyString(),
+                eq("customer@it.local"), startsWith("Eingangsbestätigung deines Widerrufs"), anyString());
         assertThat(returnCount(f.orderId())).isEqualTo(1);
         assertThat(returnRow(running)).containsEntry("status", "APPROVED");
         assertThat(itemsOnReturn(running)).containsExactly(f.a1());
