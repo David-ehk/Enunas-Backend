@@ -8,10 +8,14 @@ import org.junit.jupiter.api.Test;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class EmailServiceTest {
@@ -50,6 +54,33 @@ class EmailServiceTest {
                 Viele Grüße
                 Dein Enunas Team
                 """);
+    }
+
+    @Test
+    void attachmentsAreRealPdfParts() throws Exception {
+        MimeMessage message = new MimeMessage((Session) null);
+        JavaMailSender sender = mock(JavaMailSender.class);
+        when(sender.createMimeMessage()).thenReturn(message);
+        EmailService service = new EmailService(sender, new EmailTemplates());
+        ReflectionTestUtils.setField(service, "fromEmail", "shop@enunas.com");
+        String html = "<p>Hallo</p>";
+
+        service.sendHtmlEmailReliably("order-confirmation", "EN-1", "a@b.de", "Betreff", html,
+                List.of("test.pdf", "test2.pdf"));
+
+        message.saveChanges();
+        verify(sender).send(message);
+        List<String> names = new ArrayList<>();
+        Multipart parts = (Multipart) message.getContent();
+        for (int i = 0; i < parts.getCount(); i++) {
+            BodyPart part = parts.getBodyPart(i);
+            if (part.getFileName() == null) continue;
+            assertThat(part.isMimeType("application/pdf")).isTrue();
+            assertThat(new String(part.getInputStream().readAllBytes(), StandardCharsets.ISO_8859_1)).startsWith("%PDF");
+            names.add(part.getFileName());
+        }
+        assertThat(names).containsExactly("test.pdf", "test2.pdf");
+        assertThat(part(message.getContent(), "text/html")).isEqualTo(html);
     }
 
     /** The first part of that type, searched through the nested multiparts; null when there is none. */
