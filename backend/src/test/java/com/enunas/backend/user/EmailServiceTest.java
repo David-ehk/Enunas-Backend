@@ -5,19 +5,31 @@ import jakarta.mail.Multipart;
 import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.mail.MailSendException;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+@ExtendWith(OutputCaptureExtension.class)
 class EmailServiceTest {
 
     @Test
@@ -63,7 +75,8 @@ class EmailServiceTest {
         when(sender.createMimeMessage()).thenReturn(message);
         EmailService service = new EmailService(sender, new EmailTemplates());
         ReflectionTestUtils.setField(service, "fromEmail", "shop@enunas.com");
-        String html = "<p>Hallo</p>";
+        ReflectionTestUtils.setField(service, "retryDelay", Duration.ofMillis(1));
+        String html = "<p>Hallo</p><img src=\"cid:logo-header.png\">";
 
         service.sendHtmlEmailReliably("order-confirmation", "EN-1", "a@b.de", "Betreff", html,
                 List.of("test.pdf", "test2.pdf"));
@@ -81,6 +94,37 @@ class EmailServiceTest {
         }
         assertThat(names).containsExactly("test.pdf", "test2.pdf");
         assertThat(part(message.getContent(), "text/html")).isEqualTo(html);
+        ByteArrayOutputStream raw = new ByteArrayOutputStream();
+        message.writeTo(raw);
+        assertThat(raw.toString(StandardCharsets.ISO_8859_1)).contains("Content-ID: <logo-header.png>");
+    }
+
+    /** Terms and withdrawal instruction are a legal duty: better a marker in the log than a mail without them. */
+    @Test
+    void missingAttachment_sendsNoMail_andLeavesTheMarker(CapturedOutput log) {
+        JavaMailSender sender = mock(JavaMailSender.class);
+        when(sender.createMimeMessage()).thenAnswer(call -> new MimeMessage((Session) null));
+        AtomicInteger sent = new AtomicInteger();
+        // Like the real sender: the attachment is read while the mail is written to the server.
+        doAnswer(call -> {
+            MimeMessage message = call.getArgument(0);
+            try {
+                message.saveChanges();
+                message.writeTo(OutputStream.nullOutputStream());
+            } catch (IOException e) {
+                throw new MailSendException("writing failed", e);
+            }
+            return sent.incrementAndGet();
+        }).when(sender).send(any(MimeMessage.class));
+        EmailService service = new EmailService(sender, new EmailTemplates());
+        ReflectionTestUtils.setField(service, "fromEmail", "shop@enunas.com");
+        ReflectionTestUtils.setField(service, "retryDelay", Duration.ofMillis(1));
+
+        service.sendHtmlEmailReliably("order-confirmation", "EN-1", "a@b.de", "Betreff", "<p>Hallo</p>",
+                List.of("test.pdf", "missing.pdf"));
+
+        assertThat(sent).hasValue(0);
+        assertThat(log).contains("EMAIL_DELIVERY_FAILURE type=order-confirmation order=EN-1");
     }
 
     /** The first part of that type, searched through the nested multiparts; null when there is none. */
