@@ -650,7 +650,7 @@ public class OrderService {
 
     /**
      * Refunds the full captured amount of a cancelled order. Runs outside any transaction (see
-     * {@link #confirmPaymentByWebhook}). Never throws: the webhook has already done its job, and a
+     * {@link #confirmPaymentByWebhook}). A failed refund never throws, it alerts the admin: the webhook has already done its job, and a
      * failure here leaves the committed {@link #REFUND_REQUIRED} flag for an admin rather than
      * making Mollie retry a webhook that would — correctly — no-op on the recorded payment.
      */
@@ -674,6 +674,7 @@ public class OrderService {
         } catch (Exception e) {
             log.error("REFUND_REQUIRED: order {} — automatic refund of payment {} FAILED, refund manually in Mollie: {}",
                     order.getOrderNumber(), payment.getTransactionId(), e.getMessage());
+            paymentAlertService.refundFailed(order, payment.getTransactionId(), payment.getAmount());
             return;
         }
 

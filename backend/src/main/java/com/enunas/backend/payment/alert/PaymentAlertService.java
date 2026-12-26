@@ -14,6 +14,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -38,7 +39,7 @@ public class PaymentAlertService {
      * unique provider reference makes the redelivery harmless.
      */
     public void detect(Payment payment) {
-        detectFailedItemRefunds(payment);
+        detectFailedRefunds(payment);
         for (ProviderReversal reversal : paymentProvider.listReversals(payment.getTransactionId())) {
             boolean chargeback = reversal.type() == ProviderReversal.Type.CHARGEBACK;
             if (!chargeback && alertRepository.isRefundKnownToApp(reversal.reference(), reversal.claimKey())) continue;
@@ -112,11 +113,20 @@ public class PaymentAlertService {
     }
 
     /**
-     * Item cancellations finalize at once, so a refund Mollie later fails or cancels would go unnoticed
+     * The customer did not get this money back. {@code reference} is the refund id, or the payment id
+     * when no refund exists.
+     */
+    public void refundFailed(Order order, String reference, BigDecimal amount) {
+        alertRepository.save(PaymentAlert.builder().order(order).type(PaymentAlert.Type.ITEM_REFUND_FAILED)
+                .providerReference(reference).amount(amount).detectedAt(LocalDateTime.now()).build());
+    }
+
+    /**
+     * Item and whole-order cancellations finalize at once, so a refund Mollie later fails or cancels would go unnoticed
      * and the customer would never get the money. Each such refund is flagged once.
      */
-    private void detectFailedItemRefunds(Payment payment) {
-        for (String refundId : alertRepository.itemRefundIds(payment.getOrder().getId())) {
+    private void detectFailedRefunds(Payment payment) {
+        for (String refundId : alertRepository.refundIdsToCheck(payment.getOrder().getId())) {
             if (alertRepository.existsByProviderReference(refundId)) continue;
             RefundStatusResult status;
             try {
@@ -127,8 +137,7 @@ public class PaymentAlertService {
                 continue;
             }
             if (!status.isFinalFailure()) continue;
-            alertRepository.save(PaymentAlert.builder().order(payment.getOrder()).type(PaymentAlert.Type.ITEM_REFUND_FAILED)
-                    .providerReference(refundId).amount(status.amount()).detectedAt(LocalDateTime.now()).build());
+            refundFailed(payment.getOrder(), refundId, status.amount());
             log.error("ITEM_CANCEL_REFUND_FAILED: refund {} of {} on payment {} is {} at the provider — the customer "
                     + "did not get this money back; an admin has to handle it", refundId, status.amount(),
                     payment.getTransactionId(), status.status());

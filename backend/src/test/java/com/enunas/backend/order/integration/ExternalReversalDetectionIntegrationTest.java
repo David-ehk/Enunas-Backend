@@ -127,6 +127,29 @@ class ExternalReversalDetectionIntegrationTest extends AbstractDiscountIntegrati
         assertThat(openAlerts()).isEmpty();
     }
 
+    /** ISS-0073: Mollie accepts the refund of a whole order and lets it fail days later. */
+    @Test
+    void wholeOrderRefundThatFailsLater_isFlaggedOnce() {
+        long oid = placePaidOrder();
+        assertThat(rest.exchange("/admin/orders/" + oid + "/cancel", HttpMethod.POST,
+                new HttpEntity<>(Map.of("reason", "OTHER"), auth(adminToken)), Map.class)
+                .getStatusCode()).isEqualTo(HttpStatus.OK);
+        String refundId = (String) orderRow(oid).get("refund_transaction_id");
+        int ledgerBefore = ledgerCount();
+        mockPaymentStore.setRefundStatus(refundId, com.enunas.backend.payment.RefundStatusResult.Status.FAILED);
+
+        assertThat(webhook(oid).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(webhook(oid).getStatusCode()).isEqualTo(HttpStatus.OK); // Mollie redelivers
+
+        assertThat(openAlerts()).singleElement().satisfies(a -> {
+            assertThat((Map<String, Object>) a).containsEntry("type", "ITEM_REFUND_FAILED")
+                    .containsEntry("providerReference", refundId);
+            assertThat(new BigDecimal(a.get("amount").toString())).isEqualByComparingTo("123.99");
+        });
+        assertThat(orderRow(oid).get("status")).isEqualTo("CANCELLED");
+        assertThat(ledgerCount()).isEqualTo(ledgerBefore);
+    }
+
     @Test
     void chargebackOnAlreadyRefundedPayment_isStillFlagged() {
         long oid = placePaidOrder();

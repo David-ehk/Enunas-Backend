@@ -4,6 +4,7 @@ import com.enunas.backend.discount.integration.AbstractDiscountIntegrationTest;
 import com.enunas.backend.order.OrderExpiryService;
 import com.enunas.backend.payment.PaymentProvider;
 import com.enunas.backend.payment.RefundCommand;
+import com.enunas.backend.payment.RefundStatusResult;
 import com.enunas.backend.user.EmailService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -88,6 +89,39 @@ class LatePaymentAutoRefundIntegrationTest extends AbstractDiscountIntegrationTe
         verify(emailService).sendPlainTextEmail(eq("customer@it.local"), contains("wird erstattet"), anyString());
     }
 
+    /** ISS-0073: the refund was accepted and fails days later. */
+    @Test
+    void automaticRefundThatFailsLater_isShownToTheAdminOnce() {
+        long oid = placeExpiredOrder();
+        confirmPaid(oid);
+        String refundId = (String) orderRow(oid).get("refund_transaction_id");
+        mockPaymentStore.setRefundStatus(refundId, RefundStatusResult.Status.FAILED);
+
+        webhook(oid);
+        webhook(oid); // Mollie redelivers
+
+        assertOneFailedRefundAlert(oid, refundId);
+        assertThat(ledgerEntries(oid)).isZero();
+    }
+
+    /** Paid for something that sold out meanwhile, and Mollie does not take the refund: no refund id exists. */
+    @Test
+    void soldOutPayment_whoseAutomaticRefundFails_isShownToTheAdminOnce() {
+        seedCustomer();
+        BrandFixture a = seedBrand("BrandA", "brand-a", "0.18");
+        long listing = seedListing(a.brand(), a.user(), "119.00", 5);
+        long oid = orderId(postOrder(login("customer@it.local", "Customer123!"), null, List.of(item(listing, 1))));
+        jdbc.update("UPDATE product_variants SET stock_quantity = 0");
+        mockPaymentStore.markPaid((String) paymentRow(oid).get("transaction_id"));
+        doThrow(new RuntimeException("Mollie unavailable")).when(paymentProvider).refundPayment(any());
+
+        webhook(oid);
+        webhook(oid); // Mollie redelivers
+
+        assertThat(orderRow(oid).get("status")).isEqualTo("CANCELLED");
+        assertOneFailedRefundAlert(oid, (String) paymentRow(oid).get("transaction_id"));
+    }
+
     @Test
     @SuppressWarnings("rawtypes")
     void paidAt_distinguishesPaidThenCancelledFromNeverPaid() {
@@ -120,6 +154,20 @@ class LatePaymentAutoRefundIntegrationTest extends AbstractDiscountIntegrationTe
     }
 
     // ===== helpers =====
+
+    private void webhook(long oid) {
+        assertThat(rest.postForEntity("/webhooks/mollie?id=" + paymentRow(oid).get("transaction_id"), null, Void.class)
+                .getStatusCode().value()).isEqualTo(200);
+    }
+
+    private void assertOneFailedRefundAlert(long oid, String reference) {
+        assertThat(jdbc.queryForList("SELECT * FROM payment_alerts WHERE order_id = ?", oid)).singleElement()
+                .satisfies(alert -> {
+                    assertThat(alert).containsEntry("type", "ITEM_REFUND_FAILED")
+                            .containsEntry("provider_reference", reference).containsEntry("resolved_at", null);
+                    assertThat((java.math.BigDecimal) alert.get("amount")).isEqualByComparingTo("123.99");
+                });
+    }
 
     private long placeExpiredOrder() {
         seedCustomer();

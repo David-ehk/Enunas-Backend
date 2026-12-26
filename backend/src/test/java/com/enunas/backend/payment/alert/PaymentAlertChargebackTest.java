@@ -43,7 +43,7 @@ class PaymentAlertChargebackTest {
         lenient().when(order.getOrderNumber()).thenReturn("EN-1");
         lenient().when(order.getTotal()).thenReturn(new BigDecimal("100.00"));
         lenient().when(ledgerService.brandIdsOf(order)).thenReturn(Set.of(5L));
-        lenient().when(alertRepository.itemRefundIds(1L)).thenReturn(List.of());
+        lenient().when(alertRepository.refundIdsToCheck(1L)).thenReturn(List.of());
     }
 
     private void reversal(ProviderReversal.Type type, String ref, String amount) {
