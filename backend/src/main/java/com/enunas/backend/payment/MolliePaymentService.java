@@ -127,9 +127,12 @@ public class MolliePaymentService implements PaymentProvider {
             }
             RefundRequest refundRequest = refundBuilder.build();
 
+            // The SDK repeats a 5xx. The first attempt may have refunded, and the repeat's 4xx would then
+            // report it as rejected.
             var call = mollieClient.refunds().create()
                     .paymentId(command.paymentId())
-                    .refundRequest(refundRequest);
+                    .refundRequest(refundRequest)
+                    .retryConfig(RetryConfig.noRetries());
             if (command.idempotencyKey() != null) {
                 call = call.idempotencyKey(command.idempotencyKey());
             }

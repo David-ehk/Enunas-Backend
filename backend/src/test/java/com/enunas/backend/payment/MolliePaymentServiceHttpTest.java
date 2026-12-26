@@ -186,6 +186,17 @@ class MolliePaymentServiceHttpTest {
         assertThat(requests).hasValue(1);
     }
 
+    /** The 502 attempt may have refunded: a retry's 409 must not turn that into "nothing was refunded". */
+    @Test
+    void refund_5xx_isNotRetried_andStaysAmbiguous() {
+        mollieAnswers("x", 502, 409);
+
+        assertThatThrownBy(() -> service.refundPayment(new RefundCommand("tr_1", new BigDecimal("50.00"), "r", "key-1")))
+                .isInstanceOf(PaymentException.class)
+                .isNotInstanceOf(PaymentRejectedException.class);
+        assertThat(requests).hasValue(1);
+    }
+
     @Test
     void hosted_5xx_isStillRetried() {
         mollieAnswers("x", 503, 422);
