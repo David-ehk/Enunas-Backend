@@ -4,16 +4,19 @@ import com.enunas.backend.brandpartner.brandpayoutprofile.BrandPayoutProfile;
 import com.enunas.backend.brandpartner.brandshippingprofile.BrandShippingProfile;
 import com.enunas.backend.brandpartner.brandshippingprofile.BrandShippingProfileRepository;
 import com.enunas.backend.discount.integration.AbstractDiscountIntegrationTest;
+import com.enunas.backend.payout.dto.MarkAsPaidDto;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.TimeUnit;
@@ -25,6 +28,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class PayoutGenerationIntegrationTest extends AbstractDiscountIntegrationTest {
 
     @Autowired PayoutGenerationScheduler monthlyJob;
+    @Autowired PayoutService payoutService;
     @Autowired TransactionTemplate tx;
     @Autowired BrandShippingProfileRepository brandShippingProfileRepository;
 
@@ -76,6 +80,53 @@ class PayoutGenerationIntegrationTest extends AbstractDiscountIntegrationTest {
         }
     }
 
+    @Test
+    void twoPaidCallsAtTheSameMoment_bookTheAmountOnce() throws Exception {
+        long brand = brandsWithBalance("brand-a").get(0);
+        String admin = login("admin@it.local", "Admin123!");
+        long revenue = approvedRevenuePayout(brand, admin);
+
+        ResponseEntity<String> second = whileNotCommitted(
+                () -> payoutService.markAsPaid(revenue, reference("BANK-1"), "admin@it.local"),
+                () -> pay(admin, revenue, "BANK-2"));
+
+        assertThat(jdbc.queryForList("SELECT external_reference_id FROM ledger_entries "
+                + "WHERE entry_type = 'PAYOUT_TRANSFER'", String.class)).containsExactly("BANK-1");
+        assertThat(second.getStatusCode().value()).isEqualTo(409);
+        // 45.90 minus 41.00
+        assertThat(jdbc.queryForMap("SELECT payout_balance, outstanding_debt FROM brand_economics WHERE brand_id = ?", brand))
+                .hasToString("{payout_balance=4.90, outstanding_debt=0.00}");
+    }
+
+    @Test
+    void cancelWhileThePayoutIsBeingPaid_isRefused() throws Exception {
+        long brand = brandsWithBalance("brand-a").get(0);
+        String admin = login("admin@it.local", "Admin123!");
+        long revenue = approvedRevenuePayout(brand, admin);
+
+        ResponseEntity<String> cancel = whileNotCommitted(
+                () -> payoutService.markAsPaid(revenue, reference("BANK-1"), "admin@it.local"),
+                () -> payoutAction(admin, revenue, "cancel"));
+
+        assertThat(cancel.getStatusCode().value()).isEqualTo(409);
+        assertThat(statusOf(revenue)).isEqualTo("PAID");
+    }
+
+    @Test
+    void approveWhileThePayoutIsBeingCancelled_isRefused() throws Exception {
+        long brand = brandsWithBalance("brand-a").get(0);
+        String admin = login("admin@it.local", "Admin123!");
+        generate(admin);
+        long revenue = revenuePayout(brand);
+
+        ResponseEntity<String> approve = whileNotCommitted(
+                () -> payoutService.cancelPayout(revenue),
+                () -> payoutAction(admin, revenue, "approve"));
+
+        assertThat(approve.getStatusCode().value()).isEqualTo(409);
+        assertThat(statusOf(revenue)).isEqualTo("CANCELLED");
+    }
+
     // ===== Steps =====
 
     private List<Long> brandsWithBalance(String... slugs) {
@@ -111,6 +162,58 @@ class PayoutGenerationIntegrationTest extends AbstractDiscountIntegrationTest {
             return started;
         });
         return running.get(30, TimeUnit.SECONDS);
+    }
+
+    /**
+     * {@code first} is done but not committed when {@code second} starts; the commit follows once second waits or
+     * has ended. The ledger is locked meanwhile, so a second booking that did not wait for the payout stops
+     * between reading the status and reading the balance: the timing in which the amount was booked twice.
+     */
+    private <T> T whileNotCommitted(Runnable first, Supplier<T> second) throws Exception {
+        CompletableFuture<T> running = tx.execute(status -> {
+            jdbc.execute("LOCK TABLE ledger_entries IN SHARE ROW EXCLUSIVE MODE");
+            first.run();
+            var started = CompletableFuture.supplyAsync(second);
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
+            while (!started.isDone() && jdbc.queryForObject(
+                    "SELECT count(*) FROM pg_locks WHERE NOT granted", Long.class) == 0) {
+                assertThat(System.nanoTime()).as("the request neither waited nor ended").isLessThan(deadline);
+                Thread.onSpinWait();
+            }
+            return started;
+        });
+        return running.get(30, TimeUnit.SECONDS);
+    }
+
+    private long approvedRevenuePayout(long brand, String admin) {
+        generate(admin);
+        long id = revenuePayout(brand);
+        assertThat(payoutAction(admin, id, "approve").getStatusCode().value()).isEqualTo(200);
+        return id;
+    }
+
+    private long revenuePayout(long brand) {
+        return jdbc.queryForObject("SELECT id FROM payouts WHERE brand_partner_id = ? AND type = 'REVENUE'", Long.class, brand);
+    }
+
+    private String statusOf(long payout) {
+        return jdbc.queryForObject("SELECT status FROM payouts WHERE id = ?", String.class, payout);
+    }
+
+    private static MarkAsPaidDto reference(String reference) {
+        MarkAsPaidDto dto = new MarkAsPaidDto();
+        ReflectionTestUtils.setField(dto, "externalReference", reference);
+        return dto;
+    }
+
+    private ResponseEntity<String> pay(String adminToken, long payout, String reference) {
+        return rest.exchange("/admin/payouts/" + payout + "/paid", HttpMethod.POST,
+                new HttpEntity<>(Map.of("externalReference", reference), auth(adminToken)), String.class);
+    }
+
+    private ResponseEntity<String> payoutAction(String adminToken, long payout, String action) {
+        return rest.exchange("/admin/payouts/" + payout + "/" + action, HttpMethod.POST,
+                new HttpEntity<>(auth(adminToken)), String.class);
     }
 
     private ResponseEntity<String> generate(String adminToken) {

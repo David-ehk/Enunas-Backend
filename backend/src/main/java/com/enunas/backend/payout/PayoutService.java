@@ -175,7 +175,7 @@ public class PayoutService {
      */
     @Transactional
     public PayoutResponseDto approvePayout(Long payoutId, String adminEmail) {
-        Payout payout = findById(payoutId);
+        Payout payout = findByIdForUpdate(payoutId);
         if (payout.getStatus() != PayoutStatus.PENDING) {
             throw new IllegalStateException("Only PENDING payouts can be approved. Current: " + payout.getStatus());
         }
@@ -198,7 +198,7 @@ public class PayoutService {
      */
     @Transactional
     public PayoutResponseDto markAsPaid(Long payoutId, MarkAsPaidDto dto, String adminEmail) {
-        Payout payout = findById(payoutId);
+        Payout payout = findByIdForUpdate(payoutId);
         if (payout.getStatus() != PayoutStatus.APPROVED) {
             throw new IllegalStateException("Only APPROVED payouts can be marked as paid. Current: " + payout.getStatus());
         }
@@ -224,7 +224,7 @@ public class PayoutService {
 
     @Transactional
     public PayoutResponseDto cancelPayout(Long payoutId) {
-        Payout payout = findById(payoutId);
+        Payout payout = findByIdForUpdate(payoutId);
         if (payout.getStatus() == PayoutStatus.PAID) {
             throw new IllegalStateException("PAID payouts cannot be cancelled");
         }
@@ -284,6 +284,11 @@ public class PayoutService {
     }
 
     // ===== Helpers =====
+
+    private Payout findByIdForUpdate(Long id) {
+        return payoutRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new IllegalArgumentException("Payout not found: " + id));
+    }
 
     private Payout findById(Long id) {
         return payoutRepository.findById(id)

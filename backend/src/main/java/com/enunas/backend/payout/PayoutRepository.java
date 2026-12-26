@@ -1,8 +1,10 @@
 package com.enunas.backend.payout;
 
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -14,6 +16,14 @@ import java.util.Optional;
 
 @Repository
 public interface PayoutRepository extends JpaRepository<Payout, Long> {
+
+    /**
+     * For every change of a payout's status: a second call waits here and then sees the status the first one set.
+     * Lock order: the payout first, the brand's balance (BrandEconomics) after it.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM Payout p WHERE p.id = :id")
+    Optional<Payout> findByIdForUpdate(@Param("id") Long id);
 
     boolean existsByBrandPartnerIdAndStatusIn(Long brandPartnerId, List<PayoutStatus> statuses);
 
