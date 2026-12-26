@@ -1,5 +1,6 @@
 package com.enunas.backend.product;
 
+import com.enunas.backend.common.SortFields;
 import com.enunas.backend.product.dto.CreateProductDto;
 import com.enunas.backend.product.dto.ProductResponseDto;
 import com.enunas.backend.product.dto.UpdateProductDto;
@@ -63,28 +64,28 @@ public class ProductController {
     @GetMapping
     public ResponseEntity<Page<ProductResponseDto>> getAllProducts(
             @PageableDefault(size = 20) Pageable pageable) {
-        return ResponseEntity.ok(productService.getActiveProducts(pageable));
+        return ResponseEntity.ok(productService.getActiveProducts(SortFields.only(SortFields.PRODUCT, pageable)));
     }
 
     @GetMapping("/search")
     public ResponseEntity<Page<ProductResponseDto>> search(
             @RequestParam String keyword,
             @PageableDefault(size = 20) Pageable pageable) {
-        return ResponseEntity.ok(productService.search(keyword, pageable));
+        return ResponseEntity.ok(productService.search(keyword, SortFields.only(SortFields.PRODUCT, pageable)));
     }
 
     @GetMapping("/category/{category}")
     public ResponseEntity<Page<ProductResponseDto>> getByCategory(
             @PathVariable ProductCategory category,
             @PageableDefault(size = 20) Pageable pageable) {
-        return ResponseEntity.ok(productService.getProductsByCategory(category, pageable));
+        return ResponseEntity.ok(productService.getProductsByCategory(category, SortFields.only(SortFields.PRODUCT, pageable)));
     }
 
     @GetMapping("/color-family/{colorFamily}")
     public ResponseEntity<Page<ProductResponseDto>> getByColorFamily(
             @PathVariable ColorFamily colorFamily,
             @PageableDefault(size = 20) Pageable pageable) {
-        return ResponseEntity.ok(productService.getProductsByColorFamily(colorFamily, pageable));
+        return ResponseEntity.ok(productService.getProductsByColorFamily(colorFamily, SortFields.only(SortFields.PRODUCT, pageable)));
     }
 
     @GetMapping("/my")

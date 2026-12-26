@@ -1,5 +1,6 @@
 package com.enunas.backend.order;
 
+import com.enunas.backend.common.SortFields;
 import com.enunas.backend.order.dto.OrderResponseDto;
 import com.enunas.backend.order.dto.ShipmentConfirmationDto;
 import com.enunas.backend.order.dto.ShippingProblemDto;
@@ -27,7 +28,7 @@ public class BrandPartnerOrderController {
     public Page<OrderResponseDto> getMyBrandOrders(
             @PageableDefault(size = 20, sort = "createdAt") Pageable pageable,
             @AuthenticationPrincipal User brandPartner) {
-        return orderService.getMyBrandOrders(brandPartner, pageable);
+        return orderService.getMyBrandOrders(brandPartner, SortFields.only(SortFields.ORDER, pageable));
     }
 
     /** Confirm that the order has been handed to the carrier → SHIPPED. */
