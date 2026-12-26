@@ -147,6 +147,35 @@ class WithdrawalSubmitIntegrationTest extends AbstractReturnRefundIntegrationTes
                 .doesNotContain(productName(f.a2()));
     }
 
+    private static final String NOTE_WITH_ANGLE_BRACKETS =
+            "Größe < M & <b>zu weit</b> <script>alert(1)</script>";
+
+    @Test
+    void noteWithAngleBrackets_isStoredAndSentUnchanged() {
+        ReturnFixture f = deliveredOrder(null);
+
+        assertThat(submit("203.0.113.33", f.orderId(), List.of(f.a1()), NOTE_WITH_ANGLE_BRACKETS)
+                .getStatusCode().value()).isEqualTo(201);
+
+        assertThat(jdbc.queryForList("SELECT note FROM withdrawal_declaration WHERE order_id = ?",
+                String.class, f.orderId())).containsExactly(NOTE_WITH_ANGLE_BRACKETS);
+        assertThat(bodyOfSubjectStartingWith("Eingangsbestätigung"))
+                .endsWith("\n\nDeine Anmerkung:\n" + NOTE_WITH_ANGLE_BRACKETS);
+    }
+
+    @Test
+    void adminList_returnsNoteWithAngleBracketsUnchanged_asJson() {
+        ReturnFixture f = deliveredOrder(null);
+        submit("203.0.113.34", f.orderId(), List.of(f.a1()), NOTE_WITH_ANGLE_BRACKETS);
+
+        ResponseEntity<Map> r = rest.exchange("/admin/withdrawals", HttpMethod.GET,
+                new HttpEntity<>(null, auth(f.adminToken())), Map.class);
+
+        assertThat(r.getHeaders().getContentType().isCompatibleWith(MediaType.APPLICATION_JSON)).isTrue();
+        assertThat((List<Map>) r.getBody().get("content")).extracting(m -> m.get("note"))
+                .containsExactly(NOTE_WITH_ANGLE_BRACKETS);
+    }
+
     @Test
     void brandWithoutAddress_namesInfoMail() {
         ReturnFixture f = deliveredOrder(null);
