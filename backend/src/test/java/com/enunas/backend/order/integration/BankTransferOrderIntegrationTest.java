@@ -46,6 +46,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -124,7 +125,6 @@ class BankTransferOrderIntegrationTest extends AbstractDiscountIntegrationTest {
 
         webhook(oid);
 
-        verify(emailService).sendHtmlEmail(anyString(), contains(CONFIRMED), contains("20. Dezember 2026"));
         verify(emailService).sendHtmlEmail(anyString(), contains(BRAND_MAIL), contains("20. Dezember 2026"));
     }
 
@@ -709,6 +709,9 @@ class BankTransferOrderIntegrationTest extends AbstractDiscountIntegrationTest {
     }
 
     private void mails(String subjectPart, int count) {
-        verify(emailService, times(count)).sendHtmlEmail(anyString(), contains(subjectPart), anyString());
+        assertThat(mockingDetails(emailService).getInvocations().stream()
+                .filter(i -> i.getMethod().getName().equals("sendHtmlEmail") && ((String) i.getArgument(1)).contains(subjectPart)
+                        || i.getMethod().getName().equals("sendHtmlEmailReliably") && ((String) i.getArgument(3)).contains(subjectPart)))
+                .as("mails with '%s' in the subject", subjectPart).hasSize(count);
     }
 }

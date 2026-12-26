@@ -43,12 +43,10 @@ class OrderEmailResilienceTest extends AbstractDiscountIntegrationTest {
                 new HttpEntity<>(Map.of("carrier", "DHL", "trackingNumber", "TRACK-WIRED"), auth(brandToken)),
                 Map.class);
 
-        // confirmPaid() above also triggers OrderConfirmationEmailListener's "Bestellbestätigung"
-        // email to the same customer — match on subject, not just recipient, to isolate the
-        // shipment email specifically (same fix ReturnLifecyclePhase3Test needed for the same reason).
+        // Match on subject, not just recipient, to isolate the shipment email specifically
+        // (same fix ReturnLifecyclePhase3Test needed for the same reason).
         // "Deine Bestellung", not "Teilsendung": this brand is the only one on the order, so nothing
-        // is left to ship — see ShipmentConfirmedEmailListener. Both this and the order-confirmation
-        // email are HTML now (sendHtmlEmail), not plain text.
+        // is left to ship — see ShipmentConfirmedEmailListener. It is HTML (sendHtmlEmail), not plain text.
         verify(emailService).sendHtmlEmail(eq("customer@it.local"), eq("Deine Bestellung " + orderRow(orderId).get("order_number") + " von BrandA ist unterwegs"), anyString());
     }
 
