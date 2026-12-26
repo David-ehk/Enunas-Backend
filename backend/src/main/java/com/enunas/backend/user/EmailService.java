@@ -16,6 +16,7 @@ import org.springframework.stereotype.Service;
 
 import java.time.Duration;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -56,6 +57,17 @@ public class EmailService {
     }
 
     public void sendHtmlEmail(String to, String subject, String htmlContent) {
+        sendHtmlEmail(to, subject, htmlContent, List.of());
+    }
+
+    /** Important mails: sent in the background and tried again. Attachments: files below resources/email/attachments/. */
+    @Async
+    public void sendHtmlEmailReliably(String type, String reference, String to, String subject, String html,
+                                      List<String> attachments) {
+        retry(type, reference, () -> sendHtmlEmail(to, subject, html, attachments));
+    }
+
+    private void sendHtmlEmail(String to, String subject, String htmlContent, List<String> attachments) {
         try {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
@@ -71,6 +83,9 @@ public class EmailService {
             }
             for (String image : images) {
                 helper.addInline(image, new ClassPathResource("email/images/" + image));
+            }
+            for (String name : attachments) {
+                helper.addAttachment(name, new ClassPathResource("email/attachments/" + name));
             }
             mailSender.send(message);
             log.info("✅ Email sent to: {}", to);
