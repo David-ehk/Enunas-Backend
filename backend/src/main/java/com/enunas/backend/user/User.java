@@ -7,7 +7,9 @@ import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.Collection;
 import java.util.List;
 
@@ -53,12 +55,20 @@ public class User implements UserDetails {
     @Builder.Default
     private int passwordResetAttempts = 0;
 
+    /** Tokens issued before this moment are refused; null refuses none. */
+    private Instant tokensValidFrom;
+
     @Column(updatable = false)
     private LocalDateTime createdAt;
 
     @PrePersist
     protected void onCreate() {
         createdAt = LocalDateTime.now();
+    }
+
+    /** Whole seconds, like the issue time in a token: one issued right after this call must work. */
+    public void endLogins() {
+        tokensValidFrom = Instant.now().truncatedTo(ChronoUnit.SECONDS);
     }
 
     @Override

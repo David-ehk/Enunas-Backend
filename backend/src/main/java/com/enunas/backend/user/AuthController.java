@@ -59,24 +59,25 @@ public class AuthController {
                 .build());
     }
 
+    /** Ends every login of the account, this one too: the caller goes on with the token in the answer. */
     @PostMapping("/change-password")
-    public ResponseEntity<Void> changePassword(
+    public ResponseEntity<LoginResponseDto> changePassword(
             @Valid @RequestBody ChangePasswordDto dto,
             Authentication authentication) {
         User currentUser = userRepository.findByEmail(authentication.getName())
                 .orElseThrow(() -> new IllegalArgumentException("User not found"));
         authenticationService.changePassword(currentUser, dto);
-        return ResponseEntity.ok().build();
+        return issueToken(currentUser);
     }
 
     @PostMapping("/set-password")
-    public ResponseEntity<Void> setPassword(
+    public ResponseEntity<LoginResponseDto> setPassword(
             @Valid @RequestBody SetPasswordDto dto,
             Authentication authentication) {
         User currentUser = userRepository.findByEmail(authentication.getName())
                 .orElseThrow(() -> new IllegalArgumentException("User not found"));
         authenticationService.setPassword(currentUser, dto);
-        return ResponseEntity.ok().build();
+        return issueToken(currentUser);
     }
 
     @PostMapping("/forgot-password")

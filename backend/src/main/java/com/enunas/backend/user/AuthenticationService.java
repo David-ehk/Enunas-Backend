@@ -112,6 +112,7 @@ public class AuthenticationService {
             throw new IllegalArgumentException("Current password is incorrect");
         }
         currentUser.setPassword(passwordEncoder.encode(dto.getNewPassword()));
+        currentUser.endLogins();
         userRepository.save(currentUser);
         log.info("Password changed for user: {}", currentUser.getEmail());
     }
@@ -126,6 +127,7 @@ public class AuthenticationService {
                     "This account already has a password — use change-password to update it.");
         }
         currentUser.setPassword(passwordEncoder.encode(dto.getNewPassword()));
+        currentUser.endLogins();
         userRepository.save(currentUser);
         log.info("Password set for Google-only account: {}", currentUser.getEmail());
     }
@@ -166,6 +168,7 @@ public class AuthenticationService {
             throw new IllegalArgumentException(INVALID_RESET_CODE);
         }
         user.setPassword(passwordEncoder.encode(dto.getNewPassword()));
+        user.endLogins();
         user.setPasswordResetToken(null);
         user.setPasswordResetExpiresAt(null);
         user.setPasswordResetAttempts(0);
