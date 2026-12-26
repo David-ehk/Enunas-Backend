@@ -218,21 +218,18 @@ class WholeOrderCancelClaimIntegrationTest extends AbstractReturnRefundIntegrati
         assertThat(claimedAt(f.orderId())).isNull();
     }
 
-    /** The money may be back already, so nothing leaves the warehouse until an admin has checked. */
+    /** A brand that has shipped cannot be stopped any more, so the system must accept it (owner's decision). */
     @Test
-    void stuckClaim_stopsShipping_untilItIsReleased() {
+    void stuckClaim_doesNotStopShipping() {
         Fixture f = paidTwoBrandOrder(null);
         doThrow(new PaymentException("read timed out")).when(paymentProvider).refundPayment(any());
         cancelWholeOrder(f);
         ageClaim(f.orderId());
 
-        assertRefused(ship(f.brandAToken(), f.orderId()),
-                "Diese Bestellung wird gerade storniert. Bitte nicht versenden, bis Enunas das geklärt hat");
-        assertThat(adminSetStatus(f.adminToken(), f.orderId(), "SHIPPED").getStatusCode().value()).isEqualTo(409);
-        assertThat(orderStatus(f.orderId())).isEqualTo("PAID");
-
-        assertThat(reconcileCancel(f, "RELEASE", null).getStatusCode().value()).isEqualTo(200);
         assertThat(ship(f.brandAToken(), f.orderId()).getStatusCode().value()).isEqualTo(200);
+        assertThat(orderStatus(f.orderId())).isEqualTo("PARTIALLY_SHIPPED");
+        assertThat(adminSetStatus(f.adminToken(), f.orderId(), "SHIPPED").getStatusCode().value()).isEqualTo(200);
+        assertThat(orderStatus(f.orderId())).isEqualTo("SHIPPED");
     }
 
     /** Shipped in the first minutes: the refund is recorded and the claim closed, the order is left to a human. */

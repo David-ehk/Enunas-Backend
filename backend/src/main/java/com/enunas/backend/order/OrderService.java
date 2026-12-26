@@ -359,7 +359,6 @@ public class OrderService {
                     "Your items on order " + order.getOrderNumber() + " were already marked shipped.");
         }
         assertInShippingWindow(order, "Shipment can only be confirmed");
-        assertCancelNotStuck(order);
         // Read before the shipment changes: once it is SHIPPED nothing counts as open any more.
         List<OrderItem> withdrawn = openWithdrawnItems(order, brand.getId());
         if (!withdrawn.isEmpty() && !dto.isWithdrawnItemsShipped()) {
@@ -869,7 +868,6 @@ public class OrderService {
         // that, so backfill a SHIPPED row for every brand that hasn't recorded one, keeping the
         // per-brand shipments list consistent with the order-wide status this call just set.
         if (newStatus == OrderStatus.SHIPPED) {
-            assertCancelNotStuck(order);
             bulkMarkAllBrandsShipped(order);
         }
 
@@ -1454,17 +1452,6 @@ public class OrderService {
         if (status != OrderStatus.PAID && status != OrderStatus.PARTIALLY_SHIPPED) {
             throw new IllegalStateException(
                     action + " for a paid order awaiting dispatch. Current status: " + status);
-        }
-    }
-
-    /**
-     * The customer may have the money back already. In the first minutes a parcel may still be confirmed:
-     * persistCancellation then records the refund without cancelling the order.
-     */
-    private static void assertCancelNotStuck(Order order) {
-        if (order.isCancelClaimStuck(LocalDateTime.now())) {
-            throw new IllegalStateException(
-                    "Diese Bestellung wird gerade storniert. Bitte nicht versenden, bis Enunas das geklärt hat");
         }
     }
 
