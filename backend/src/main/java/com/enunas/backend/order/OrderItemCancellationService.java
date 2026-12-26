@@ -53,6 +53,11 @@ public class OrderItemCancellationService {
             OrderStatus.PENDING, OrderStatus.PAID, OrderStatus.PARTIALLY_SHIPPED,
             OrderStatus.SHIPPING_PROBLEM, OrderStatus.AWAITING_ADMIN, OrderStatus.MANUAL_REVIEW);
 
+    /** Also fine when the brand confirmed that every chosen item never left: the rest of the order moved on. */
+    private static final Set<OrderStatus> CANCELLABLE_WHEN_NEVER_LEFT = EnumSet.of(
+            OrderStatus.SHIPPED, OrderStatus.DELIVERED, OrderStatus.RETURN_REQUESTED,
+            OrderStatus.RETURN_APPROVED, OrderStatus.RETURN_RECEIVED);
+
     private final OrderRepository orderRepository;
     private final PaymentRepository paymentRepository;
     private final OrderShipmentRepository orderShipmentRepository;
@@ -67,6 +72,7 @@ public class OrderItemCancellationService {
     private final TransactionTemplate transactionTemplate;
     private final OrderLock orderLock;
     private final OrderShipmentRollup shipmentRollup;
+    private final OrderService orderService;
 
     /** What the refund step needs from a committed claim. */
     private record Claim(String claimKey, String orderNumber, String brandName, int itemCount,
@@ -143,7 +149,14 @@ public class OrderItemCancellationService {
 
     private Claim claim(Long orderId, CancelOrderItemsDto dto, User admin) {
         Order order = orderLock.lockFresh(orderId);
-        if (!ITEM_CANCELLABLE.contains(order.getStatus())) {
+        Set<Long> ids = new LinkedHashSet<>(dto.getOrderItemIds());
+        List<OrderItem> targets = order.getItems().stream().filter(i -> ids.contains(i.getId())).toList();
+        if (targets.size() != ids.size()) {
+            throw new IllegalArgumentException("Not all of " + ids + " are items of order " + order.getOrderNumber() + ".");
+        }
+        boolean neverLeft = neverLeft(targets);
+        if (!ITEM_CANCELLABLE.contains(order.getStatus())
+                && !(neverLeft && CANCELLABLE_WHEN_NEVER_LEFT.contains(order.getStatus()))) {
             throw new IllegalStateException("Items of order " + order.getOrderNumber()
                     + " cannot be cancelled from " + order.getStatus() + ".");
         }
@@ -152,11 +165,6 @@ public class OrderItemCancellationService {
                 .orElseThrow(() -> new IllegalStateException("Order " + order.getOrderNumber()
                         + " has no captured payment — use the whole-order cancel."));
 
-        Set<Long> ids = new LinkedHashSet<>(dto.getOrderItemIds());
-        List<OrderItem> targets = order.getItems().stream().filter(i -> ids.contains(i.getId())).toList();
-        if (targets.size() != ids.size()) {
-            throw new IllegalArgumentException("Not all of " + ids + " are items of order " + order.getOrderNumber() + ".");
-        }
         Set<Long> brandIds = targets.stream().map(OrderItem::getBrandId).collect(Collectors.toSet());
         if (brandIds.size() != 1 || brandIds.contains(null)) {
             throw new IllegalArgumentException("All items of one cancellation must belong to exactly one brand.");
@@ -172,12 +180,16 @@ public class OrderItemCancellationService {
                 throw new IllegalStateException(alreadyCancelledMessage(item));
             }
         }
-        if (orderShipmentRepository.brandShipped(orderId, brandId)) {
+        if (!neverLeft && orderShipmentRepository.brandShipped(orderId, brandId)) {
             throw new IllegalStateException("This brand has already shipped its items on order "
                     + order.getOrderNumber() + " — use the return flow.");
         }
 
-        boolean includesShipping = order.activeItemsOf(brandId).stream().allMatch(i -> ids.contains(i.getId()));
+        // A released item is active again, so "nothing else active" alone would send the shipping twice.
+        boolean shippingTaken = order.getItems().stream().anyMatch(i -> brandId.equals(i.getBrandId())
+                && Boolean.TRUE.equals(i.getCancellationIncludesShipping()));
+        boolean includesShipping = !shippingTaken
+                && order.activeItemsOf(brandId).stream().allMatch(i -> ids.contains(i.getId()));
         BigDecimal refundAmount = refundAmountOf(orderId, targets, includesShipping); // refuses a bad snapshot before any claim
         String claimKey = "item-cancel-" + order.getOrderNumber() + "-" + UUID.randomUUID();
         LocalDateTime now = LocalDateTime.now();
@@ -264,6 +276,8 @@ public class OrderItemCancellationService {
         if (order.getItems().stream().allMatch(OrderItem::isCancellationSettled)) {
             order.setStatus(OrderStatus.CANCELLED);
             discountService.releaseUsageOnce(order);
+        } else if (orderService.syncOrderStatus(order).getStatus() == OrderStatus.REFUNDED) {
+            discountService.releaseUsageOnce(order); // everything else came back as a return
         }
         orderRepository.save(order);
 
@@ -289,11 +303,16 @@ public class OrderItemCancellationService {
         orderRepository.save(order);
 
         Long brandId = items.get(0).getBrandId();
-        if (orderShipmentRepository.brandShipped(orderId, brandId)) {
+        if (!neverLeft(items) && orderShipmentRepository.brandShipped(orderId, brandId)) {
             log.error("ITEM_CANCEL_ABORTED_AFTER_SHIPMENT: order {} claim {} — released items {} now read as part "
                             + "of a SHIPPED brand although nothing left for them; resolve by hand.",
                     order.getOrderNumber(), claimKey, items.stream().map(OrderItem::getId).toList());
         }
+    }
+
+    /** The brand confirmed "Nicht versendet" for every one of these items. */
+    private static boolean neverLeft(List<OrderItem> items) {
+        return items.stream().allMatch(i -> i.getNotShippedConfirmedAt() != null);
     }
 
     List<OrderItem> claimItems(Order order, String claimKey) {

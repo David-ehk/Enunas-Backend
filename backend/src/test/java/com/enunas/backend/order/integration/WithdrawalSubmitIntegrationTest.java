@@ -164,9 +164,9 @@ class WithdrawalSubmitIntegrationTest extends AbstractReturnRefundIntegrationTes
         assertThat(declarations(f.orderId())).isEqualTo(1);
     }
 
-    private ResponseEntity<Map> adminRefund(String adminToken, Object declarationId) {
+    private ResponseEntity<Map> adminRefund(String adminToken, Object declarationId, Long... itemIds) {
         return rest.exchange("/admin/withdrawals/" + declarationId + "/refund", HttpMethod.POST,
-                new HttpEntity<>(null, auth(adminToken)), Map.class);
+                new HttpEntity<>(Map.of("itemIds", List.of(itemIds), "withoutBrandAnswer", true), auth(adminToken)), Map.class);
     }
 
     @Test
@@ -178,14 +178,14 @@ class WithdrawalSubmitIntegrationTest extends AbstractReturnRefundIntegrationTes
         assertThat(listed.get("refundOpen")).isEqualTo(true);
         assertThat((List) listed.get("items")).hasSize(2);
 
-        ResponseEntity<Map> r = adminRefund(f.adminToken(), id);
+        ResponseEntity<Map> r = adminRefund(f.adminToken(), id, f.a1(), f.b1());
 
         assertThat(r.getStatusCode().value()).isEqualTo(200);
         assertThat(cancelled(f.a1())).isTrue();
         assertThat(cancelled(f.b1())).isTrue();
         verify(paymentProvider, times(2)).refundPayment(any()); // one refund per brand
         assertThat(r.getBody().get("refundOpen")).isEqualTo(false);
-        assertThat(adminRefund(f.adminToken(), id).getStatusCode().value()).isEqualTo(409); // nothing left
+        assertThat(adminRefund(f.adminToken(), id, f.a1(), f.b1()).getStatusCode().value()).isEqualTo(409); // nothing left
     }
 
     @Test
@@ -196,7 +196,7 @@ class WithdrawalSubmitIntegrationTest extends AbstractReturnRefundIntegrationTes
                 Map.of("carrier", "DHL", "trackingNumber", "T-1", "withdrawnItemsShipped", true),
                 auth(f.brandBToken())), Map.class).getStatusCode().value()).isEqualTo(200);
 
-        assertThat(adminRefund(f.adminToken(), id).getStatusCode().value()).isEqualTo(409);
+        assertThat(adminRefund(f.adminToken(), id, f.b1()).getStatusCode().value()).isEqualTo(409);
         assertThat(cancelled(f.b1())).isFalse();
         verify(paymentProvider, never()).refundPayment(any());
     }
@@ -205,7 +205,7 @@ class WithdrawalSubmitIntegrationTest extends AbstractReturnRefundIntegrationTes
     void adminRefund_asCustomer_is403() {
         Fixture f = paidTwoBrandOrder(null);
         Object id = submit("203.0.113.22", f.orderId(), List.of(f.a1())).getBody().get("declarationId");
-        assertThat(adminRefund(f.customerToken(), id).getStatusCode().value()).isEqualTo(403);
+        assertThat(adminRefund(f.customerToken(), id, f.a1()).getStatusCode().value()).isEqualTo(403);
     }
 
     @Test

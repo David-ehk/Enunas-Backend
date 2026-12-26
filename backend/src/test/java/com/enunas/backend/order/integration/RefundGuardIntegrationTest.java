@@ -335,6 +335,19 @@ class RefundGuardIntegrationTest extends AbstractReturnRefundIntegrationTest {
         assertSent(1);
     }
 
+    @Test
+    void secondRefundOfAFinishedItemClaim_isUnclearMoney() {
+        Fixture f = paidTwoBrandOrder(null);
+        assertThat(cancelItems(f.adminToken(), f.orderId(), List.of(f.a1())).getStatusCode().value()).isEqualTo(200);
+        String second = paymentProvider.refundPayment(new RefundCommand(transactionIdOf(f.orderId()),
+                new BigDecimal("119.00"), "r", "other", Map.of("claimKey", claimKeyOf(f.a1())))).refundId();
+
+        webhook(f.orderId());
+
+        assertThat(alerts(f.orderId())).singleElement()
+                .satisfies(alert -> assertThat(alert).containsEntry("provider_reference", second));
+    }
+
     // ===== helpers =====
 
     private BigDecimal paid(long orderId) {
