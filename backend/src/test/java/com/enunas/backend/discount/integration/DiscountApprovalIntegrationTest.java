@@ -379,6 +379,17 @@ class DiscountApprovalIntegrationTest extends AbstractDiscountIntegrationTest {
         assertThat(row(id).get("rejection_reason")).isNull();
     }
 
+    /** Approve and reject wait until the brand is active again; a block is right at any time. */
+    @Test
+    void block_worksWhileTheBrandIsSuspended() {
+        long id = code("APPROVED", null);
+        jdbc.update("UPDATE brand_partners SET status = 'SUSPENDED'");
+
+        assertThat(decide(admin(), id, "block", null).getStatusCode().value()).isEqualTo(200);
+
+        assertThat(row(id).get("approval_status")).isEqualTo("BLOCKED");
+    }
+
     @Test
     void adminCode_hasNoApproval() {
         String admin = admin();
