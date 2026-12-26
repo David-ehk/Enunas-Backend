@@ -538,6 +538,27 @@ class WithdrawalBrandAnswerIntegrationTest extends AbstractReturnRefundIntegrati
     }
 
     @Test
+    void withdrawal_whileAReturnRuns_adminMailNamesOnlyTheOpenedReturn() {
+        ReturnFixture f = deliveredOrder(null);
+        approvedReturnForA1(f);
+        clearInvocations(emailService);
+
+        withdraw(f.orderId(), f.a2(), f.b1());
+
+        ArgumentCaptor<String> mail = ArgumentCaptor.forClass(String.class);
+        verify(emailService).sendPlainTextEmail(eq("seed-admin@test.local"), startsWith("Widerruf eingegangen"),
+                mail.capture());
+        assertThat(adminMailLine(mail.getValue(), f.a2()))
+                .contains("sobald die laufende erstattet ist").doesNotContain("Retoure wurde angelegt");
+        assertThat(adminMailLine(mail.getValue(), f.b1())).contains("Retoure wurde angelegt");
+    }
+
+    private String adminMailLine(String mail, long itemId) {
+        String brand = jdbc.queryForObject("SELECT brand_snapshot_name FROM order_items WHERE id = ?", String.class, itemId);
+        return mail.lines().filter(l -> l.startsWith("- ") && l.contains(brand)).findFirst().orElseThrow();
+    }
+
+    @Test
     void withdrawal_overTwoBrands_opensOnlyTheFreeOne() {
         ReturnFixture f = deliveredOrder(null);
         String running = approvedReturnForA1(f);

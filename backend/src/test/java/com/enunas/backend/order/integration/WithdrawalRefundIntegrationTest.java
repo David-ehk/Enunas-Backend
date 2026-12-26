@@ -365,6 +365,40 @@ class WithdrawalRefundIntegrationTest extends AbstractReturnRefundIntegrationTes
                 .containsEntry("notShippedConfirmed", false).containsEntry("returnStatus", "REQUESTED");
     }
 
+    @Test
+    void wholeOrderAlreadyRefunded_nothingMoreIsSent() {
+        Fixture f = paidTwoBrandOrder(null);
+        long id = withdraw(f.orderId(), f.a1());
+        notShipped(f.brandAToken(), f.orderId());
+        doAnswer(call -> {
+            ok(ship(f.brandBToken(), f.orderId())); // the order can no longer be cancelled, but the refund goes out
+            return call.callRealMethod();
+        }).when(paymentProvider).refundPayment(any());
+        conflict(rest.exchange("/admin/orders/" + f.orderId() + "/cancel", HttpMethod.POST,
+                new HttpEntity<>(Map.of("reason", "OTHER"), auth(f.adminToken())), Map.class));
+        assertThat(paymentStatus(f.orderId())).isEqualTo("REFUNDED");
+        clearInvocations(paymentProvider);
+        doCallRealMethod().when(paymentProvider).refundPayment(any());
+
+        conflict(refund(f.adminToken(), id, false, f.a1()));
+
+        assertSent();
+        assertThat(open(f.a1())).isTrue();
+    }
+
+    @Test
+    void refundAboveThePaidAmount_is409() {
+        Fixture f = paidTwoBrandOrder(null);
+        long id = withdraw(f.orderId(), f.a1(), f.b1());
+        jdbc.update("UPDATE payments SET amount = 200.00 WHERE order_id = ?", f.orderId());
+        ok(refund(f.adminToken(), id, true, f.a1()));
+
+        conflict(refund(f.adminToken(), id, true, f.b1())); // 119.00 + 100.00 + shipping
+
+        assertSent("119.00");
+        assertThat(open(f.b1())).isTrue();
+    }
+
     // ===== helpers =====
 
     private long withdraw(long orderId, Long... itemIds) {
