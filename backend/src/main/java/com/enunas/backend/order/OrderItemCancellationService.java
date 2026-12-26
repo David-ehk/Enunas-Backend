@@ -189,7 +189,11 @@ public class OrderItemCancellationService {
                     + order.getOrderNumber() + " — use the return flow.");
         }
 
-        boolean includesShipping = order.activeItemsOf(brandId).stream().allMatch(i -> ids.contains(i.getId()));
+        // A released item is active again, so "nothing else active" alone would send the shipping twice.
+        boolean shippingTaken = order.getItems().stream().anyMatch(i -> brandId.equals(i.getBrandId())
+                && Boolean.TRUE.equals(i.getCancellationIncludesShipping()));
+        boolean includesShipping = !shippingTaken
+                && order.activeItemsOf(brandId).stream().allMatch(i -> ids.contains(i.getId()));
         BigDecimal refundAmount = refundAmountOf(orderId, targets, includesShipping); // refuses a bad snapshot before any claim
         String claimKey = "item-cancel-" + order.getOrderNumber() + "-" + UUID.randomUUID();
         LocalDateTime now = LocalDateTime.now();
