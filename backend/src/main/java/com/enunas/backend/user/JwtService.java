@@ -51,7 +51,13 @@ public class JwtService {
 
     public boolean isTokenValid(String token, UserDetails userDetails) {
         final String username = extractUsername(token);
-        return username.equals(userDetails.getUsername()) && !isTokenExpired(token);
+        return username.equals(userDetails.getUsername()) && !isTokenExpired(token)
+                && userDetails.isEnabled() && !isLoginEnded(token, userDetails);
+    }
+
+    private boolean isLoginEnded(String token, UserDetails userDetails) {
+        return userDetails instanceof User user && user.getTokensValidFrom() != null
+                && extractClaim(token, Claims::getIssuedAt).toInstant().isBefore(user.getTokensValidFrom());
     }
 
     //Checkt ob Token expired ist
