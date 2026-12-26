@@ -146,11 +146,21 @@ public class PayoutService {
 
     // ===== State transitions =====
 
+    /**
+     * Refused when a refund since the generation left less balance than the brand's open payouts need. REVENUE
+     * and SHIPPING share one balance, so they are checked together: each paid one takes its part off both sides.
+     */
     @Transactional
     public PayoutResponseDto approvePayout(Long payoutId, String adminEmail) {
         Payout payout = findById(payoutId);
         if (payout.getStatus() != PayoutStatus.PENDING) {
             throw new IllegalStateException("Only PENDING payouts can be approved. Current: " + payout.getStatus());
+        }
+        BigDecimal balance = brandEconomicsRepository.findByBrandPartner_Id(payout.getBrandPartnerId())
+                .map(BrandEconomics::getPayoutBalance).orElse(BigDecimal.ZERO);
+        if (payoutRepository.sumOpenForBrand(payout.getBrandPartnerId()).compareTo(balance) > 0) {
+            throw new IllegalStateException("Seit der Erstellung gab es eine Erstattung. "
+                    + "Bitte noch nicht überwiesene Auszahlungen dieser Marke stornieren und neu generieren.");
         }
         payout.setStatus(PayoutStatus.APPROVED);
         payout.setApprovedAt(LocalDateTime.now());

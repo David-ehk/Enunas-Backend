@@ -23,6 +23,11 @@ public interface PayoutRepository extends JpaRepository<Payout, Long> {
 
     Page<Payout> findByStatusOrderByCreatedAtDesc(PayoutStatus status, Pageable pageable);
 
+    /** What the brand's open payouts together take from its balance: the money to send and the debt they settle. */
+    @Query("SELECT COALESCE(SUM(p.amount + p.debtAbsorbed), 0) FROM Payout p WHERE p.brandPartnerId = :brandId " +
+           "AND p.status IN (com.enunas.backend.payout.PayoutStatus.PENDING, com.enunas.backend.payout.PayoutStatus.APPROVED)")
+    BigDecimal sumOpenForBrand(@Param("brandId") Long brandId);
+
     Optional<Payout> findByExternalReference(String externalReference);
 
     @Query("SELECT COUNT(p) FROM Payout p WHERE p.status = :status")
