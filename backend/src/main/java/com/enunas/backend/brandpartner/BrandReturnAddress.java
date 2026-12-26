@@ -22,7 +22,7 @@ public record BrandReturnAddress(
 
     /** Shown when a brand has neither a nominated return address nor usable §22f master data. */
     public static final String UNAVAILABLE =
-            "Bitte kontaktiere den Verkäufer für die Retourenadresse.";
+            "Bitte schreib uns an info@enunas.com. Wir nennen dir die Rücksendeadresse.";
 
     /**
      * Resolves the address to ship returns to for this brand. Falls back to the §22f business

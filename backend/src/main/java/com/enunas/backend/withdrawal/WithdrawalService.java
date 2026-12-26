@@ -1,5 +1,6 @@
 package com.enunas.backend.withdrawal;
 
+import com.enunas.backend.brandpartner.BrandReturnAddress;
 import com.enunas.backend.exception.OrderNotFoundException;
 import com.enunas.backend.order.CancelReason;
 import com.enunas.backend.order.Order;
@@ -15,6 +16,7 @@ import com.enunas.backend.order.OrderRepository;
 import com.enunas.backend.order.OrderShipmentRepository;
 import com.enunas.backend.order.OrderStatus;
 import com.enunas.backend.order.ReturnOrderRepository;
+import com.enunas.backend.order.ShippingAddress;
 import com.enunas.backend.payment.PaymentRepository;
 import com.enunas.backend.user.EmailNormalizer;
 import com.enunas.backend.withdrawal.WithdrawalItemDto.Reason;
@@ -27,6 +29,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -40,6 +43,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 @Service
 @RequiredArgsConstructor
@@ -98,12 +102,15 @@ public class WithdrawalService {
             if (!ids.contains(i.getId())) continue;
             Status status = state.get(i.getId()).status();
             var brand = i.getVariant().getProduct().getBrand();
+            BrandReturnAddress address = BrandReturnAddress.of(brand);
             lines.add(new WithdrawalReceivedEvent.Line(i.getProductSnapshotName() + " (" + i.getVariantSnapshotColor()
                     + ", " + i.getVariantSnapshotSize() + ") × " + i.getQuantity(),
-                    brand.getBrandName(), brand.notificationEmail(), status));
+                    brand.getBrandName(), brand.notificationEmail(), status,
+                    status == Status.NOT_SHIPPED ? null
+                            : address.isRoutable() ? address.formatted() : BrandReturnAddress.UNAVAILABLE));
         }
         eventPublisher.publishEvent(new WithdrawalReceivedEvent(
-                order.getBuyer().getEmail(), order.getOrderNumber(), now, lines));
+                order.getBuyer().getEmail(), customerName(order), order.getOrderNumber(), now, dto.note(), lines));
         return new WithdrawalReceiptDto(decl.getId(), now, order.getOrderNumber(), returnNumbers);
     }
 
@@ -175,7 +182,16 @@ public class WithdrawalService {
     @Transactional(readOnly = true)
     public WithdrawalLookupDto lookup(WithdrawalLookupRequestDto dto) {
         Order order = findOwnedPaidOrder(dto);
-        return new WithdrawalLookupDto(order.getOrderNumber(), itemsOf(order));
+        return new WithdrawalLookupDto(order.getOrderNumber(), customerName(order), itemsOf(order));
+    }
+
+    /** First and last name of the shipping address; null without one. */
+    private static String customerName(Order order) {
+        ShippingAddress a = order.getShippingAddress();
+        if (a == null) return null;
+        String name = Stream.of(a.getFirstName(), a.getLastName()).filter(StringUtils::hasText)
+                .collect(Collectors.joining(" "));
+        return name.isEmpty() ? null : name;
     }
 
     /** Unknown order and wrong email are indistinguishable (same exception, same message). */
