@@ -143,8 +143,9 @@ public class Order {
     /** No other refund of this order may be sent while its cancellation is open. Call it under the order's lock. */
     public void assertNoOpenCancelClaim() {
         if (cancelClaimedAt != null) {
-            throw new IllegalStateException("Die Stornierung der ganzen Bestellung ist noch nicht abgeschlossen. Es "
-                    + "wurde nichts erstattet. Bitte zuerst diese Stornierung klären");
+            throw new IllegalStateException("Die Stornierung der ganzen Bestellung ist noch nicht abgeschlossen. Das "
+                    + "Geld kann schon zurückgegangen sein. Bitte nicht von Hand erstatten, sondern zuerst diese "
+                    + "Stornierung klären");
         }
     }
 

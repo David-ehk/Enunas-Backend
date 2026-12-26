@@ -36,8 +36,9 @@ import static org.mockito.Mockito.verify;
 @SuppressWarnings({"rawtypes", "unchecked"})
 class WholeOrderCancelClaimIntegrationTest extends AbstractReturnRefundIntegrationTest {
 
-    private static final String CANCEL_OPEN = "Die Stornierung der ganzen Bestellung ist noch nicht abgeschlossen. Es "
-            + "wurde nichts erstattet. Bitte zuerst diese Stornierung klären";
+    private static final String CANCEL_OPEN = "Die Stornierung der ganzen Bestellung ist noch nicht abgeschlossen. Das "
+            + "Geld kann schon zurückgegangen sein. Bitte nicht von Hand erstatten, sondern zuerst diese "
+            + "Stornierung klären";
     private static final String UNCLEAR_MONEY = "Für diese Bestellung ist schon Geld zurückgegangen, das noch nicht "
             + "geklärt ist. Es wurde nichts erstattet. Bitte zuerst unter „Zahlungswarnungen“ klären";
     private static final String NO_ANSWER = "Mollie konnte nicht geprüft werden. Es wurde nichts geändert und nichts "
