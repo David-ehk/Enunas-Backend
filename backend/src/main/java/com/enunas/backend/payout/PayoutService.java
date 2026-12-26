@@ -85,6 +85,9 @@ public class PayoutService {
     }
 
     private List<Payout> generateForBrand(Long brandId) {
+        // Before the balance is read: a payout marked as paid in between would be created again from the old balance.
+        boolean hasOpenPayout = payoutRepository.existsByBrandPartnerIdAndStatusIn(
+                brandId, List.of(PayoutStatus.PENDING, PayoutStatus.APPROVED));
         BrandEconomics eco = brandEconomicsRepository.findByBrandPartner_Id(brandId).orElseThrow();
         BrandPartner brand = eco.getBrandPartner();
         List<Payout> created = new ArrayList<>();
@@ -94,8 +97,7 @@ public class PayoutService {
             return created;
         }
 
-        if (payoutRepository.existsByBrandPartnerIdAndStatusIn(
-                brandId, List.of(PayoutStatus.PENDING, PayoutStatus.APPROVED))) {
+        if (hasOpenPayout) {
             log.debug("generatePayouts: brand {} already has open payout — skipping", brandId);
             return created;
         }

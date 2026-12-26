@@ -10,6 +10,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -23,12 +24,16 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 
 /** At most one open payout per brand and type (audit P2). Every brand here has sold 50.00: 41.00 + 4.90 for it. */
 class PayoutGenerationIntegrationTest extends AbstractDiscountIntegrationTest {
 
     @Autowired PayoutGenerationScheduler monthlyJob;
     @Autowired PayoutService payoutService;
+    @MockitoSpyBean PayoutRepository payoutRepository;
     @Autowired TransactionTemplate tx;
     @Autowired BrandShippingProfileRepository brandShippingProfileRepository;
 
@@ -125,6 +130,24 @@ class PayoutGenerationIntegrationTest extends AbstractDiscountIntegrationTest {
 
         assertThat(approve.getStatusCode().value()).isEqualTo(409);
         assertThat(statusOf(revenue)).isEqualTo("CANCELLED");
+    }
+
+    @Test
+    void payoutPaidWhileTheNextRunChecksTheBrand_isNotCreatedAgain() throws Exception {
+        long brand = brandsWithBalance("brand-a").get(0);
+        String admin = login("admin@it.local", "Admin123!");
+        long revenue = approvedRevenuePayout(brand, admin);
+        jdbc.update("UPDATE payouts SET status = 'CANCELLED' WHERE type = 'SHIPPING'");
+        doAnswer(check -> {
+            assertThat(pay(admin, revenue, "BANK-1").getStatusCode().value()).isEqualTo(200);
+            return !openPayouts(brand).isEmpty();
+        }).when(payoutRepository).existsByBrandPartnerIdAndStatusIn(eq(brand), any());
+
+        assertThat(generate(admin).getStatusCode().value()).isEqualTo(200);
+
+        // 45.90 minus the 41.00 just paid
+        assertThat(jdbc.queryForObject("SELECT COALESCE(SUM(amount), 0) FROM payouts WHERE status = 'PENDING'",
+                BigDecimal.class)).isEqualByComparingTo("4.90");
     }
 
     // ===== Steps =====
