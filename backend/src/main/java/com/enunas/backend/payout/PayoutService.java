@@ -54,61 +54,87 @@ public class PayoutService {
      *
      * Brands already holding a PENDING or APPROVED payout are skipped — idempotent.
      * Each brand has its own transaction: when a parallel call creates a brand's payouts first, the unique
-     * index refuses ours and the other brands go on. A call that lost every collision and created nothing
-     * ends with a 409.
+     * index refuses ours and the other brands go on. The same holds for any other error at one brand.
      * Brands with no payout profile are skipped with a warning.
      * Brands whose available balance is fully consumed by outstanding debt get no payout
      * (they will show in the dashboard as negative-balance warnings instead).
      */
-    public List<PayoutResponseDto> generatePayouts() {
-        List<Payout> created = new ArrayList<>();
-        boolean collided = false;
+    public GenerationRun runGeneration() {
+        GenerationRun run = new GenerationRun(new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
 
-        for (Long brandId : brandEconomicsRepository.findAllBrandIds()) {
+        for (var brand : brandEconomicsRepository.findAllBrands()) {
+            Long brandId = brand.getId();
+            String label = "%s (Nr. %d)".formatted(brand.getBrandName(), brandId);
             try {
-                created.addAll(transactionTemplate.execute(tx -> generateForBrand(brandId)));
-            } catch (DataIntegrityViolationException e) {
-                if (!String.valueOf(e.getMostSpecificCause().getMessage()).contains("uq_payout_open")) {
-                    throw e;
+                BrandResult result = transactionTemplate.execute(tx -> generateForBrand(brandId));
+                run.created().addAll(result.created());
+                if (result.skipReason() != null) {
+                    run.skipped().add(label + ": " + result.skipReason());
                 }
-                log.warn("generatePayouts: brand {} got its payouts from a parallel call — skipping", brandId);
-                collided = true;
+            } catch (RuntimeException e) {
+                if (e instanceof DataIntegrityViolationException d
+                        && String.valueOf(d.getMostSpecificCause().getMessage()).contains("uq_payout_open")) {
+                    log.warn("generatePayouts: brand {} got its payouts from a parallel call — skipping", brandId);
+                    run.collided().add(label);
+                } else {
+                    log.error("generatePayouts: brand {} failed — going on with the next brand", brandId, e);
+                    run.failed().add(label);
+                }
             }
         }
 
-        log.info("generatePayouts: {} payout record(s) created", created.size());
-        if (collided && created.isEmpty()) {
+        log.info("generatePayouts: {} payout record(s) created", run.created().size());
+        return run;
+    }
+
+    /** The admin's button. 409 when a brand failed, or when a parallel call created everything. */
+    public List<PayoutResponseDto> generatePayouts() {
+        GenerationRun run = runGeneration();
+        if (!run.failed().isEmpty()) {
+            throw new IllegalStateException("Fehler bei: " + String.join(", ", run.failed())
+                    + ". Die anderen Marken wurden bearbeitet. Bitte die Liste neu laden.");
+        }
+        if (!run.collided().isEmpty() && run.created().isEmpty()) {
             throw new IllegalStateException(
                     "Die Auszahlungen werden gerade schon erstellt. Bitte die Liste neu laden.");
         }
-        return created.stream().map(PayoutResponseDto::from).toList();
+        return run.created().stream().map(PayoutResponseDto::from).toList();
     }
 
-    private List<Payout> generateForBrand(Long brandId) {
+    /** Brands are named "Name (Nr. id)"; {@code skipped} adds the reason and holds only brands with a balance. */
+    public record GenerationRun(List<Payout> created, List<String> skipped, List<String> collided, List<String> failed) {}
+
+    /** {@code skipReason} is null when payouts were created or the brand has no balance. */
+    private record BrandResult(List<Payout> created, String skipReason) {}
+
+    private BrandResult generateForBrand(Long brandId) {
+        // Before the balance is read: a payout marked as paid in between would be created again from the old balance.
+        boolean hasOpenPayout = payoutRepository.existsByBrandPartnerIdAndStatusIn(
+                brandId, List.of(PayoutStatus.PENDING, PayoutStatus.APPROVED));
         BrandEconomics eco = brandEconomicsRepository.findByBrandPartner_Id(brandId).orElseThrow();
         BrandPartner brand = eco.getBrandPartner();
         List<Payout> created = new ArrayList<>();
+        BigDecimal available = eco.getPayoutBalance();
+        boolean hasBalance = available.compareTo(BigDecimal.ZERO) > 0;
 
         if (brand.getStatus() != BrandStatus.ACTIVE) {
             log.debug("generatePayouts: brand {} status={} — skipping", brandId, brand.getStatus());
-            return created;
+            return new BrandResult(created, hasBalance ? "Marke ist nicht aktiv" : null);
         }
 
-        if (payoutRepository.existsByBrandPartnerIdAndStatusIn(
-                brandId, List.of(PayoutStatus.PENDING, PayoutStatus.APPROVED))) {
-            log.debug("generatePayouts: brand {} already has open payout — skipping", brandId);
-            return created;
+        if (hasOpenPayout) {
+            log.warn("generatePayouts: brand {} already has open payout — skipping", brandId);
+            return new BrandResult(created, hasBalance ? "offene Auszahlung" : null);
         }
 
-        BigDecimal available = eco.getPayoutBalance();
-        if (available.compareTo(BigDecimal.ZERO) <= 0) {
-            return created;
+        if (!hasBalance) {
+            return new BrandResult(created, null);
         }
 
         BrandPayoutProfile profile = brandPayoutProfileRepository.findByBrandPartner_Id(brandId).orElse(null);
         if (profile == null) {
             log.warn("generatePayouts: brand {} has payoutBalance={} but no payout profile", brandId, available);
-            return created;
+            return new BrandResult(created, "kein Auszahlungsprofil");
         }
 
         BigDecimal debt         = eco.getOutstandingDebt();
@@ -118,7 +144,7 @@ public class PayoutService {
         if (netAmount.compareTo(BigDecimal.ZERO) <= 0) {
             log.warn("generatePayouts: brand {} available={} fully consumed by debt={} — no payout generated",
                     brandId, available, debt);
-            return created;
+            return new BrandResult(created, "Guthaben durch Schulden aufgebraucht");
         }
 
         BigDecimal grossShipping = ledgerRepository.sumAvailableShippingForBrand(brandId).orElse(BigDecimal.ZERO);
@@ -150,7 +176,7 @@ public class PayoutService {
         }
         log.info("generatePayouts: brand={} revenue={} shipping={} debtAbsorbed={} (revenue={}/shipping={})",
                 brandId, revenueAmount, shippingAmount, debtAbsorbed, revenueDebtAbsorbed, shippingDebtAbsorbed);
-        return created;
+        return new BrandResult(created, null);
     }
 
     private Payout buildPayout(Long brandId, PayoutType type, BigDecimal amount, BigDecimal debtAbsorbed,
@@ -175,7 +201,7 @@ public class PayoutService {
      */
     @Transactional
     public PayoutResponseDto approvePayout(Long payoutId, String adminEmail) {
-        Payout payout = findById(payoutId);
+        Payout payout = findByIdForUpdate(payoutId);
         if (payout.getStatus() != PayoutStatus.PENDING) {
             throw new IllegalStateException("Only PENDING payouts can be approved. Current: " + payout.getStatus());
         }
@@ -198,7 +224,7 @@ public class PayoutService {
      */
     @Transactional
     public PayoutResponseDto markAsPaid(Long payoutId, MarkAsPaidDto dto, String adminEmail) {
-        Payout payout = findById(payoutId);
+        Payout payout = findByIdForUpdate(payoutId);
         if (payout.getStatus() != PayoutStatus.APPROVED) {
             throw new IllegalStateException("Only APPROVED payouts can be marked as paid. Current: " + payout.getStatus());
         }
@@ -224,7 +250,7 @@ public class PayoutService {
 
     @Transactional
     public PayoutResponseDto cancelPayout(Long payoutId) {
-        Payout payout = findById(payoutId);
+        Payout payout = findByIdForUpdate(payoutId);
         if (payout.getStatus() == PayoutStatus.PAID) {
             throw new IllegalStateException("PAID payouts cannot be cancelled");
         }
@@ -284,6 +310,11 @@ public class PayoutService {
     }
 
     // ===== Helpers =====
+
+    private Payout findByIdForUpdate(Long id) {
+        return payoutRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new IllegalArgumentException("Payout not found: " + id));
+    }
 
     private Payout findById(Long id) {
         return payoutRepository.findById(id)
