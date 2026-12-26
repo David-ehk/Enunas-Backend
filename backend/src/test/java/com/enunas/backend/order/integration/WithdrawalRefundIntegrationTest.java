@@ -1,5 +1,6 @@
 package com.enunas.backend.order.integration;
 
+import com.enunas.backend.exception.PaymentException;
 import com.enunas.backend.exception.PaymentRejectedException;
 import com.enunas.backend.payment.RefundCommand;
 import org.junit.jupiter.api.Test;
@@ -11,6 +12,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
@@ -26,6 +28,8 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeast;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
@@ -266,6 +270,84 @@ class WithdrawalRefundIntegrationTest extends AbstractReturnRefundIntegrationTes
         assertSent("119.00");
     }
 
+    /** Shipping belongs to the claim that emptied the brand; a released sibling claim must not take it again. */
+    @Test
+    void releasedClaim_doesNotTakeTheShippingAgain() {
+        Fixture f = paidTwoBrandOrder(null);
+        long id = withdraw(f.orderId(), f.a1(), f.a2(), f.a3());
+        notShipped(f.brandAToken(), f.orderId());
+        mollieTimesOut(f, id, f.a1());
+        clearInvocations(paymentProvider);
+        doCallRealMethod().when(paymentProvider).refundPayment(any());
+
+        ok(refund(f.adminToken(), id, false, f.a2(), f.a3()));
+        release(f, f.a1());
+        ok(refund(f.adminToken(), id, false, f.a1()));
+
+        BigDecimal shipping = shippingOf(f.orderId(), f.brandAId());
+        assertSent(new BigDecimal("89.25").add(shipping).toPlainString(), "119.00");
+        assertThat(shippingReversals(f)).isEqualTo(1);
+    }
+
+    @Test
+    void releasedClaimThatCarriedTheShipping_sendsItOnceLater() {
+        Fixture f = paidTwoBrandOrder(null);
+        long id = withdraw(f.orderId(), f.a1(), f.a2(), f.a3());
+        notShipped(f.brandAToken(), f.orderId());
+        mollieTimesOut(f, id, f.a1());
+        mollieTimesOut(f, id, f.a2(), f.a3()); // carries the shipping
+        clearInvocations(paymentProvider);
+        doCallRealMethod().when(paymentProvider).refundPayment(any());
+
+        release(f, f.a1());
+        ok(refund(f.adminToken(), id, false, f.a1()));
+        release(f, f.a2());
+        ok(refund(f.adminToken(), id, false, f.a2(), f.a3()));
+
+        BigDecimal shipping = shippingOf(f.orderId(), f.brandAId());
+        assertSent("119.00", new BigDecimal("89.25").add(shipping).toPlainString());
+        assertThat(shippingReversals(f)).isEqualTo(1);
+    }
+
+    @Test
+    void confirmedAndShippedItemInOneCall_is409() {
+        Fixture f = paidTwoBrandOrder(null);
+        withdraw(f.orderId(), f.a1());
+        notShipped(f.brandAToken(), f.orderId());
+        ok(ship(f.brandAToken(), f.orderId())); // a2 and a3 are on their way
+
+        conflict(cancelItems(f.adminToken(), f.orderId(), List.of(f.a1(), f.a2())));
+
+        assertSent();
+        assertThat(open(f.a1())).isTrue();
+        assertThat(open(f.a2())).isTrue();
+    }
+
+    @Test
+    void secondBrandRejected_sameClickAgain_refundsEachBrandOnce() {
+        Fixture f = paidTwoBrandOrder(null);
+        long id = withdraw(f.orderId(), f.a1(), f.b1());
+        notShipped(f.brandAToken(), f.orderId());
+        notShipped(f.brandBToken(), f.orderId());
+        List<BigDecimal> made = new ArrayList<>();
+        int[] calls = {0};
+        doAnswer(call -> {
+            if (++calls[0] == 2) throw new PaymentRejectedException("422", null);
+            Object result = call.callRealMethod();
+            made.add(((RefundCommand) call.getArgument(0)).amount());
+            return result;
+        }).when(paymentProvider).refundPayment(any());
+
+        assertThat(refund(f.adminToken(), id, false, f.a1(), f.b1()).getStatusCode().value()).isEqualTo(400);
+        assertThat(made).hasSize(1);
+        ok(refund(f.adminToken(), id, false, f.a1(), f.b1()));
+
+        assertThat(made).usingElementComparator(BigDecimal::compareTo).containsExactlyInAnyOrder(
+                new BigDecimal("119.00"), new BigDecimal("100.00").add(shippingOf(f.orderId(), f.brandBId())));
+        assertThat(refunded(f.a1())).isTrue();
+        assertThat(refunded(f.b1())).isTrue();
+    }
+
     // ===== what the admin sees =====
 
     @Test
@@ -314,6 +396,24 @@ class WithdrawalRefundIntegrationTest extends AbstractReturnRefundIntegrationTes
     private ResponseEntity<Map> refund(String token, long declarationId, boolean withoutBrandAnswer, Long... itemIds) {
         return rest.exchange("/admin/withdrawals/" + declarationId + "/refund", HttpMethod.POST, new HttpEntity<>(
                 Map.of("itemIds", List.of(itemIds), "withoutBrandAnswer", withoutBrandAnswer), auth(token)), Map.class);
+    }
+
+    /** The claim stays, its refund is unknown; it already counts as stuck, so it can be reconciled. */
+    private void mollieTimesOut(Fixture f, long declarationId, Long... itemIds) {
+        doThrow(new PaymentException("read timed out")).when(paymentProvider).refundPayment(any());
+        conflict(refund(f.adminToken(), declarationId, false, itemIds));
+        for (long id : itemIds) {
+            jdbc.update("UPDATE order_items SET cancelled_at = now() - interval '10 minutes' WHERE id = ?", id);
+        }
+    }
+
+    private void release(Fixture f, long itemId) {
+        ok(reconcile(f.adminToken(), f.orderId(), claimKeyOf(itemId), "RELEASE", null));
+    }
+
+    private long shippingReversals(Fixture f) {
+        return reversals(f.orderId()).stream()
+                .filter(r -> ((String) r.get("external_reference_id")).endsWith(":SHIPPING")).count();
     }
 
     private static void ok(ResponseEntity<Map> r) {
