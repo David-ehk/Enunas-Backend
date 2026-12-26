@@ -131,8 +131,8 @@ public class MolliePaymentService implements PaymentProvider {
             // report it as rejected.
             var call = mollieClient.refunds().create()
                     .paymentId(command.paymentId())
-                    .refundRequest(refundRequest)
-                    .retryConfig(RetryConfig.noRetries());
+                    .refundRequest(refundRequest);
+            call.retryConfig(RetryConfig.noRetries());
             if (command.idempotencyKey() != null) {
                 call = call.idempotencyKey(command.idempotencyKey());
             }

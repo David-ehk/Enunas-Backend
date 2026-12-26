@@ -197,12 +197,12 @@ public class PaymentAlertService {
             RefundStatusResult status;
             try {
                 status = paymentProvider.getRefundStatus(payment.getTransactionId(), refundId);
+                if (!status.isFinalFailure()) continue;
             } catch (RuntimeException e) {   // best effort: must not skip the reversal check or fail the webhook
                 log.error("ITEM_CANCEL_REFUND_CHECK_FAILED: refund {} on payment {}: {}", refundId,
                         payment.getTransactionId(), e.getMessage());
                 continue;
             }
-            if (!status.isFinalFailure()) continue;
             refundFailed(payment.getOrder(), refundId, status.amount());
             log.error("ITEM_CANCEL_REFUND_FAILED: refund {} of {} on payment {} is {} at the provider — the customer "
                     + "did not get this money back; an admin has to handle it", refundId, status.amount(),
