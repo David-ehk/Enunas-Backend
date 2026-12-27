@@ -67,6 +67,7 @@ public class OverviewService {
         Map<YearMonth, LedgerFigures.MonthCustomers> customers = ledger.customersByMonth(from, to).stream()
                 .collect(Collectors.toMap(LedgerFigures.MonthCustomers::month, c -> c));
         Map<YearMonth, BigDecimal> platformDiscounts = ledger.platformDiscountsByMonth(from, to);
+        Map<YearMonth, LedgerFigures.MonthUpsell> upsells = ledger.upsellByMonth(from, to);
         Set<YearMonth> canStillChange = ledger.monthsThatCanStillChange(from, to, returnPeriodDays);
 
         Map<YearMonth, List<ExpectedItem>> expected = recurring.expectedForRange(from, to);
@@ -78,7 +79,8 @@ public class OverviewService {
                     excluded.getOrDefault(m, BigDecimal.ZERO), sums.getOrDefault(m, List.of()),
                     mollie.get(m.toString()), customers.containsKey(m) ? customers.get(m).newCustomers() : 0L,
                     customers.containsKey(m) ? customers.get(m).orderingCustomers() : 0L,
-                    platformDiscounts.getOrDefault(m, BigDecimal.ZERO), expected.get(m)));
+                    platformDiscounts.getOrDefault(m, BigDecimal.ZERO),
+                    upsells.getOrDefault(m, LedgerFigures.MonthUpsell.NONE), expected.get(m)));
         }
         return result;
     }
@@ -87,6 +89,7 @@ public class OverviewService {
                                    List<MonthBrandFigures> brandRows, long orders, BigDecimal excludedSales,
                                    List<EntrySum> sums, BigDecimal mollieFees, long newCustomers,
                                    long orderingCustomers, BigDecimal platformDiscounts,
+                                   LedgerFigures.MonthUpsell upsell,
                                    List<ExpectedItem> expected) {
         BigDecimal sales = sum(brandRows, MonthBrandFigures::sales);
         BigDecimal commission = sum(brandRows, MonthBrandFigures::commission);
@@ -134,7 +137,7 @@ public class OverviewService {
                 newCustomers > 0 ? money(marketing.divide(BigDecimal.valueOf(newCustomers), 10, RoundingMode.HALF_UP)) : null,
                 orderingCustomers,
                 orderingCustomers > 0 ? money(allCosts.divide(BigDecimal.valueOf(orderingCustomers), 10, RoundingMode.HALF_UP)) : null,
-                money(platformDiscounts), money(excludedSales), mollieFees == null ? null : money(mollieFees), feesMissing,
+                money(platformDiscounts), upsell.orders(), money(upsell.cost()), money(excludedSales), mollieFees == null ? null : money(mollieFees), feesMissing,
                 money(unconfirmed), expected, amounts(byCategory, CategoryAmount::new), amounts(bySupplier, SupplierAmount::new),
                 returnRate(refunds, gross), moneyPerOrder, ratio(commission, sales, 4), brands);
     }

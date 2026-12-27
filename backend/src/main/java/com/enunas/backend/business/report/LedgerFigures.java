@@ -14,6 +14,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Read-only SQL over ledger_entries, bucketed by Berlin month. Never writes.
@@ -128,6 +129,28 @@ public class LedgerFigures {
                 .query((rs, i) -> result.put(YearMonth.parse(rs.getString("month")), rs.getBigDecimal("amount")))
                 .list();
         return result;
+    }
+
+    public record MonthUpsell(YearMonth month, long orders, BigDecimal cost) {
+        static final MonthUpsell NONE = new MonthUpsell(null, 0, BigDecimal.ZERO);
+    }
+
+    /**
+     * Orders bought with an upsell offer and the net commission Enunas gave up for them, per Berlin month
+     * of payment. Cancelled orders and items and refunded orders are left out: that discount cost nothing.
+     */
+    public Map<YearMonth, MonthUpsell> upsellByMonth(YearMonth from, YearMonth to) {
+        return jdbc.sql("SELECT " + BERLIN_MONTH_OF.formatted("f.c") + " AS month, COUNT(DISTINCT o.id) AS orders, "
+                        + "SUM(COALESCE(i.platform_discount_share, 0)) AS cost "
+                        + "FROM (SELECT l.order_id, MIN(l.created_at) AS c FROM ledger_entries l "
+                        + "WHERE l.entry_type = 'ORDER_PAYMENT' AND " + NOT_EXCLUDED + "GROUP BY l.order_id) f "
+                        + "JOIN orders o ON o.id = f.order_id JOIN order_items i ON i.order_id = o.id "
+                        + "WHERE f.c >= :start AND f.c < :end AND o.upsell_offer_id IS NOT NULL "
+                        + "AND o.status NOT IN ('CANCELLED','REFUNDED') AND i.cancelled_at IS NULL GROUP BY 1")
+                .param("start", BerlinMonths.startUtc(from)).param("end", BerlinMonths.endUtc(to))
+                .query((rs, i) -> new MonthUpsell(YearMonth.parse(rs.getString("month")), rs.getLong("orders"),
+                        rs.getBigDecimal("cost")))
+                .list().stream().collect(Collectors.toMap(MonthUpsell::month, u -> u));
     }
 
     /** Months still inside return window + 14 days, or with an order that has an open return/refund. */

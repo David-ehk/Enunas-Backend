@@ -18,6 +18,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Slf4j
 @Service
@@ -72,7 +73,7 @@ public class OrderService {
     public Page<OrderResponseDto> getAllOrders(Pageable pageable) {
         Page<Order> page = orderRepository.findAllByOrderByCreatedAtDesc(pageable);
         OrderDtoMapper.OrderRelations relations = mapper.loadRelations(page.getContent());
-        return page.map(order -> mapper.toDto(order, relations));
+        return page.map(order -> mapper.forAdmin(order, relations));
     }
 
     @Transactional(readOnly = true)
@@ -80,7 +81,7 @@ public class OrderService {
     public Page<OrderResponseDto> getOrdersByStatus(OrderStatus status, Pageable pageable) {
         Page<Order> page = orderRepository.findByStatus(status, pageable);
         OrderDtoMapper.OrderRelations relations = mapper.loadRelations(page.getContent());
-        return page.map(order -> mapper.toDto(order, relations));
+        return page.map(order -> mapper.forAdmin(order, relations));
     }
 
     /**
@@ -231,6 +232,7 @@ public class OrderService {
 
     @Transactional(readOnly = true)
     public OrderResponseDto getOrderById(Long orderId) {
-        return mapper.toDto(findById(orderId));
+        Order order = findById(orderId);
+        return mapper.forAdmin(order, mapper.loadRelations(List.of(order)));
     }
 }

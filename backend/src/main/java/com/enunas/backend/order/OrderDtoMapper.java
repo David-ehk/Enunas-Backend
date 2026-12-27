@@ -5,6 +5,7 @@ import com.enunas.backend.order.dto.OrderResponseDto;
 import com.enunas.backend.order.dto.OrderShipmentDto;
 import com.enunas.backend.order.dto.ReturnSummaryDto;
 import com.enunas.backend.order.dto.ShippingSnapshotDto;
+import com.enunas.backend.order.dto.UpsellMargin;
 import com.enunas.backend.media.storage.MediaUrlResolver;
 import com.enunas.backend.payment.Payment;
 import com.enunas.backend.payment.PaymentRepository;
@@ -126,6 +127,13 @@ class OrderDtoMapper {
 
     OrderResponseDto toDto(Order order) {
         return toDto(order, loadRelations(List.of(order)));
+    }
+
+    /** The admin's view: {@link #toDto} plus what an upsell offer cost Enunas. */
+    OrderResponseDto forAdmin(Order order, OrderRelations relations) {
+        OrderResponseDto dto = toDto(order, relations);
+        return order.getUpsellOfferId() == null ? dto
+                : dto.toBuilder().upsellMargin(UpsellMargin.of(order.getItems())).build();
     }
 
     /**

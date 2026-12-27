@@ -62,6 +62,32 @@ class OverviewCustomersIntegrationTest extends AbstractBusinessIntegrationTest {
     }
 
     @Test
+    void offerOrders_areCountedWithWhatTheyCost_untilTheyAreCancelled() {
+        long offer = offerOrder(IN_JAN);
+        offerOrder(IN_JAN);
+        offerOrder(IN_FEB);
+        long otherDiscount = paidOrder(token, IN_JAN);
+        jdbc.update("UPDATE order_items SET platform_discount_share = 7 WHERE order_id = ?", otherDiscount);
+
+        assertThat(one(JAN).upsellOrders()).isEqualTo(2);
+        assertThat(one(JAN).upsellCost()).isEqualByComparingTo("20.00");
+        assertThat(one(FEB).upsellOrders()).isEqualTo(1);
+
+        jdbc.update("UPDATE orders SET status = 'CANCELLED' WHERE id = ?", offer);
+        assertThat(one(JAN).upsellOrders()).isEqualTo(1);
+        assertThat(one(JAN).upsellCost()).isEqualByComparingTo("10.00");
+    }
+
+    private long offerOrder(LocalDateTime utc) {
+        long id = paidOrder(token, utc);
+        jdbc.update("INSERT INTO upsell_offer (order_id, customer_id, percent, status, created_at) "
+                + "SELECT id, buyer_id, 10, 'REDEEMED', now() FROM orders WHERE id = ?", id);
+        jdbc.update("UPDATE orders SET upsell_offer_id = (SELECT id FROM upsell_offer WHERE order_id = orders.id) WHERE id = ?", id);
+        jdbc.update("UPDATE order_items SET platform_discount_share = 10 WHERE order_id = ?", id);
+        return id;
+    }
+
+    @Test
     void repeatBuyerIsNewOnlyInFirstMonth() {
         paidOrder(token, IN_JAN);
         paidOrder(token, IN_FEB);

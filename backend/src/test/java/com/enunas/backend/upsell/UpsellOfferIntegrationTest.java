@@ -437,6 +437,16 @@ class UpsellOfferIntegrationTest extends AbstractDiscountIntegrationTest {
 
         assertThat(order(token, offerId, List.of(item(offered, 1))).getStatusCode().value()).isEqualTo(422);
 
+        // Commission 25 % of net 100 is 25; the 10 of the offer come out of it. Only the admin sees this.
+        String path = "/orders/" + upsellOrderId;
+        Map margin = (Map) rest.exchange("/admin" + path, HttpMethod.GET, new HttpEntity<>(auth(adminToken)), Map.class)
+                .getBody().get("upsellMargin");
+        assertThat(new BigDecimal(String.valueOf(margin.get("commissionBefore")))).isEqualByComparingTo("25.00");
+        assertThat(new BigDecimal(String.valueOf(margin.get("commissionAfter")))).isEqualByComparingTo("15.00");
+        Map customerView = rest.exchange(path, HttpMethod.GET, new HttpEntity<>(auth(token)), Map.class).getBody();
+        assertThat(customerView.get("upsellOfferId")).isNotNull();
+        assertThat(customerView.get("upsellMargin")).isNull();
+
         // An upsell redemption never triggers another offer.
         String upsellOrderNumber = (String) created.getBody().get("orderNumber");
         assertThat(postOffer(token, upsellOrderNumber).getBody().get("eligible")).isEqualTo(false);

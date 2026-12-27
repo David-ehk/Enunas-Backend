@@ -46,6 +46,8 @@ public class OrderResponseDto {
     private Long upsellOfferId;
     /** The upsell line discount (gross); null when the order didn't redeem an offer. */
     private BigDecimal upsellDiscountAmount;
+    /** Admin only; null when the order didn't redeem an offer. */
+    private UpsellMargin upsellMargin;
     private String notes;
     private String checkoutUrl;
 

@@ -11,6 +11,7 @@ public record MonthOverview(String month, boolean inProgress, boolean canStillCh
                             BigDecimal roasOnCommission, long orders, long newCustomers,
                             BigDecimal costPerNewCustomer, long orderingCustomers,
                             BigDecimal allCostsPerOrderingCustomer, BigDecimal platformDiscounts,
+                            long upsellOrders, BigDecimal upsellCost,
                             BigDecimal excludedSales, BigDecimal mollieFees, boolean mollieFeesMissing,
                             BigDecimal unconfirmed, List<ExpectedItem> expectedItems,
                             List<CategoryAmount> costsByCategory, List<SupplierAmount> costsBySupplier,

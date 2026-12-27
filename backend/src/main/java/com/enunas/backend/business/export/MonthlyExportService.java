@@ -89,7 +89,7 @@ public class MonthlyExportService {
                         "leftOver", "marketingSpend", "roasOnSales", "roasOnCommission", "orders", "newCustomers",
                         "costPerNewCustomer", "orderingCustomers", "allCostsPerOrderingCustomer", "platformDiscounts",
                         "excludedSales", "mollieFees", "mollieFeesMissing", "unconfirmed", "returnRate",
-                        "moneyPerOrder", "commissionRate"),
+                        "moneyPerOrder", "commissionRate", "upsellOrders", "upsellCost"),
                 List.of(List.of(cell(m.month()), String.valueOf(m.inProgress()), String.valueOf(m.canStillChange()),
                         number(m.sales()), number(m.commission()), number(m.otherIncome()), number(m.allCosts()),
                         number(m.leftOver()), number(m.marketingSpend()), number(m.roasOnSales()),
@@ -98,7 +98,7 @@ public class MonthlyExportService {
                         number(m.allCostsPerOrderingCustomer()), number(m.platformDiscounts()),
                         number(m.excludedSales()), number(m.mollieFees()), String.valueOf(m.mollieFeesMissing()),
                         number(m.unconfirmed()), number(m.returnRate()), number(m.moneyPerOrder()),
-                        number(m.commissionRate()))));
+                        number(m.commissionRate()), String.valueOf(m.upsellOrders()), number(m.upsellCost()))));
     }
 
     /** Long format: one row per category, supplier, expected item and brand of the month. */
