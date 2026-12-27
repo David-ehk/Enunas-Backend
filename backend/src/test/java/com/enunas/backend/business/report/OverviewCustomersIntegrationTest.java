@@ -35,6 +35,7 @@ class OverviewCustomersIntegrationTest extends AbstractBusinessIntegrationTest {
 
     String token;
     long listing;
+    int brands;
 
     @BeforeEach
     void setUp() {
@@ -80,11 +81,44 @@ class OverviewCustomersIntegrationTest extends AbstractBusinessIntegrationTest {
 
     private long offerOrder(LocalDateTime utc) {
         long id = paidOrder(token, utc);
+        markAsOffer(id);
+        return id;
+    }
+
+    @Test
+    void offerOrder_costsNothing_onceOnlyTheOfferItemIsCancelledOrRefunded() {
+        long cancelled = offerOrderWithSecondItem();
+        long returned = offerOrderWithSecondItem();
+        offerOrderWithSecondItem();
+        assertThat(one(JAN).upsellOrders()).isEqualTo(3);
+
+        jdbc.update("UPDATE order_items SET cancelled_at = now() WHERE order_id = ? AND platform_discount_share = 10", cancelled);
+        jdbc.update("INSERT INTO returns (return_number, order_id, user_id, status) "
+                + "SELECT 'RET-T', id, buyer_id, 'REFUNDED' FROM orders WHERE id = ?", returned);
+        jdbc.update("INSERT INTO return_items (return_order_id, order_item_id, quantity_returned) SELECT r.id, i.id, 1 "
+                + "FROM returns r JOIN order_items i ON i.order_id = r.order_id WHERE i.platform_discount_share = 10");
+
+        assertThat(one(JAN).upsellOrders()).isEqualTo(1);
+        assertThat(one(JAN).upsellCost()).isEqualByComparingTo("10.00");
+    }
+
+    private long offerOrderWithSecondItem() {
+        BrandFixture other = seedBrand("Other" + ++brands, "other" + brands, "0.15");
+        long second = seedListing(other.brand(), other.user(), "50.00", 5);
+        long id = orderId(postOrder(token, null, List.of(item(listing, 1), item(second, 1))));
+        confirmPaid(id);
+        backdateLedger(id, IN_JAN);
+        markAsOffer(id);
+        jdbc.update("UPDATE order_items SET platform_discount_share = 0 WHERE order_id = ? "
+                + "AND id <> (SELECT MIN(id) FROM order_items WHERE order_id = ?)", id, id);
+        return id;
+    }
+
+    private void markAsOffer(long id) {
         jdbc.update("INSERT INTO upsell_offer (order_id, customer_id, percent, status, created_at) "
                 + "SELECT id, buyer_id, 10, 'REDEEMED', now() FROM orders WHERE id = ?", id);
         jdbc.update("UPDATE orders SET upsell_offer_id = (SELECT id FROM upsell_offer WHERE order_id = orders.id) WHERE id = ?", id);
         jdbc.update("UPDATE order_items SET platform_discount_share = 10 WHERE order_id = ?", id);
-        return id;
     }
 
     @Test

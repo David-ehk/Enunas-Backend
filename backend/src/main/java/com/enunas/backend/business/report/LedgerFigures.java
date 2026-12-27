@@ -137,16 +137,19 @@ public class LedgerFigures {
 
     /**
      * Orders bought with an upsell offer and the net commission Enunas gave up for them, per Berlin month
-     * of payment. Cancelled orders and items and refunded orders are left out: that discount cost nothing.
+     * of payment. An order whose offer item was cancelled or refunded is left out: that discount cost nothing.
      */
     public Map<YearMonth, MonthUpsell> upsellByMonth(YearMonth from, YearMonth to) {
         return jdbc.sql("SELECT " + BERLIN_MONTH_OF.formatted("f.c") + " AS month, COUNT(DISTINCT o.id) AS orders, "
-                        + "SUM(COALESCE(i.platform_discount_share, 0)) AS cost "
+                        + "SUM(i.platform_discount_share) AS cost "
                         + "FROM (SELECT l.order_id, MIN(l.created_at) AS c FROM ledger_entries l "
                         + "WHERE l.entry_type = 'ORDER_PAYMENT' AND " + NOT_EXCLUDED + "GROUP BY l.order_id) f "
                         + "JOIN orders o ON o.id = f.order_id JOIN order_items i ON i.order_id = o.id "
                         + "WHERE f.c >= :start AND f.c < :end AND o.upsell_offer_id IS NOT NULL "
-                        + "AND o.status NOT IN ('CANCELLED','REFUNDED') AND i.cancelled_at IS NULL GROUP BY 1")
+                        + "AND o.status NOT IN ('CANCELLED','REFUNDED') AND i.cancelled_at IS NULL "
+                        + "AND i.platform_discount_share > 0 AND NOT EXISTS (SELECT 1 FROM return_items ri "
+                        + "JOIN returns r ON r.id = ri.return_order_id "
+                        + "WHERE ri.order_item_id = i.id AND r.status = 'REFUNDED') GROUP BY 1")
                 .param("start", BerlinMonths.startUtc(from)).param("end", BerlinMonths.endUtc(to))
                 .query((rs, i) -> new MonthUpsell(YearMonth.parse(rs.getString("month")), rs.getLong("orders"),
                         rs.getBigDecimal("cost")))
