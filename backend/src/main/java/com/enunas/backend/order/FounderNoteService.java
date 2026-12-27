@@ -153,14 +153,16 @@ public class FounderNoteService {
      * neither left nor hit a problem.
      */
     private List<String> brandsStillPreparing(Order order) {
-        Set<Long> done = shipmentRepository.findByOrder_IdOrderByIdAsc(order.getId()).stream()
+        List<OrderShipment> shipments = shipmentRepository.findByOrder_IdOrderByIdAsc(order.getId());
+        Set<Long> done = shipments.stream()
                 .filter(s -> s.getStatus() != ShipmentStatus.AWAITING_SHIPMENT)
                 .map(s -> s.getBrand().getId())
                 .collect(Collectors.toSet());
-        Set<Long> withdrawn = withdrawalRepository.findWithdrawnItemIds(order.getId());
+        OrderFulfilment fulfilment = OrderFulfilment.of(order,
+                withdrawalRepository.findWithdrawnItemIds(order.getId()), shipments);
         // Snapshot name first; older rows without one still resolve through the product's brand.
-        return order.getItems().stream()
-                .filter(i -> i.isShippable() && !withdrawn.contains(i.getId()) && !done.contains(i.getBrandId()))
+        return fulfilment.notWithdrawn().stream()
+                .filter(i -> !done.contains(i.getBrandId()))
                 .map(i -> i.getBrandSnapshotName() != null ? i.getBrandSnapshotName()
                         : i.getVariant().getProduct().getBrand().getBrandName())
                 .distinct().toList();

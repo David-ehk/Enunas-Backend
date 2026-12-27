@@ -182,14 +182,11 @@ public class OrderService {
 
     /** Opens the return for every withdrawn item that was shipped and is not fully on a return yet. */
     void openWithdrawalReturns(Order order) {
-        Set<Long> withdrawn = withdrawalRepository.findWithdrawnItemIds(order.getId());
-        Map<Long, Integer> returned = returnOrderRepository.returnedUnits(order.getId());
         // The unit check matters: doRequestReturn throws on a fully returned item, and after a refund
         // that would roll back money the provider has already paid.
-        List<Long> open = order.getItems().stream()
-                .filter(i -> withdrawn.contains(i.getId()) && i.isShippable()
-                        && returned.getOrDefault(i.getId(), 0) < i.getQuantity())
-                .map(OrderItem::getId).toList();
+        List<Long> open = OrderFulfilment.of(order, withdrawalRepository.findWithdrawnItemIds(order.getId()),
+                        orderShipmentRepository.findByOrder_IdOrderByIdAsc(order.getId()))
+                .withdrawnNotReturned(returnOrderRepository.returnedUnits(order.getId())).stream().map(OrderItem::getId).toList();
         if (!open.isEmpty()) requestWithdrawalReturns(order, open);
     }
 
@@ -363,7 +360,7 @@ public class OrderService {
         }
         assertInShippingWindow(order, "Shipment can only be confirmed");
         // Read before the shipment changes: once it is SHIPPED nothing counts as open any more.
-        List<OrderItem> withdrawn = openWithdrawnItems(order, brand.getId());
+        List<OrderItem> withdrawn = fulfilment(order).openWithdrawn(brand.getId());
         if (!withdrawn.isEmpty() && !dto.isWithdrawnItemsShipped()) {
             throw new IllegalStateException("Zu Bestellung " + order.getOrderNumber()
                     + " liegt ein Widerruf vor. Bitte beantworte zuerst den Widerruf: "
@@ -384,7 +381,7 @@ public class OrderService {
         // Best-effort shipment-notification email, dispatched AFTER_COMMIT — never blocks/rolls
         // back the already-committed shipment record.
         publishShipmentConfirmed(order, brand, dto.getCarrier(), dto.getTrackingNumber(), dto.getNote(), withdrawn,
-                somethingLeftToShip(order));
+                fulfilment(order).leftToShip());
 
         log.info("BrandPartner {} confirmed shipment for their items on order {} via {}",
                 brandPartner.getEmail(), order.getOrderNumber(), dto.getCarrier());
@@ -402,7 +399,7 @@ public class OrderService {
         Order order = own.order();
         BrandPartner brand = own.brand();
         assertInShippingWindow(order, "Withdrawn items can only be confirmed as not shipped");
-        List<OrderItem> open = openWithdrawnItems(order, brand.getId());
+        List<OrderItem> open = fulfilment(order).openWithdrawn(brand.getId());
         if (open.isEmpty()) {
             throw new IllegalStateException(
                     "No withdrawn items of yours are waiting for an answer on order " + order.getOrderNumber() + ".");
@@ -433,20 +430,9 @@ public class OrderService {
                 .orElseThrow(() -> new OrderNotFoundException("Order not found with id: " + orderId));
     }
 
-    /** This brand's withdrawn items still waiting for its answer. */
-    private List<OrderItem> openWithdrawnItems(Order order, Long brandId) {
-        if (orderShipmentRepository.brandShipped(order.getId(), brandId)) return List.of();
-        Set<Long> withdrawn = withdrawalRepository.findWithdrawnItemIds(order.getId());
-        return order.shippableItemsOf(brandId).stream().filter(i -> withdrawn.contains(i.getId())).toList();
-    }
-
-    /** A brand that has not shipped still holds items that are neither cancelled nor withdrawn. */
-    private boolean somethingLeftToShip(Order order) {
-        Set<Long> withdrawn = withdrawalRepository.findWithdrawnItemIds(order.getId());
-        return order.getItems().stream()
-                .filter(i -> i.isShippable() && !withdrawn.contains(i.getId()))
-                .map(OrderItem::getBrandId).distinct()
-                .anyMatch(brandId -> !orderShipmentRepository.brandShipped(order.getId(), brandId));
+    private OrderFulfilment fulfilment(Order order) {
+        return OrderFulfilment.of(order, withdrawalRepository.findWithdrawnItemIds(order.getId()),
+                orderShipmentRepository.findByOrder_IdOrderByIdAsc(order.getId()));
     }
 
     private List<OrderItemLine> emailLines(List<OrderItem> items) {
@@ -1534,7 +1520,7 @@ public class OrderService {
                 shipment = OrderShipment.awaiting(order, entry.getValue());
             }
             if (shipment.getStatus() != ShipmentStatus.SHIPPED) {
-                List<OrderItem> withdrawn = openWithdrawnItems(order, entry.getKey());
+                List<OrderItem> withdrawn = fulfilment(order).openWithdrawn(entry.getKey());
                 shipment.setStatus(ShipmentStatus.SHIPPED);
                 shipment.setShippedAt(LocalDateTime.now());
                 orderShipmentRepository.save(shipment);
