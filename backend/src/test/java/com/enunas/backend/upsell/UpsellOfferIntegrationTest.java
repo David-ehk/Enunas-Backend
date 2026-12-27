@@ -8,7 +8,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.math.BigDecimal;
@@ -25,7 +24,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @SuppressWarnings({"rawtypes", "unchecked"})
-@TestPropertySource(properties = "app.upsell.probability=0.2")
 class UpsellOfferIntegrationTest extends AbstractDiscountIntegrationTest {
 
     private static final String SETTINGS_URL = "/admin/upsell/settings";
@@ -50,7 +48,7 @@ class UpsellOfferIntegrationTest extends AbstractDiscountIntegrationTest {
 
     @AfterEach
     void switchedOffAgain() {
-        jdbc.update("UPDATE upsell_settings SET enabled = false");
+        jdbc.update("UPDATE upsell_settings SET enabled = false, chance_percent = 20");
     }
 
     // ===== Admin switch =====
@@ -62,7 +60,7 @@ class UpsellOfferIntegrationTest extends AbstractDiscountIntegrationTest {
         long offered = listing("50.00");
         long openOffer = offerId(postOffer(token, paidOrder(bought)));
 
-        assertThat(switchOffers(false).getBody()).isEqualTo(Map.of("enabled", false));
+        assertThat(switchOffers(false).getBody()).isEqualTo(Map.of("enabled", false, "chancePercent", 20));
 
         assertThat(postOffer(token, paidOrder(bought)).getBody().get("eligible")).isEqualTo(false);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM upsell_offer", Long.class)).isEqualTo(1);
@@ -72,10 +70,10 @@ class UpsellOfferIntegrationTest extends AbstractDiscountIntegrationTest {
     @Test
     void switch_isReadBack_andOnlyForAdmins() {
         ResponseEntity<Map> read = rest.exchange(SETTINGS_URL, HttpMethod.GET, new HttpEntity<>(auth(adminToken)), Map.class);
-        assertThat(read.getBody()).isEqualTo(Map.of("enabled", true));
+        assertThat(read.getBody()).isEqualTo(Map.of("enabled", true, "chancePercent", 20));
 
         for (HttpMethod method : List.of(HttpMethod.GET, HttpMethod.PUT)) {
-            assertThat(rest.exchange(SETTINGS_URL, method, new HttpEntity<>(Map.of("enabled", false), auth(token)), Map.class)
+            assertThat(rest.exchange(SETTINGS_URL, method, new HttpEntity<>(Map.of("enabled", false, "chancePercent", 20), auth(token)), Map.class)
                     .getStatusCode().value()).as("%s as customer", method).isEqualTo(403);
         }
         assertThat(jdbc.queryForObject("SELECT enabled FROM upsell_settings", Boolean.class)).isTrue();
@@ -88,6 +86,30 @@ class UpsellOfferIntegrationTest extends AbstractDiscountIntegrationTest {
 
         assertThat(resp.getStatusCode().value()).isEqualTo(400);
         assertThat(jdbc.queryForObject("SELECT enabled FROM upsell_settings", Boolean.class)).isTrue();
+    }
+
+    @Test
+    void chance_decidesHowManyOrdersGetAnOffer() {
+        long bought = listing("100.00");
+        listing("60.00");
+        listing("50.00");
+        when(upsellRandom.getAsDouble()).thenReturn(0.5);
+
+        saveSettings(Map.of("enabled", true, "chancePercent", 50));
+        assertThat(postOffer(token, paidOrder(bought)).getBody().get("eligible")).as("0.5 is not below 50 %").isEqualTo(false);
+        saveSettings(Map.of("enabled", true, "chancePercent", 51));
+        assertThat(postOffer(token, paidOrder(bought)).getBody().get("eligible")).as("0.5 is below 51 %").isEqualTo(true);
+    }
+
+    @Test
+    void chance_outsideOneToHundred_orMissing_isRejected_andChangesNothing() {
+        for (Map<String, Object> body : List.<Map<String, Object>>of(
+                Map.of("enabled", true, "chancePercent", 0),
+                Map.of("enabled", true, "chancePercent", 101),
+                Map.of("enabled", true))) {
+            assertThat(saveSettings(body).getStatusCode().value()).as("%s", body).isEqualTo(400);
+        }
+        assertThat(jdbc.queryForObject("SELECT chance_percent FROM upsell_settings", Integer.class)).isEqualTo(20);
     }
 
     // ===== Roll / idempotency =====
@@ -423,8 +445,11 @@ class UpsellOfferIntegrationTest extends AbstractDiscountIntegrationTest {
     // ===== Helpers =====
 
     private ResponseEntity<Map> switchOffers(boolean enabled) {
-        return rest.exchange(SETTINGS_URL, HttpMethod.PUT,
-                new HttpEntity<>(Map.of("enabled", enabled), auth(adminToken)), Map.class);
+        return saveSettings(Map.of("enabled", enabled, "chancePercent", 20));
+    }
+
+    private ResponseEntity<Map> saveSettings(Map<String, Object> body) {
+        return rest.exchange(SETTINGS_URL, HttpMethod.PUT, new HttpEntity<>(body, auth(adminToken)), Map.class);
     }
 
     private long listing(String price) {

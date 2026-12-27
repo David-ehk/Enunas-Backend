@@ -5,7 +5,7 @@ product, the 10-minute deadline, and the discount. The frontend only renders wha
 Remove the client-side `Math.random() < 0.2`, the hardcoded listing, the browser countdown storage
 and the `UPSELL10` handoff. The `UPSELL10` code is deactivated by migration V38.
 
-Switch: `GET`/`PUT /admin/upsell/settings` with `{ "enabled": boolean }` (ADMIN, default **false**). While it's off,
+Settings: `GET`/`PUT /admin/upsell/settings` with `{ "enabled": boolean, "chancePercent": 1-100 }` (ADMIN, default **false** and 20; `PUT` needs both). While it's off,
 `POST` always answers `{ "eligible": false }`, so the frontend can ship before the flag is turned on.
 
 All endpoints need a CUSTOMER token, and the customer must own the order.
@@ -14,7 +14,7 @@ All endpoints need a CUSTOMER token, and the customer must own the order.
 
 `POST /orders/{orderNumber}/upsell-offer` (no body)
 
-Idempotent. The first call for a paid order rolls once (20 %) and stores the result, and every
+Idempotent. The first call for a paid order rolls once (`chancePercent`) and stores the result, and every
 later call returns that same result with the same `expiresAt`. Reloading never re-rolls and never
 resets the timer, so it's safe to call on every render of the confirmation page.
 

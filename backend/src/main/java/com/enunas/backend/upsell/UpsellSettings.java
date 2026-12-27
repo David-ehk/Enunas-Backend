@@ -4,19 +4,24 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
-/** The admin's on/off switch, the single row of {@code upsell_settings}. No row counts as off. */
+/** The admin's settings for the offer, the single row of {@code upsell_settings} (created by V68). */
 @Component
 @RequiredArgsConstructor
 class UpsellSettings {
 
-    private final JdbcTemplate jdbc;
-
-    boolean enabled() {
-        return jdbc.queryForList("SELECT enabled FROM upsell_settings WHERE id = 1", Boolean.class).contains(true);
+    /** {@code chancePercent}: how many of 100 paid orders get an offer while it is enabled. */
+    record Values(boolean enabled, int chancePercent) {
     }
 
-    void setEnabled(boolean enabled) {
-        jdbc.update("INSERT INTO upsell_settings (id, enabled) VALUES (1, ?) "
-                + "ON CONFLICT (id) DO UPDATE SET enabled = EXCLUDED.enabled", enabled);
+    private final JdbcTemplate jdbc;
+
+    Values get() {
+        return jdbc.queryForObject("SELECT enabled, chance_percent FROM upsell_settings WHERE id = 1",
+                (row, n) -> new Values(row.getBoolean("enabled"), row.getInt("chance_percent")));
+    }
+
+    void save(Values values) {
+        jdbc.update("UPDATE upsell_settings SET enabled = ?, chance_percent = ? WHERE id = 1",
+                values.enabled(), values.chancePercent());
     }
 }

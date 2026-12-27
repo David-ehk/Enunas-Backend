@@ -92,12 +92,13 @@ public class UpsellOfferService {
         if (existing.isPresent()) {
             return existing;
         }
-        if (!settings.enabled() || order.getUpsellOfferId() != null || !isPaid(order)) {
+        UpsellSettings.Values current = settings.get();
+        if (!current.enabled() || order.getUpsellOfferId() != null || !isPaid(order)) {
             return Optional.empty();
         }
 
         LocalDateTime now = now();
-        Optional<ProductListing> listing = upsellRandom.getAsDouble() < properties.probability()
+        Optional<ProductListing> listing = upsellRandom.getAsDouble() * 100 < current.chancePercent()
                 ? pickListing(buyer.getId())
                 : Optional.empty();
         UpsellOffer offer = UpsellOffer.builder()

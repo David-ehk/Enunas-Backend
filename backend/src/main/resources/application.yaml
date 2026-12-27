@@ -197,9 +197,8 @@ app:
   recommendations:
     half-life-days: 90
     last-purchase-bonus: 0.5
-  # Post-purchase upsell offer (UpsellOfferService). The admin switches it on or off (upsell_settings).
+  # Post-purchase upsell offer (UpsellOfferService). On/off and how often: set by the admin (upsell_settings).
   upsell:
-    probability: 0.2
     percent: 10
     window-minutes: 10
   rate-limit:
