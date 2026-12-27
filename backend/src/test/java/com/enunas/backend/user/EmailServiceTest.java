@@ -86,11 +86,13 @@ class EmailServiceTest {
         EmailService service = new EmailService(sender, new EmailTemplates());
         ReflectionTestUtils.setField(service, "fromEmail", "shop@enunas.com");
         ReflectionTestUtils.setField(service, "retryDelay", Duration.ofMillis(1));
+        AtomicInteger sent = new AtomicInteger();
         String html = "<p>Hallo</p><img src=\"cid:logo-header.png\">";
 
         service.sendHtmlEmailReliably("order-confirmation", "EN-1", "a@b.de", "Betreff", html,
-                List.of("test.pdf", "test2.pdf"));
+                List.of("test.pdf", "test2.pdf"), sent::incrementAndGet);
 
+        assertThat(sent).as("reported as sent").hasValue(1);
         message.saveChanges();
         verify(sender).send(message);
         List<String> names = new ArrayList<>();
@@ -115,6 +117,7 @@ class EmailServiceTest {
         JavaMailSender sender = mock(JavaMailSender.class);
         when(sender.createMimeMessage()).thenAnswer(call -> new MimeMessage((Session) null));
         AtomicInteger sent = new AtomicInteger();
+        AtomicInteger reported = new AtomicInteger();
         // Like the real sender: the attachment is read while the mail is written to the server.
         doAnswer(call -> {
             MimeMessage message = call.getArgument(0);
@@ -131,9 +134,10 @@ class EmailServiceTest {
         ReflectionTestUtils.setField(service, "retryDelay", Duration.ofMillis(1));
 
         service.sendHtmlEmailReliably("order-confirmation", "EN-1", "a@b.de", "Betreff", "<p>Hallo</p>",
-                List.of("test.pdf", "missing.pdf"));
+                List.of("test.pdf", "missing.pdf"), reported::incrementAndGet);
 
         assertThat(sent).hasValue(0);
+        assertThat(reported).as("reported as sent").hasValue(0);
         assertThat(log).contains("EMAIL_DELIVERY_FAILURE type=order-confirmation order=EN-1");
     }
 

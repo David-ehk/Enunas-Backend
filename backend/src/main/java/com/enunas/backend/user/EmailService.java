@@ -60,11 +60,14 @@ public class EmailService {
         sendHtmlEmail(to, subject, htmlContent, List.of());
     }
 
-    /** Important mails: sent in the background and tried again. Attachments: files below resources/email/attachments/. */
+    /**
+     * Important mails: sent in the background and tried again. Attachments: files below resources/email/attachments/.
+     * {@code afterSent} runs once the mail server has taken the mail, and never when it did not.
+     */
     @Async
     public void sendHtmlEmailReliably(String type, String reference, String to, String subject, String html,
-                                      List<String> attachments) {
-        retry(type, reference, () -> sendHtmlEmail(to, subject, html, attachments));
+                                      List<String> attachments, Runnable afterSent) {
+        if (retry(type, reference, () -> sendHtmlEmail(to, subject, html, attachments))) afterSent.run();
     }
 
     private void sendHtmlEmail(String to, String subject, String htmlContent, List<String> attachments) {
@@ -134,12 +137,15 @@ public class EmailService {
         retry(type, reference, () -> sendPlainTextEmail(to, subject, content));
     }
 
-    private void retry(String type, String reference, Runnable send) {
+    /** @return false when every attempt failed */
+    private boolean retry(String type, String reference, Runnable send) {
         try {
             new RetryTemplate(retryPolicy(retryDelay)).invoke(send);
+            return true;
         } catch (Exception e) {
             // EMAIL_DELIVERY_FAILURE — stable marker for a log-based alert.
             log.error("EMAIL_DELIVERY_FAILURE type={} order={} reason={}", type, reference, e.getMessage());
+            return false;
         }
     }
 

@@ -1,7 +1,6 @@
 package com.enunas.backend.payment;
 
 import com.enunas.backend.order.PaymentConfirmationService;
-import com.enunas.backend.order.OrderConfirmationMail;
 import com.enunas.backend.order.OrderExpiryService;
 import com.enunas.backend.order.PaymentConfirmation;
 import com.enunas.backend.order.ReturnRefundService;
@@ -28,7 +27,6 @@ public class MollieWebhookController {
     private final ReturnRefundService returnRefundService;
     private final PaymentAlertService paymentAlertService;
     private final PaymentConfirmationService paymentConfirmationService;
-    private final OrderConfirmationMail orderConfirmationMail;
 
     /**
      * Mollie posts id=<molliePaymentId> (form-encoded) when payment status changes.
@@ -66,10 +64,8 @@ public class MollieWebhookController {
                 return ResponseEntity.badRequest().build();
             }
             // 0 rows: an id is stored already. Ours (checkout was faster) is fine, another one is not.
-            if (paymentRepository.attachTransactionId(candidate.getId(), id) == 1) {
-                // Before the payment is applied: if that fails, Mollie's repeat finds the id and would not send it.
-                orderConfirmationMail.send(candidate.getOrder().getId());
-            } else if (paymentRepository.findByTransactionId(id).isEmpty()) {
+            if (paymentRepository.attachTransactionId(candidate.getId(), id) == 0
+                    && paymentRepository.findByTransactionId(id).isEmpty()) {
                 log.error("UNLINKED_PAYMENT order={} paymentId={} — paid, but the order already has another"
                         + " payment. Refund manually in Mollie.", details.orderNumber(), id);
                 return ResponseEntity.ok().build();

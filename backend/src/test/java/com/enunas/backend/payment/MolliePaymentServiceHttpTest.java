@@ -142,6 +142,21 @@ class MolliePaymentServiceHttpTest {
         assertThat(details.hasEnded()).isFalse();
     }
 
+    /** Mollie reports Apple Pay as a card payment with a wallet. */
+    @Test
+    void getPaymentDetails_cardThroughApplePay_isApplePay() {
+        mollieReturnsPayment(200, "\"method\":\"creditcard\",\"details\":{\"wallet\":\"applepay\"},");
+
+        assertThat(service.getPaymentDetails("tr_1").method()).isEqualTo("applepay");
+    }
+
+    @Test
+    void getPaymentDetails_cardWithoutAWallet_isACard() {
+        mollieReturnsPayment(200, "\"method\":\"creditcard\",\"details\":{\"cardLabel\":\"Visa\"},");
+
+        assertThat(service.getPaymentDetails("tr_1").method()).isEqualTo("creditcard");
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"canceled", "expired", "failed"})
     void getPaymentDetails_definitiveStatus_hasEnded(String status) {

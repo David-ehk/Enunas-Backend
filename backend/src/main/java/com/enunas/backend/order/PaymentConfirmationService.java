@@ -4,6 +4,7 @@ import java.util.function.BiConsumer;
 import com.enunas.backend.payment.RefundClaims;
 import com.enunas.backend.brandpartner.BrandPartner;
 import com.enunas.backend.media.storage.MediaUrlResolver;
+import com.enunas.backend.payment.CheckoutPaymentMethod;
 import com.enunas.backend.payment.Payment;
 import com.enunas.backend.payment.PaymentRepository;
 import com.enunas.backend.payment.PaymentStatus;
@@ -59,7 +60,7 @@ public class PaymentConfirmationService {
     /**
      * Applies a provider-verified "paid" to the order. Two outcomes:
      * <ul>
-     *   <li>PENDING with stock for every line → PAID, ledger booked, brands notified.</li>
+     *   <li>PENDING with stock for every line → PAID, ledger booked, customer and brands notified.</li>
      *   <li>Money captured for an order that will never be fulfilled — the order was already
      *       CANCELLED (auto-expired, customer finished paying at Mollie afterwards) or a line sold
      *       out in the meantime. The payment is recorded with its {@code paidAt}, the order is
@@ -73,14 +74,19 @@ public class PaymentConfirmationService {
      * an admin works from.
      */
     public PaymentConfirmation confirmPaymentByWebhook(Long orderId) {
-        PaymentConfirmation result = transactionTemplate.execute(status -> applyWebhookPayment(orderId));
+        return confirmPaymentByWebhook(orderId, null);
+    }
+
+    /** @param method what the customer paid with, in Mollie's words; null when unknown */
+    public PaymentConfirmation confirmPaymentByWebhook(Long orderId, String method) {
+        PaymentConfirmation result = transactionTemplate.execute(status -> applyWebhookPayment(orderId, method));
         if (result == PaymentConfirmation.REFUND_REQUIRED) {
             refundPaymentForCancelledOrder(orderId);
         }
         return result;
     }
 
-    private PaymentConfirmation applyWebhookPayment(Long orderId) {
+    private PaymentConfirmation applyWebhookPayment(Long orderId, String method) {
         // Pessimistic lock serializes concurrent duplicate webhooks: the second caller blocks here
         // until the first commits, then reads status = PAID and no-ops below. Without this, two
         // webhooks could both read PENDING and both book the ledger → double payout. It also
@@ -104,6 +110,10 @@ public class PaymentConfirmationService {
         paymentRepository.findByOrderId(orderId).ifPresent(p -> {
             p.setStatus(PaymentStatus.PAID);
             p.setPaidAt(LocalDateTime.now());
+            // Mollie may call a payment with our Apple Pay button a plain card payment.
+            if (method != null && !CheckoutPaymentMethod.APPLE_PAY.name().equals(p.getPaymentMethod())) {
+                p.setPaymentMethod(method);
+            }
             paymentRepository.save(p);
         });
 
@@ -151,6 +161,7 @@ public class PaymentConfirmationService {
         ledgerService.recordOrderPayment(order);
         ledgerService.recordShippingRevenue(order, shippingSnapshots);
 
+        eventPublisher.publishEvent(new OrderPaidEvent(orderId));
         publishBrandNewOrderEvents(order);
         founderNoteService.schedule(order);
 

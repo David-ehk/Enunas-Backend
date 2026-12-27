@@ -4,24 +4,32 @@ import com.enunas.backend.user.BestEffortMail;
 import com.enunas.backend.brandpartner.BrandPartner;
 import com.enunas.backend.brandpartner.BrandPartnerRepository;
 import com.enunas.backend.media.storage.MediaUrlResolver;
-import com.enunas.backend.payment.CheckoutPaymentMethod;
+import com.enunas.backend.payment.Payment;
 import com.enunas.backend.payment.PaymentRepository;
 import com.enunas.backend.shipping.FlatRateShippingCostService;
 import com.enunas.backend.user.EmailService;
 import com.enunas.backend.user.EmailTemplates;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
- * The mail that accepts the order and carries everything § 312f BGB asks for. It goes out before the
- * payment is confirmed, so it must not say anything that a failed payment would make untrue.
+ * The mail that accepts the order and carries everything § 312f BGB asks for. It goes out once, after the
+ * payment is confirmed ({@link OrderPaidEvent}). {@link Payment#isConfirmationMailDue} is what is still owed:
+ * a mail lost in a crash or a long mail outage is sent again by {@link #sendOverdue}.
  */
 @Slf4j
 @Component
@@ -46,23 +54,47 @@ public class OrderConfirmationMail {
     private final MediaUrlResolver mediaUrlResolver;
     private final EmailTemplates templates;
     private final EmailService emailService;
-    // Not @Transactional on send: a failing query would then throw at the commit, outside the try/catch.
-    private final TransactionTemplate transactionTemplate;
+    private final PlatformTransactionManager transactionManager;
+
+    /** The background attempts of {@link EmailService} are over long before. */
+    private static final Duration OVERDUE_AFTER = Duration.ofMinutes(30);
+    /** By the terms (§ 2) the customer is no longer bound after that. Each failed run leaves its marker in the log. */
+    private static final Duration GIVE_UP_AFTER = Duration.ofHours(24);
 
     private record Mail(String orderNumber, String to, String html) {}
 
-    /** For the one caller whose attachTransactionId returned 1. Never throws. */
-    public void send(Long orderId) {
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onOrderPaid(OrderPaidEvent event) {
+        send(event.orderId());
+    }
+
+    /** Hourly, only in the daytime like the founder note: at night the database may sleep. */
+    @Scheduled(cron = "0 20 9-19 * * *", zone = "Europe/Berlin")
+    public void sendOverdue() {
+        LocalDateTime now = LocalDateTime.now();
+        paymentRepository.findOrdersMissingTheConfirmationMail(OrderStatus.PAID_ORDER_STATUSES,
+                now.minus(GIVE_UP_AFTER), now.minus(OVERDUE_AFTER)).forEach(this::send);
+    }
+
+    /** Never throws: the payment is booked already. */
+    private void send(Long orderId) {
         BestEffortMail.send(log, "order-confirmation", "order=" + orderId + " (id)", () -> {
-            Mail mail = transactionTemplate.execute(status -> build(orderId));
+            // A new transaction: after a commit the old one is still bound to the thread. And not @Transactional:
+            // a failing query would then throw at the commit, outside the try/catch.
+            TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+            transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            Mail mail = transaction.execute(status -> build(orderId));
             if (mail == null) return;
             emailService.sendHtmlEmailReliably("order-confirmation", mail.orderNumber(), mail.to(),
-                    "Bestellbestätigung " + mail.orderNumber(), mail.html(), ATTACHMENTS);
+                    "Bestellbestätigung " + mail.orderNumber(), mail.html(), ATTACHMENTS,
+                    () -> paymentRepository.confirmationMailSent(orderId));
         });
     }
 
-    /** Null for an order that is cancelled already: it is not accepted any more. */
+    /** Null when the mail is not owed (order from before V69) or the order is cancelled already. */
     private Mail build(Long orderId) {
+        Payment payment = paymentRepository.findByOrderId(orderId).orElseThrow();
+        if (!payment.isConfirmationMailDue()) return null;
         Order order = orderRepository.findById(orderId).orElseThrow();
         if (order.getStatus() == OrderStatus.CANCELLED) return null;
         String html = templates.render("order-confirmation", Map.of(
@@ -72,7 +104,7 @@ public class OrderConfirmationMail {
                 "summaryHtml", summary(order),
                 "extraHtml", shippingPerBrand(orderId)
                         + EmailTemplates.block("Lieferadresse", address(order.getShippingAddress()))
-                        + EmailTemplates.block("Zahlungsart", paymentMethod(orderId))
+                        + EmailTemplates.block("Zahlungsart", paymentMethod(payment.getPaymentMethod()))
                         + EmailTemplates.block("Verkäufer", SELLER)
                         + EmailTemplates.paragraph("Im Anhang findest du unsere AGB und die Widerrufsbelehrung"
                                 + " mit dem Muster-Widerrufsformular.")
@@ -129,12 +161,16 @@ public class OrderConfirmationMail {
                 + a.getCountry();
     }
 
-    private String paymentMethod(Long orderId) {
-        String method = paymentRepository.findByOrderId(orderId).orElseThrow().getPaymentMethod();
-        return switch (CheckoutPaymentMethod.valueOf(method)) {
-            case APPLE_PAY -> "Apple Pay";
-            case PAYPAL -> "PayPal";
-            case HOSTED -> "Auswahl auf der Zahlungsseite";
+    /** Mollie's method id, or our own button when Mollie named none. */
+    private static String paymentMethod(String method) {
+        return switch (String.valueOf(method)) {
+            case "creditcard" -> "Kreditkarte";
+            case "applepay", "APPLE_PAY" -> "Apple Pay";
+            case "paypal", "PAYPAL" -> "PayPal";
+            case "klarna", "klarnapaylater", "klarnapaynow", "klarnasliceit" -> "Klarna";
+            case "paybybank" -> "Pay by Bank";
+            case "banktransfer" -> "Überweisung";
+            default -> "Online-Zahlung";
         };
     }
 }

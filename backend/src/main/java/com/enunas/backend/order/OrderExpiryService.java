@@ -175,7 +175,7 @@ public class OrderExpiryService {
                         transactionId, orderId, expected, details.amount());
                 return PaymentConfirmation.AMOUNT_MISMATCH;
             }
-            return paymentConfirmationService.confirmPaymentByWebhook(orderId);
+            return paymentConfirmationService.confirmPaymentByWebhook(orderId, details.method());
         }
         if (details.hasEnded()) {
             cancel(orderId, transactionId, "payment " + details.status() + " at the payment provider");

@@ -11,6 +11,7 @@ import com.enunas.backend.ledger.LedgerService;
 import com.enunas.backend.user.User;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -37,6 +38,7 @@ public class OrderService {
     private final OrderDtoMapper mapper;
     private final ReturnService returnService;
     private final ShipmentService shipmentService;
+    private final ApplicationEventPublisher eventPublisher;
 
     // ===== Customer =====
 
@@ -171,6 +173,7 @@ public class OrderService {
             ledgerService.recordOrderPayment(saved);
             ledgerService.recordShippingRevenue(saved,
                     orderShippingSnapshotRepository.findByOrderIdOrderByIdAsc(saved.getId()));
+            eventPublisher.publishEvent(new OrderPaidEvent(orderId));
             founderNoteService.schedule(saved);
         }
 

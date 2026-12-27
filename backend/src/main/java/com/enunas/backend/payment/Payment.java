@@ -34,7 +34,7 @@ public class Payment {
     @Builder.Default
     private String currency = "EUR";
 
-    // e.g. CREDIT_CARD, PAYPAL — kept as String for MVP flexibility
+    // The button of the checkout (CheckoutPaymentMethod); once paid, Mollie's method id if it names one.
     private String paymentMethod;
 
     @Enumerated(EnumType.STRING)
@@ -63,6 +63,14 @@ public class Payment {
     @Column(nullable = false)
     @Builder.Default
     private boolean bankTransferMailSent = false;
+
+    /**
+     * The confirmation mail has not reached the mail server yet (V69). Not updatable, so that saving a payment
+     * read earlier cannot set it again: only {@link PaymentRepository#confirmationMailSent} clears it.
+     */
+    @Column(nullable = false, updatable = false)
+    @Builder.Default
+    private boolean confirmationMailDue = false;
 
     @Column(updatable = false)
     private LocalDateTime createdAt;

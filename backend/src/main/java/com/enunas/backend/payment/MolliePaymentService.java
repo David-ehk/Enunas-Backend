@@ -11,6 +11,7 @@ import com.mollie.mollie.models.operations.ListChargebacksRequest;
 import com.mollie.mollie.models.operations.ListRefundsRequest;
 import com.mollie.mollie.models.components.Metadata;
 import com.mollie.mollie.models.components.Method;
+import com.mollie.mollie.models.components.PaymentDetailsWalletResponse;
 import com.mollie.mollie.models.components.PaymentRequestMethod;
 import com.mollie.mollie.models.components.PaymentRequest;
 import com.mollie.mollie.models.components.PaymentResponseStatus;
@@ -261,12 +262,17 @@ public class MolliePaymentService implements PaymentProvider {
                     .orElseThrow(() -> new PaymentException("Mollie payment not found: " + paymentId));
 
             var method = payment.method() == null ? null : payment.method().orElse(null);
+            // Apple Pay comes back as "creditcard" with a wallet.
+            var paidWith = payment.details() == null ? null : payment.details().orElse(null);
+            boolean applePay = paidWith != null && paidWith.wallet() != null
+                    && PaymentDetailsWalletResponse.APPLEPAY.equals(paidWith.wallet().orElse(null));
             BigDecimal amount = new BigDecimal(payment.amount().value());
             var metadata = payment.metadata() == null ? null : payment.metadata().orElse(null);
             String orderNumber = metadata != null && metadata.value() instanceof Map<?, ?> map
                     && map.get("orderNumber") instanceof String s ? s : null;
             return new PaymentDetails(
-                    payment.status().value(), method == null ? null : method.value(), amount, orderNumber);
+                    payment.status().value(), applePay ? "applepay" : method == null ? null : method.value(),
+                    amount, orderNumber);
         } catch (PaymentException e) {
             throw e;
         } catch (Exception e) {
