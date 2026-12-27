@@ -25,8 +25,8 @@ Factual notes on features added after the original architecture docs. Each secti
 
 ## Upsell offer — `upsell/`
 
-- `POST` (roll, idempotent) and `GET` `/orders/{orderNumber}/upsell-offer`, CUSTOMER and order owner only. Flag `app.upsell.enabled` (default false).
-- One roll per paid order (20 %), 10-minute window, 10 % discount. Result stored as `OFFERED | EXPIRED | REDEEMED | NOT_ELIGIBLE`.
+- `POST` (roll, idempotent) and `GET` `/orders/{orderNumber}/upsell-offer`, CUSTOMER and order owner only. On/off (default off) and frequency: `GET`/`PUT /admin/upsell/settings`, ADMIN.
+- One roll per paid order (`chancePercent`, default 20), 10-minute window, 10 % discount. Result stored as `OFFERED | EXPIRED | REDEEMED | NOT_ELIGIBLE`.
 - Never-twice rule: the product is never one the customer bought (any paid order, including returned/refunded) **and never one already offered to them before** (`UpsellOfferRepository.findOfferedProductIds(buyerId)`); the product is never on sale and in stock.
 - `offeredAt` (UTC instant, = offer creation time) is returned beside `expiresAt` and `serverNow` on eligible offers.
 
