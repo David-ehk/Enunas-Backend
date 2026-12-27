@@ -111,7 +111,7 @@ class LatePaymentAutoRefundIntegrationTest extends AbstractDiscountIntegrationTe
         webhook(oid);
         webhook(oid); // Mollie redelivers
 
-        assertOneFailedRefundAlert(oid, refundId);
+        assertOneFailedRefundAlert(oid, "ORDER_REFUND_FAILED", refundId);
         assertThat(ledgerEntries(oid)).isZero();
     }
 
@@ -130,7 +130,7 @@ class LatePaymentAutoRefundIntegrationTest extends AbstractDiscountIntegrationTe
         webhook(oid); // Mollie redelivers
 
         assertThat(orderRow(oid).get("status")).isEqualTo("CANCELLED");
-        assertOneFailedRefundAlert(oid, (String) paymentRow(oid).get("transaction_id"));
+        assertOneFailedRefundAlert(oid, "REFUND_UNCLEAR", (String) paymentRow(oid).get("transaction_id"));
     }
 
     /** Mollie took the refund, only its answer was lost: the money is back, so nothing may look failed. */
@@ -159,7 +159,7 @@ class LatePaymentAutoRefundIntegrationTest extends AbstractDiscountIntegrationTe
         confirmPaid(oid);
         webhook(oid);
 
-        assertOneFailedRefundAlert(oid, tx);
+        assertOneFailedRefundAlert(oid, "REFUND_UNCLEAR", tx);
         assertThat(alertNote(oid)).isEqualTo(UNCLEAR);
         verify(paymentProvider, times(1)).refundPayment(any(RefundCommand.class));
     }
@@ -178,7 +178,7 @@ class LatePaymentAutoRefundIntegrationTest extends AbstractDiscountIntegrationTe
         doCallRealMethod().when(paymentProvider).listReversals(anyString());
         webhook(oid);
 
-        assertOneFailedRefundAlert(oid, tx);
+        assertOneFailedRefundAlert(oid, "REFUND_UNCLEAR", tx);
         assertThat(alertNote(oid)).isEqualTo(UNCLEAR);
         verify(paymentProvider, times(1)).refundPayment(any(RefundCommand.class));
     }
@@ -247,7 +247,7 @@ class LatePaymentAutoRefundIntegrationTest extends AbstractDiscountIntegrationTe
         assertThat(other.join()).isEqualTo(200);
         webhook(oid);
 
-        assertOneFailedRefundAlert(oid, (String) paymentRow(oid).get("transaction_id"));
+        assertOneFailedRefundAlert(oid, "REFUND_UNCLEAR", (String) paymentRow(oid).get("transaction_id"));
         assertThat(alertNote(oid)).isEqualTo(UNCLEAR);
         assertThat(paymentRow(oid)).containsEntry("status", "PAID").containsEntry("refund_claim_key", null);
         verify(paymentProvider, times(1)).refundPayment(any(RefundCommand.class));
@@ -264,7 +264,7 @@ class LatePaymentAutoRefundIntegrationTest extends AbstractDiscountIntegrationTe
         confirmPaid(oid);
 
         assertThat(jdbc.queryForList("SELECT booking_note FROM payment_alerts WHERE order_id = ? "
-                + "AND type = 'ITEM_REFUND_FAILED'", String.class, oid)).containsExactly(UNCLEAR);
+                + "AND type = 'REFUND_UNCLEAR'", String.class, oid)).containsExactly(UNCLEAR);
         assertThat(paymentRow(oid).get("status")).isEqualTo("PAID");
         assertThat(orderRow(oid).get("refund_transaction_id")).isNull();
     }
@@ -279,7 +279,7 @@ class LatePaymentAutoRefundIntegrationTest extends AbstractDiscountIntegrationTe
 
         confirmPaid(oid);
 
-        assertOneFailedRefundAlert(oid, (String) paymentRow(oid).get("transaction_id"));
+        assertOneFailedRefundAlert(oid, "REFUND_UNCLEAR", (String) paymentRow(oid).get("transaction_id"));
         assertThat(alertNote(oid)).isEqualTo(UNCLEAR);
         assertThat(paymentRow(oid).get("status")).isEqualTo("PAID");
     }
@@ -313,7 +313,7 @@ class LatePaymentAutoRefundIntegrationTest extends AbstractDiscountIntegrationTe
         confirmPaid(oid);
         webhook(oid);
 
-        assertOneFailedRefundAlert(oid, (String) paymentRow(oid).get("transaction_id"));
+        assertOneFailedRefundAlert(oid, "ORDER_REFUND_FAILED", (String) paymentRow(oid).get("transaction_id"));
         assertThat(alertNote(oid)).isNull();
         verify(paymentProvider, times(1)).refundPayment(any(RefundCommand.class));
     }
@@ -385,10 +385,10 @@ class LatePaymentAutoRefundIntegrationTest extends AbstractDiscountIntegrationTe
         jdbc.update("UPDATE payments SET paid_at = paid_at - interval '11 minutes' WHERE order_id = ?", oid);
     }
 
-    private void assertOneFailedRefundAlert(long oid, String reference) {
+    private void assertOneFailedRefundAlert(long oid, String type, String reference) {
         assertThat(jdbc.queryForList("SELECT * FROM payment_alerts WHERE order_id = ?", oid)).singleElement()
                 .satisfies(alert -> {
-                    assertThat(alert).containsEntry("type", "ITEM_REFUND_FAILED")
+                    assertThat(alert).containsEntry("type", type)
                             .containsEntry("provider_reference", reference).containsEntry("resolved_at", null);
                     assertThat((java.math.BigDecimal) alert.get("amount")).isEqualByComparingTo("123.99");
                 });

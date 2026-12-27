@@ -51,7 +51,8 @@ public class PaymentAlertService {
             if (!chargeback && alertRepository.isRefundKnownToApp(reversal.reference(), reversal.claimKey())) continue;
             if (alertRepository.existsByProviderReference(reversal.reference())) continue;
             if (reversal.claimKey() != null && reversal.claimKey().startsWith(AUTO_REFUND_KEY)
-                    && alertRepository.existsByProviderReference(payment.getTransactionId())) continue;   // shown as unclear
+                    && alertRepository.existsByOrder_IdAndType(payment.getOrder().getId(),
+                            PaymentAlert.Type.REFUND_UNCLEAR)) continue;
 
             Booking booking = chargeback ? bookChargeback(payment.getOrder(), reversal) : null;
             alertRepository.save(PaymentAlert.builder()
@@ -94,17 +95,15 @@ public class PaymentAlertService {
         return new Booking(PaymentAlert.BookingStatus.BOOKED, null);
     }
 
-    /**
-     * The customer did not get this money back. {@code reference} is the refund id, or the payment id
-     * when no refund exists.
-     */
-    public void refundFailed(Order order, String reference, BigDecimal amount) {
-        saveRefundAlert(order, reference, amount, null);
+    /** Mollie refused the automatic refund of this payment: the customer did not get the money back. */
+    public void refundRejected(Order order, Payment payment) {
+        saveRefundAlert(order, PaymentAlert.Type.ORDER_REFUND_FAILED, payment.getTransactionId(), payment.getAmount(), null);
     }
 
     /** Nobody knows whether the automatic refund of this payment went out. */
     public void refundUnclear(Order order, Payment payment) {
-        saveRefundAlert(order, payment.getTransactionId(), payment.getAmount(), UNCLEAR_REFUND);
+        saveRefundAlert(order, PaymentAlert.Type.REFUND_UNCLEAR, payment.getTransactionId(), payment.getAmount(),
+                UNCLEAR_REFUND);
     }
 
     /** The id of the refund with this claim key, empty when Mollie has none. */
@@ -113,8 +112,8 @@ public class PaymentAlertService {
                 .filter(r -> claimKey.equals(r.claimKey())).map(ProviderReversal::reference).findFirst();
     }
 
-    private void saveRefundAlert(Order order, String reference, BigDecimal amount, String note) {
-        alertRepository.save(PaymentAlert.builder().order(order).type(PaymentAlert.Type.ITEM_REFUND_FAILED)
+    private void saveRefundAlert(Order order, PaymentAlert.Type type, String reference, BigDecimal amount, String note) {
+        alertRepository.save(PaymentAlert.builder().order(order).type(type)
                 .providerReference(reference).amount(amount).detectedAt(LocalDateTime.now()).bookingNote(note).build());
     }
 
@@ -134,7 +133,9 @@ public class PaymentAlertService {
                         payment.getTransactionId(), e.getMessage());
                 continue;
             }
-            refundFailed(payment.getOrder(), refundId, status.amount());
+            PaymentAlert.Type type = alertRepository.isWholeOrderRefund(payment.getOrder().getId(), refundId)
+                    ? PaymentAlert.Type.ORDER_REFUND_FAILED : PaymentAlert.Type.ITEM_REFUND_FAILED;
+            saveRefundAlert(payment.getOrder(), type, refundId, status.amount(), null);
             log.error("ITEM_CANCEL_REFUND_FAILED: refund {} of {} on payment {} is {} at the provider — the customer "
                     + "did not get this money back; an admin has to handle it", refundId, status.amount(),
                     payment.getTransactionId(), status.status());

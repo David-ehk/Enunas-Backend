@@ -221,7 +221,7 @@ class WholeOrderCancelClaimIntegrationTest extends AbstractReturnRefundIntegrati
         assertThat(cancelWholeOrder(f).getStatusCode().value()).isEqualTo(200);
 
         assertThat(alerts(f.orderId())).singleElement().satisfies(alert -> assertThat(alert)
-                .containsEntry("type", "ITEM_REFUND_FAILED").containsEntry("provider_reference", made.get(0)));
+                .containsEntry("type", "ORDER_REFUND_FAILED").containsEntry("provider_reference", made.get(0)));
     }
 
     @Test

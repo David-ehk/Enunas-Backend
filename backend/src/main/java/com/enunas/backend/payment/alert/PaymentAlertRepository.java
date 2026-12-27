@@ -18,7 +18,14 @@ public interface PaymentAlertRepository extends JpaRepository<PaymentAlert, Long
             + "WHERE id = :orderId AND refund_transaction_id IS NOT NULL", nativeQuery = true)
     List<String> refundIdsToCheck(@Param("orderId") Long orderId);
 
+    /** False: the refund belongs to cancelled items. */
+    @Query(value = "SELECT EXISTS (SELECT 1 FROM orders WHERE id = :orderId AND refund_transaction_id = :refundId)",
+            nativeQuery = true)
+    boolean isWholeOrderRefund(@Param("orderId") Long orderId, @Param("refundId") String refundId);
+
     boolean existsByProviderReference(String providerReference);
+
+    boolean existsByOrder_IdAndType(Long orderId, PaymentAlert.Type type);
 
     @EntityGraph(attributePaths = "order")
     List<PaymentAlert> findByResolvedAtIsNullOrderByDetectedAtDesc();

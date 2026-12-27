@@ -17,7 +17,7 @@ import java.time.LocalDateTime;
 @AllArgsConstructor
 public class PaymentAlert {
 
-    public enum Type { CHARGEBACK, EXTERNAL_REFUND, ITEM_REFUND_FAILED }
+    public enum Type { CHARGEBACK, EXTERNAL_REFUND, ITEM_REFUND_FAILED, ORDER_REFUND_FAILED, REFUND_UNCLEAR }
 
     /** Outcome of booking a chargeback against the brand; null on alerts that are not booked. */
     public enum BookingStatus { BOOKED, SKIPPED_PRIOR_REFUNDS, FAILED }
@@ -56,7 +56,7 @@ public class PaymentAlert {
     @Column(name = "booking_status", length = 30)
     private BookingStatus bookingStatus;
 
-    /** Detail for a FAILED booking, or for an ITEM_REFUND_FAILED whose result is unclear. */
+    /** Detail for a FAILED booking, or the text of a REFUND_UNCLEAR. */
     @Column(name = "booking_note", length = 500)
     private String bookingNote;
 }

@@ -791,8 +791,7 @@ public class OrderService {
     private String automaticRefundRefused(Order order, Payment payment, RuntimeException cause) {
         log.error("REFUND_REQUIRED: order {} — automatic refund of payment {} FAILED, refund manually in Mollie: {}",
                 order.getOrderNumber(), payment.getTransactionId(), cause.getMessage());
-        handLateRefundToAdmin(order.getId(),
-                (o, p) -> paymentAlertService.refundFailed(o, p.getTransactionId(), p.getAmount()));
+        handLateRefundToAdmin(order.getId(), paymentAlertService::refundRejected);
         return null;
     }
 

@@ -18,9 +18,17 @@ public record PaymentAlertDto(
         String bookingNote
 ) {
     static PaymentAlertDto from(PaymentAlert a) {
-        return new PaymentAlertDto(a.getId(), a.getOrder().getId(), a.getOrder().getOrderNumber(), a.getType(),
+        return new PaymentAlertDto(a.getId(), a.getOrder().getId(), a.getOrder().getOrderNumber(), websiteType(a.getType()),
                 a.getProviderReference(), a.getAmount(), a.getDetectedAt(), a.getResolvedAt(),
                 a.getResolvedByAdminEmail(), a.getResolutionNote(),
                 a.getBookingStatus(), a.getBookingNote());
+    }
+
+    /** The website picks its text and the unclear note by ITEM_REFUND_FAILED, so all three kinds go out as that. */
+    private static PaymentAlert.Type websiteType(PaymentAlert.Type type) {
+        return switch (type) {
+            case ORDER_REFUND_FAILED, REFUND_UNCLEAR -> PaymentAlert.Type.ITEM_REFUND_FAILED;
+            default -> type;
+        };
     }
 }
