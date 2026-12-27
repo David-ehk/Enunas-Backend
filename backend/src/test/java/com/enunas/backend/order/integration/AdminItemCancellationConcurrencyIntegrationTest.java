@@ -19,7 +19,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.atLeastOnce;
@@ -104,7 +104,7 @@ class AdminItemCancellationConcurrencyIntegrationTest extends AbstractItemCancel
         assertThat(cancelItems(f.adminToken(), f.orderId(), List.of(f.a1())).getStatusCode().value()).isEqualTo(200);
 
         ArgumentCaptor<String> html = ArgumentCaptor.forClass(String.class);
-        verify(emailService, atLeastOnce()).sendHtmlEmail(eq("customer@it.local"), anyString(), html.capture());
+        verify(emailService, atLeastOnce()).sendHtmlEmail(eq("customer@it.local"), contains("unterwegs"), html.capture());
         List<String> mails = html.getAllValues();
         assertThat(mails.get(mails.size() - 1)).contains(productName(f.a2())).doesNotContain(productName(f.a1()));
     }

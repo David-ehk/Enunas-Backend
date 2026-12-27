@@ -84,6 +84,13 @@ class EmailTemplatesTest {
                         "infoHtml", EmailTemplates.row("Grund", "Artikel nicht mehr verfügbar", false)
                                 + EmailTemplates.row("Erstattung", EmailTemplates.money(new BigDecimal("2310"), "EUR"), true),
                         "refundNoteHtml", EmailTemplates.paragraph("Wir erstatten den Betrag."))),
+                Map.entry("items-cancelled-customer", Map.of(
+                        "orderNumber", "ENU-2026-04812",
+                        "itemsHtml", EmailTemplates.itemRow("Hoodie (Schwarz, M) × 1", "Marke: StreetLabel", null),
+                        "infoHtml", EmailTemplates.row("Erstattung", "89,90 €", true))),
+                Map.entry("items-cancelled-brand", Map.of(
+                        "orderNumber", "ENU-2026-04812", "brandName", "StreetLabel",
+                        "itemsHtml", EmailTemplates.itemRow("Hoodie (Schwarz, M) × 1", "Storniert", null))),
                 Map.entry("bank-transfer-pending", Map.of("orderNumber", "ENU-2026-04812", "amount", "123,99 €")),
                 Map.entry("order-expired", Map.of("orderNumber", "ENU-2026-04812")),
                 Map.entry("refund-completed", Map.of(
@@ -158,7 +165,7 @@ class EmailTemplatesTest {
     @Test
     void accountLinkOpensTheLoginOfTheRecipient() {
         // Brands and admins sign in on the dashboard, shoppers on /account.
-        Set<String> dashboard = Set.of("brand-approved", "brand-new-order", "brand-pending-approval",
+        Set<String> dashboard = Set.of("brand-approved", "brand-new-order", "items-cancelled-brand", "brand-pending-approval",
                 "brand-verified-admin", "email-verification", "discount-approved", "discount-rejected");
         for (var sample : samples().entrySet()) {
             if (sample.getKey().equals("account-erased")) continue; // no account left, see the next test

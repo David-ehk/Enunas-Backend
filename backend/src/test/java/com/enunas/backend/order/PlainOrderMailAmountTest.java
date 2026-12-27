@@ -5,7 +5,6 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import java.math.BigDecimal;
-import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -26,14 +25,6 @@ class PlainOrderMailAmountTest {
                 "a@b.de", "EN-1", AMOUNT, "EUR", "Die Bestellung war bereits storniert."));
 
         assertThat(customerMail()).contains("Deine Zahlung über 1.019,90 € für die Bestellung EN-1");
-    }
-
-    @Test
-    void cancelledItems() {
-        new OrderItemsCancelledEmailListener(emailService).onItemsCancelled(new OrderItemsCancelledEvent(
-                "a@b.de", "EN-1", "Marke", "marke@b.de", List.of("Hoodie"), AMOUNT, "EUR"));
-
-        assertThat(customerMail()).contains("Wir erstatten dir 1.019,90 € auf dein ursprüngliches Zahlungsmittel.");
     }
 
     private String customerMail() {

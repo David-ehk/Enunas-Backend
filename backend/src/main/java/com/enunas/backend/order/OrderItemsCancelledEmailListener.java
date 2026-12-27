@@ -8,6 +8,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
+import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
@@ -21,31 +22,39 @@ import java.util.stream.Collectors;
 public class OrderItemsCancelledEmailListener {
 
     private final EmailService emailService;
+    private final EmailTemplates templates;
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onItemsCancelled(OrderItemsCancelledEvent event) {
-        String lines = event.itemDescriptions().stream().map(d -> "- " + d).collect(Collectors.joining("\n"));
         try {
-            emailService.sendPlainTextEmail(
+            emailService.sendHtmlEmail(
                     event.buyerEmail(),
                     "Artikel aus Bestellung " + event.orderNumber() + " storniert",
-                    "Folgende Artikel von " + event.brandName() + " aus deiner Bestellung " + event.orderNumber()
-                            + " wurden storniert:\n" + lines
-                            + "\n\nWir erstatten dir " + EmailTemplates.money(event.refundAmount(), event.currency())
-                            + " auf dein ursprüngliches Zahlungsmittel. Das dauert je nach Bank 5–10 Werktage.");
+                    templates.render("items-cancelled-customer", Map.of(
+                            "orderNumber", event.orderNumber(),
+                            "itemsHtml", itemRows(event, "Marke: " + event.brandName()),
+                            "infoHtml", EmailTemplates.row("Erstattung",
+                                    EmailTemplates.money(event.refundAmount(), event.currency()), true))));
         } catch (Exception ex) {
             log.error("EMAIL_DELIVERY_FAILURE type=items-cancelled-customer order={} reason={}",
                     event.orderNumber(), ex.getMessage());
         }
         try {
-            emailService.sendPlainTextEmail(
+            emailService.sendHtmlEmail(
                     event.brandEmail(),
                     "Stornierung: Bestellung " + event.orderNumber(),
-                    "Bitte versende folgende Artikel der Bestellung " + event.orderNumber()
-                            + " NICHT – sie wurden storniert und dem Kunden erstattet:\n" + lines);
+                    templates.render("items-cancelled-brand", Map.of(
+                            "orderNumber", event.orderNumber(),
+                            "brandName", event.brandName(),
+                            "itemsHtml", itemRows(event, "Storniert"))));
         } catch (Exception ex) {
             log.error("EMAIL_DELIVERY_FAILURE type=items-cancelled-brand order={} reason={}",
                     event.orderNumber(), ex.getMessage());
         }
+    }
+
+    private static String itemRows(OrderItemsCancelledEvent event, String meta) {
+        return event.itemDescriptions().stream().map(d -> EmailTemplates.itemRow(d, meta, null))
+                .collect(Collectors.joining());
     }
 }

@@ -71,8 +71,8 @@ class AdminItemCancellationIntegrationTest extends AbstractItemCancellationInteg
         assertThat(brandPending(f.brandBId())).isEqualByComparingTo(pendingB);
         assertThat(orderStatus(f.orderId())).isEqualTo("PAID");
         assertThat(paymentStatus(f.orderId())).isEqualTo("PAID");
-        verify(emailService).sendPlainTextEmail(eq("customer@it.local"), contains("storniert"), contains("erstatten"));
-        verify(emailService).sendPlainTextEmail(eq("brand-a@it.local"), contains("Stornierung"), contains("NICHT"));
+        verify(emailService).sendHtmlEmail(eq("customer@it.local"), contains("storniert"), contains("erstatten"));
+        verify(emailService).sendHtmlEmail(eq("brand-a@it.local"), contains("Stornierung"), contains("NICHT"));
     }
 
     @Test

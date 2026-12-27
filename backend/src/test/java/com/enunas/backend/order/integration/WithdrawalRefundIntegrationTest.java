@@ -228,7 +228,7 @@ class WithdrawalRefundIntegrationTest extends AbstractReturnRefundIntegrationTes
         assertThat(refund(f.adminToken(), id, false, f.a1()).getStatusCode().value()).isEqualTo(400);
 
         assertThat(open(f.a1())).isTrue();
-        verify(emailService, never()).sendPlainTextEmail(eq("customer@it.local"), contains("storniert"), anyString());
+        verify(emailService, never()).sendHtmlEmail(eq("customer@it.local"), contains("storniert"), anyString());
 
         doCallRealMethod().when(paymentProvider).refundPayment(any());
         ok(refund(f.adminToken(), id, false, f.a1()));
