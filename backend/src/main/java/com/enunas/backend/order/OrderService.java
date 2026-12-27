@@ -18,13 +18,12 @@ import com.enunas.backend.order.dto.ShippingProblemDto;
 import com.enunas.backend.order.dto.ShippingSnapshotDto;
 import com.enunas.backend.order.dto.UploadReturnLabelDto;
 import com.enunas.backend.exception.PaymentException;
-import com.enunas.backend.exception.PaymentRejectedException;
 import com.enunas.backend.media.storage.MediaUrlResolver;
 import com.enunas.backend.payment.Payment;
 import com.enunas.backend.payment.PaymentProvider;
 import com.enunas.backend.payment.PaymentRepository;
 import com.enunas.backend.payment.PaymentStatus;
-import com.enunas.backend.payment.RefundCommand;
+import com.enunas.backend.payment.RefundExecutor;
 import com.enunas.backend.payment.RefundVerifier;
 import com.enunas.backend.payment.alert.PaymentAlertService;
 import com.enunas.backend.product.productvariant.ProductVariant;
@@ -69,6 +68,7 @@ public class OrderService {
     private final PaymentRepository paymentRepository;
     private final ReturnOrderRepository returnOrderRepository;
     private final PaymentProvider paymentProvider;
+    private final RefundExecutor refundExecutor;
     private final PaymentAlertService paymentAlertService;
     private final RefundGuard refundGuard;
     private final LedgerService ledgerService;
@@ -702,7 +702,8 @@ public class OrderService {
         Payment payment = paymentRepository.findByOrderId(orderId).orElse(null);
         Order order = orderRepository.findById(orderId).orElse(null);
         if (payment == null || order == null
-                || payment.getStatus() != PaymentStatus.PAID || payment.getTransactionId() == null) {
+                || payment.getStatus() != PaymentStatus.PAID || payment.getTransactionId() == null
+                || payment.getRefundClaimKey() == null) {
             log.error("REFUND_REQUIRED: order {} — automatic refund skipped, payment not refundable."
                     + " Refund manually in Mollie.", orderId);
             return;
@@ -771,27 +772,31 @@ public class OrderService {
     /** The refund id, also when only Mollie's answer was lost. Null: the admin was alerted. */
     private String sendAutomaticRefund(Order order, Payment payment) {
         String claimKey = payment.getRefundClaimKey();
-        try {
-            String refundId = paymentProvider.refundPayment(new RefundCommand(
-                    payment.getTransactionId(),
-                    payment.getAmount(),
-                    "Automatic refund: payment received for cancelled order " + order.getOrderNumber(),
-                    claimKey,
-                    Map.of("claimKey", claimKey))).refundId();
-            if (refundId == null || refundId.isBlank()) {
-                throw new PaymentException("the provider returned no refund id");
+        RefundExecutor.Result result = refundExecutor.send(payment.getTransactionId(), payment.getAmount(),
+                "Automatic refund: payment received for cancelled order " + order.getOrderNumber(),
+                claimKey, claimKey, Map.of());
+        return switch (result) {
+            case RefundExecutor.Sent sent -> sent.refundId();
+            case RefundExecutor.RetryLater later -> automaticRefundRefused(order, payment, later.cause());
+            case RefundExecutor.Rejected rejected -> automaticRefundRefused(order, payment, rejected.cause());
+            case RefundExecutor.Unknown unknown -> {
+                log.error("REFUND_REQUIRED: order {} — outcome of the automatic refund of payment {} is unknown, asking Mollie: {}",
+                        order.getOrderNumber(), payment.getTransactionId(), unknown.cause().getMessage());
+                yield findLostRefund(order, payment, claimKey);
             }
-            return refundId;
-        } catch (PaymentRejectedException e) {
-            log.error("REFUND_REQUIRED: order {} — automatic refund of payment {} FAILED, refund manually in Mollie: {}",
-                    order.getOrderNumber(), payment.getTransactionId(), e.getMessage());
-            handLateRefundToAdmin(order.getId(),
-                    (o, p) -> paymentAlertService.refundFailed(o, p.getTransactionId(), p.getAmount()));
-            return null;
-        } catch (Exception e) {
-            log.error("REFUND_REQUIRED: order {} — outcome of the automatic refund of payment {} is unknown, asking Mollie: {}",
-                    order.getOrderNumber(), payment.getTransactionId(), e.getMessage());
-        }
+        };
+    }
+
+    /** Nothing was created at Mollie, the admin refunds by hand. */
+    private String automaticRefundRefused(Order order, Payment payment, RuntimeException cause) {
+        log.error("REFUND_REQUIRED: order {} — automatic refund of payment {} FAILED, refund manually in Mollie: {}",
+                order.getOrderNumber(), payment.getTransactionId(), cause.getMessage());
+        handLateRefundToAdmin(order.getId(),
+                (o, p) -> paymentAlertService.refundFailed(o, p.getTransactionId(), p.getAmount()));
+        return null;
+    }
+
+    private String findLostRefund(Order order, Payment payment, String claimKey) {
         try {
             Optional<String> found = paymentAlertService.findRefund(payment, claimKey);
             if (found.isPresent()) return found.get();
@@ -977,35 +982,34 @@ public class OrderService {
     }
 
     private String refundCancellation(Long orderId, CancelPreflight pre) {
+        RefundExecutor.Result result = refundExecutor.send(pre.transactionId(), pre.amount(),
+                "Admin cancellation of order " + pre.orderNumber(), pre.claimKey(), pre.claimKey(), Map.of());
+        return switch (result) {
+            case RefundExecutor.Sent sent -> sent.refundId();
+            case RefundExecutor.RetryLater later -> throw cancellationRefused(orderId, pre, later.cause());
+            case RefundExecutor.Rejected rejected -> throw cancellationRefused(orderId, pre, rejected.cause());
+            case RefundExecutor.Unknown unknown -> {
+                log.error("CANCEL_AMBIGUOUS: order {} — refund outcome unknown, order NOT cancelled: {}",
+                        pre.orderNumber(), unknown.cause().getMessage());
+                throw new PaymentException("Das Ergebnis der Erstattung ist unklar. Die Bestellung ist noch nicht storniert. "
+                        + "Bitte in Mollie prüfen, ob das Geld zurückgegangen ist, und nach "
+                        + RefundClaims.STUCK_AFTER.toMinutes() + " Minuten die Stornierung klären", unknown.cause());
+            }
+        };
+    }
+
+    /** Mollie created nothing (a refusal or a rate limit): releases the claim. */
+    private PaymentException cancellationRefused(Long orderId, CancelPreflight pre, RuntimeException cause) {
+        log.error("Admin cancel: refund REJECTED for order {} — order NOT cancelled: {}",
+                pre.orderNumber(), cause.getMessage());
         try {
-            String refundId = paymentProvider.refundPayment(new RefundCommand(
-                    pre.transactionId(),
-                    pre.amount(),
-                    "Admin cancellation of order " + pre.orderNumber(),
-                    pre.claimKey(),
-                    Map.of("claimKey", pre.claimKey()))).refundId();
-            if (refundId == null || refundId.isBlank()) {
-                throw new PaymentException("the provider returned no refund id");
-            }
-            return refundId;
-        } catch (PaymentRejectedException e) {   // also a rate limit: Mollie created nothing
-            log.error("Admin cancel: refund REJECTED for order {} — order NOT cancelled: {}",
-                    pre.orderNumber(), e.getMessage());
-            try {
-                transactionTemplate.executeWithoutResult(s -> releaseCancellation(orderLock.lockFresh(orderId)));
-            } catch (RuntimeException releaseFailure) {
-                log.error("CANCEL_RELEASE_FAILED: order {} — reconcile it with RELEASE: {}",
-                        pre.orderNumber(), releaseFailure.getMessage());
-            }
-            throw new PaymentException("Refund failed at the payment provider — the order was NOT "
-                    + "cancelled. Please retry: " + e.getMessage(), e);
-        } catch (RuntimeException e) {
-            log.error("CANCEL_AMBIGUOUS: order {} — refund outcome unknown, order NOT cancelled: {}",
-                    pre.orderNumber(), e.getMessage());
-            throw new PaymentException("Das Ergebnis der Erstattung ist unklar. Die Bestellung ist noch nicht storniert. "
-                    + "Bitte in Mollie prüfen, ob das Geld zurückgegangen ist, und nach "
-                    + RefundClaims.STUCK_AFTER.toMinutes() + " Minuten die Stornierung klären", e);
+            transactionTemplate.executeWithoutResult(s -> releaseCancellation(orderLock.lockFresh(orderId)));
+        } catch (RuntimeException releaseFailure) {
+            log.error("CANCEL_RELEASE_FAILED: order {} — reconcile it with RELEASE: {}",
+                    pre.orderNumber(), releaseFailure.getMessage());
         }
+        return new PaymentException("Refund failed at the payment provider — the order was NOT "
+                + "cancelled. Please retry: " + cause.getMessage(), cause);
     }
 
     /**
