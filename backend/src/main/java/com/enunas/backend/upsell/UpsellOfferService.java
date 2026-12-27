@@ -46,6 +46,7 @@ public class UpsellOfferService {
     private final ProductListingRepository listingRepository;
     private final ProductService productService;
     private final UpsellProperties properties;
+    private final UpsellSettings settings;
     private final DoubleSupplier upsellRandom;
     private final Clock clock;
     private final TransactionTemplate transactionTemplate;
@@ -91,7 +92,7 @@ public class UpsellOfferService {
         if (existing.isPresent()) {
             return existing;
         }
-        if (!properties.enabled() || order.getUpsellOfferId() != null || !isPaid(order)) {
+        if (!settings.enabled() || order.getUpsellOfferId() != null || !isPaid(order)) {
             return Optional.empty();
         }
 

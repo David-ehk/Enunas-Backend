@@ -197,9 +197,8 @@ app:
   recommendations:
     half-life-days: 90
     last-purchase-bonus: 0.5
-  # Post-purchase upsell offer (UpsellOfferService). Off until the frontend calls the endpoints.
+  # Post-purchase upsell offer (UpsellOfferService). The admin switches it on or off (upsell_settings).
   upsell:
-    enabled: ${UPSELL_ENABLED:false}
     probability: 0.2
     percent: 10
     window-minutes: 10

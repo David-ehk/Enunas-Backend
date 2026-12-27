@@ -2,6 +2,7 @@ package com.enunas.backend.upsell;
 
 import com.enunas.backend.discount.integration.AbstractDiscountIntegrationTest;
 import com.enunas.backend.user.Role;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpEntity;
@@ -24,14 +25,17 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @SuppressWarnings({"rawtypes", "unchecked"})
-@TestPropertySource(properties = {"app.upsell.enabled=true", "app.upsell.probability=0.2"})
+@TestPropertySource(properties = "app.upsell.probability=0.2")
 class UpsellOfferIntegrationTest extends AbstractDiscountIntegrationTest {
+
+    private static final String SETTINGS_URL = "/admin/upsell/settings";
 
     @MockitoBean private DoubleSupplier upsellRandom;
     @org.springframework.beans.factory.annotation.Autowired private UpsellProperties properties;
 
     private BrandFixture brand;
     private String token;
+    private String adminToken;
 
     @BeforeEach
     void seed() {
@@ -39,6 +43,51 @@ class UpsellOfferIntegrationTest extends AbstractDiscountIntegrationTest {
         brand = seedBrand("BrandA", "brand-a", "0.25");
         token = login("customer@it.local", "Customer123!");
         when(upsellRandom.getAsDouble()).thenReturn(0.1); // < 0.2 → eligible
+        seedAdmin();
+        adminToken = login("admin@it.local", "Admin123!");
+        switchOffers(true);
+    }
+
+    @AfterEach
+    void switchedOffAgain() {
+        jdbc.update("UPDATE upsell_settings SET enabled = false");
+    }
+
+    // ===== Admin switch =====
+
+    @Test
+    void switchedOff_newOrdersGetNoOffer_butAnOpenOfferStillWorks() {
+        long bought = listing("100.00");
+        listing("60.00");
+        long offered = listing("50.00");
+        long openOffer = offerId(postOffer(token, paidOrder(bought)));
+
+        assertThat(switchOffers(false).getBody()).isEqualTo(Map.of("enabled", false));
+
+        assertThat(postOffer(token, paidOrder(bought)).getBody().get("eligible")).isEqualTo(false);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM upsell_offer", Long.class)).isEqualTo(1);
+        assertThat(order(token, openOffer, List.of(item(offered, 1))).getStatusCode().value()).isEqualTo(201);
+    }
+
+    @Test
+    void switch_isReadBack_andOnlyForAdmins() {
+        ResponseEntity<Map> read = rest.exchange(SETTINGS_URL, HttpMethod.GET, new HttpEntity<>(auth(adminToken)), Map.class);
+        assertThat(read.getBody()).isEqualTo(Map.of("enabled", true));
+
+        for (HttpMethod method : List.of(HttpMethod.GET, HttpMethod.PUT)) {
+            assertThat(rest.exchange(SETTINGS_URL, method, new HttpEntity<>(Map.of("enabled", false), auth(token)), Map.class)
+                    .getStatusCode().value()).as("%s as customer", method).isEqualTo(403);
+        }
+        assertThat(jdbc.queryForObject("SELECT enabled FROM upsell_settings", Boolean.class)).isTrue();
+    }
+
+    @Test
+    void switch_withoutValue_isRejected_andChangesNothing() {
+        ResponseEntity<Map> resp = rest.exchange(SETTINGS_URL, HttpMethod.PUT,
+                new HttpEntity<>(Map.of(), auth(adminToken)), Map.class);
+
+        assertThat(resp.getStatusCode().value()).isEqualTo(400);
+        assertThat(jdbc.queryForObject("SELECT enabled FROM upsell_settings", Boolean.class)).isTrue();
     }
 
     // ===== Roll / idempotency =====
@@ -255,12 +304,10 @@ class UpsellOfferIntegrationTest extends AbstractDiscountIntegrationTest {
         long offered = listing("99.95");
         offerId(postOffer(token, orderNumber));
         long productId = jdbc.queryForObject("SELECT product_id FROM listings WHERE id = ?", Long.class, offered);
-        seedAdmin();
-        String admin = login("admin@it.local", "Admin123!");
         jdbc.update("DELETE FROM listings WHERE id = ?", offered);
 
         ResponseEntity<Map> delete = rest.exchange("/admin/products/" + productId, HttpMethod.DELETE,
-                new HttpEntity<>(auth(admin)), Map.class);
+                new HttpEntity<>(auth(adminToken)), Map.class);
 
         assertThat(delete.getStatusCode().is2xxSuccessful()).as("delete: %s", delete.getBody()).isTrue();
         Map body = getOffer(token, orderNumber).getBody();
@@ -374,6 +421,11 @@ class UpsellOfferIntegrationTest extends AbstractDiscountIntegrationTest {
     }
 
     // ===== Helpers =====
+
+    private ResponseEntity<Map> switchOffers(boolean enabled) {
+        return rest.exchange(SETTINGS_URL, HttpMethod.PUT,
+                new HttpEntity<>(Map.of("enabled", enabled), auth(adminToken)), Map.class);
+    }
 
     private long listing(String price) {
         return seedListing(brand.brand(), brand.user(), price, 10);

@@ -5,7 +5,7 @@ product, the 10-minute deadline, and the discount. The frontend only renders wha
 Remove the client-side `Math.random() < 0.2`, the hardcoded listing, the browser countdown storage
 and the `UPSELL10` handoff. The `UPSELL10` code is deactivated by migration V38.
 
-Feature flag: `app.upsell.enabled` (env `UPSELL_ENABLED`, default **false**). While it's off,
+Switch: `GET`/`PUT /admin/upsell/settings` with `{ "enabled": boolean }` (ADMIN, default **false**). While it's off,
 `POST` always answers `{ "eligible": false }`, so the frontend can ship before the flag is turned on.
 
 All endpoints need a CUSTOMER token, and the customer must own the order.

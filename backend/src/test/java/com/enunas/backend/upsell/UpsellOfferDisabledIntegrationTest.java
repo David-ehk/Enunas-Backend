@@ -11,7 +11,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** Default config: {@code app.upsell.enabled=false}. */
+/** A fresh database: the admin has never touched the switch. */
 @SuppressWarnings("rawtypes")
 class UpsellOfferDisabledIntegrationTest extends AbstractDiscountIntegrationTest {
 
