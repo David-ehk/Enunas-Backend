@@ -248,7 +248,7 @@ class OrderConfirmationMailIntegrationTest extends AbstractDiscountIntegrationTe
         post("HOSTED", List.of(item(listing, 1)));
 
         assertThat(theOrderMail().text()).contains("Lieferzeit: höchstens 1 Werktag<",
-                "David Emmanuel Hod Konan<br>Einzelunternehmen „Enunas“<br>Appenzellerstr. 113<br>81475 München",
+                ">Enunas<br>Appenzellerstr. 113<br>81475 München",
                 "Telefon: +49 176 40484134", "E-Mail: info@enunas.com",
                 "Im Anhang findest du unsere AGB und die Widerrufsbelehrung mit dem Muster-Widerrufsformular.",
                 "Gesetzliche Gewährleistung: mindestens 2 Jahre", "src=\"cid:gesetzliche-gewaehrleistung.jpg\"")

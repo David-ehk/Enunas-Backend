@@ -94,6 +94,9 @@ public class EmailTemplates {
     // League Spartan and Cormorant Garamond are the shop's fonts; mails load no web fonts, so most
     // clients show the fallbacks. Every colour also has a class (t text, m muted, l line, s surface,
     // b button) that layout.html overrides in dark mode; class serif picks the serif in Outlook.
+    // The Gmail app on the iPhone ignores that and inverts every colour in dark mode, but not images:
+    // so a purple (or white) area that must stay is also a one-colour gradient. Light text on it needs
+    // the wrappers gs and gd, which only Gmail styles ("u + .body") and which turn it light again.
     // Explain the HTML here, not in the HTML: comments there are sent to customers.
     private static final String SANS = "font-family:'League Spartan','Avenir Next','Helvetica Neue',Arial,sans-serif;";
     private static final String SERIF = "font-family:'Cormorant Garamond',Garamond,Baskerville,'Times New Roman',serif;";

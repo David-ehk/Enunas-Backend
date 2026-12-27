@@ -30,9 +30,9 @@ public class OrderConfirmationMail {
 
     static final List<String> ATTACHMENTS = List.of("AGB-Enunas.pdf", "Widerrufsbelehrung-Enunas.pdf");
 
+    // Only the shop name here (owner, 27 December 2026); the full legal name is in the attached PDFs.
     private static final String SELLER = """
-            David Emmanuel Hod Konan
-            Einzelunternehmen „Enunas“
+            Enunas
             Appenzellerstr. 113
             81475 München
             Telefon: +49 176 40484134
