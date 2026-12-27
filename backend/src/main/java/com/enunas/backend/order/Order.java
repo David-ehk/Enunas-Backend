@@ -1,5 +1,6 @@
 package com.enunas.backend.order;
 
+import com.enunas.backend.payment.RefundClaims;
 import com.enunas.backend.business.shared.BerlinMonths;
 import com.enunas.backend.user.User;
 import jakarta.persistence.*;
@@ -119,13 +120,16 @@ public class Order {
      */
     private LocalDateTime cancelClaimedAt;
 
-    /** The idempotency and claim key of the refund. Always the same, so a retry can never pay a second time. */
-    public String cancelClaimKey() {
-        return "order-cancel-" + orderNumber;
-    }
+    /**
+     * The idempotency and claim key of the refund, stored while the claim is open (V67). Always the same for
+     * an order, so a retry can never pay a second time.
+     */
+    @Column(length = 100)
+    private String cancelClaimKey;
 
     public void claimCancellation(CancelReason reason, String note, String adminEmail, LocalDateTime now) {
         cancelClaimedAt = now;
+        cancelClaimKey = now == null ? null : "order-cancel-" + orderNumber;
         cancellationReason = reason;
         cancellationNote = note;
         cancelledByAdminEmail = adminEmail;
@@ -135,9 +139,9 @@ public class Order {
         claimCancellation(null, null, null, null);
     }
 
-    /** Old enough that its refund is no longer in flight, see {@link OrderItem#STUCK_AFTER}. */
+    /** Old enough that its refund is no longer in flight, see {@link RefundClaims#STUCK_AFTER}. */
     public boolean isCancelClaimStuck(LocalDateTime now) {
-        return cancelClaimedAt != null && !cancelClaimedAt.isAfter(now.minus(OrderItem.STUCK_AFTER));
+        return cancelClaimedAt != null && RefundClaims.isStuck(cancelClaimedAt, now);
     }
 
     /** No other refund of this order may be sent while its cancellation is open. Call it under the order's lock. */

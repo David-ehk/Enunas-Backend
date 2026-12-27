@@ -1,5 +1,7 @@
 package com.enunas.backend.order;
 
+import java.util.function.BiConsumer;
+import com.enunas.backend.payment.RefundClaims;
 import com.enunas.backend.brandpartner.BrandPartner;
 import com.enunas.backend.brandpartner.BrandReturnAddress;
 import com.enunas.backend.exception.OrderNotFoundException;
@@ -68,6 +70,7 @@ public class OrderService {
     private final ReturnOrderRepository returnOrderRepository;
     private final PaymentProvider paymentProvider;
     private final PaymentAlertService paymentAlertService;
+    private final RefundGuard refundGuard;
     private final LedgerService ledgerService;
     private final DiscountService discountService;
     private final ApplicationEventPublisher eventPublisher;
@@ -619,6 +622,7 @@ public class OrderService {
             orderRepository.save(order);
             log.error("REFUND_REQUIRED: order {} — Mollie payment captured but variant {} out of stock."
                     + " Refunding automatically.", order.getOrderNumber(), failedItem.getVariant().getId());
+            paymentRepository.findByOrderId(orderId).ifPresent(p -> claimLateRefund(order, p));
             publishLatePaymentRefund(order, "Ein Artikel war zum Zeitpunkt deiner Zahlung leider bereits ausverkauft.");
             return PaymentConfirmation.REFUND_REQUIRED;
         }
@@ -664,7 +668,7 @@ public class OrderService {
 
         payment.setStatus(PaymentStatus.PAID);
         payment.setPaidAt(LocalDateTime.now());
-        paymentRepository.save(payment);
+        claimLateRefund(order, payment);
 
         order.prependCancellationNote(REFUND_REQUIRED + ": payment captured after the order was cancelled.");
         orderRepository.save(order);
@@ -673,6 +677,14 @@ public class OrderService {
                 + " Refunding automatically.", order.getOrderNumber(), payment.getTransactionId());
         publishLatePaymentRefund(order, "Die Bestellung war zu diesem Zeitpunkt bereits storniert.");
         return PaymentConfirmation.REFUND_REQUIRED;
+    }
+
+    /** Stored with the payment itself, so that a restart before the refund is noticed: {@link #settleLateRefund}. */
+    private void claimLateRefund(Order order, Payment payment) {
+        if (payment.getTransactionId() != null) {
+            payment.setRefundClaimKey(PaymentAlertService.AUTO_REFUND_KEY + order.getOrderNumber());
+        }
+        paymentRepository.save(payment);
     }
 
     private void publishLatePaymentRefund(Order order, String reason) {
@@ -700,33 +712,65 @@ public class OrderService {
         if (refundId == null) return;
 
         try {
-            transactionTemplate.executeWithoutResult(status -> {
-                Order locked = orderLock.lockFresh(orderId);
-                paymentRepository.findByOrderId(orderId).ifPresent(p -> {
-                    p.setStatus(PaymentStatus.REFUNDED);
-                    paymentRepository.save(p);
-                });
-                String note = locked.getCancellationNote() == null ? AUTO_REFUNDED + " " + refundId
-                        : locked.getCancellationNote().replaceFirst(REFUND_REQUIRED, AUTO_REFUNDED + " " + refundId);
-                locked.setCancellationNote(Order.truncateCancellationNote(note));
-                locked.setRefundTransactionId(refundId);
-                orderRepository.save(locked);
-            });
+            recordLateRefund(orderId, refundId);
         } catch (Exception e) {
-            // The money has gone back — only our record of it failed. Loud, distinct marker: an admin
-            // must mark this refund as done, NOT issue a second one.
+            // The money has gone back — only our record of it failed. The claim stays: a repeated webhook
+            // finds the refund at Mollie and records it. Never issue a second one.
             log.error("REFUND_RECORDING_FAILED: order {} — refund {} succeeded at the provider but was not"
                     + " recorded: {}", order.getOrderNumber(), refundId, e.getMessage());
-            return;
         }
+    }
 
-        log.info("Webhook: order {} — captured payment {} refunded automatically (refund {})",
-                order.getOrderNumber(), payment.getTransactionId(), refundId);
+    /**
+     * A repeated webhook on a late refund whose claim is still open. A young one may be in flight: throws, so
+     * that Mollie redelivers. A stuck one is looked up at Mollie and then recorded, or shown to the admin as
+     * unclear. The refund is never sent a second time.
+     */
+    public void settleLateRefund(Long orderId) {
+        Payment payment = paymentRepository.findByOrderId(orderId).orElseThrow();
+        String claimKey = payment.getRefundClaimKey();
+        if (claimKey == null) return;
+        if (!RefundClaims.isStuck(payment.getPaidAt(), LocalDateTime.now())) {
+            throw new IllegalStateException("automatic refund " + claimKey + " is not recorded yet");
+        }
+        paymentAlertService.findRefund(payment, claimKey).ifPresentOrElse(
+                refundId -> recordLateRefund(orderId, refundId),
+                () -> handLateRefundToAdmin(orderId, paymentAlertService::refundUnclear));
+    }
+
+    private void recordLateRefund(Long orderId, String refundId) {
+        transactionTemplate.executeWithoutResult(status -> {
+            Order order = orderLock.lockFresh(orderId);
+            if (order.getRefundTransactionId() != null) return;   // a parallel webhook was faster
+            Payment payment = paymentRepository.findByOrderId(orderId).orElseThrow();
+            payment.setStatus(PaymentStatus.REFUNDED);
+            payment.setRefundClaimKey(null);
+            paymentRepository.save(payment);
+            String note = order.getCancellationNote() == null ? AUTO_REFUNDED + " " + refundId
+                    : order.getCancellationNote().replaceFirst(REFUND_REQUIRED, AUTO_REFUNDED + " " + refundId);
+            order.setCancellationNote(Order.truncateCancellationNote(note));
+            order.setRefundTransactionId(refundId);
+            orderRepository.save(order);
+            log.info("Webhook: order {} — captured payment {} refunded automatically (refund {})",
+                    order.getOrderNumber(), payment.getTransactionId(), refundId);
+        });
+    }
+
+    /** Closes the claim and writes the alert in one step, so that two callers never write two. */
+    private void handLateRefundToAdmin(Long orderId, BiConsumer<Order, Payment> alert) {
+        transactionTemplate.executeWithoutResult(status -> {
+            Order order = orderLock.lockFresh(orderId);
+            Payment payment = paymentRepository.findByOrderId(orderId).orElseThrow();
+            if (payment.getRefundClaimKey() == null) return;
+            payment.setRefundClaimKey(null);
+            paymentRepository.save(payment);
+            alert.accept(order, payment);
+        });
     }
 
     /** The refund id, also when only Mollie's answer was lost. Null: the admin was alerted. */
     private String sendAutomaticRefund(Order order, Payment payment) {
-        String claimKey = PaymentAlertService.AUTO_REFUND_KEY + order.getOrderNumber();
+        String claimKey = payment.getRefundClaimKey();
         try {
             String refundId = paymentProvider.refundPayment(new RefundCommand(
                     payment.getTransactionId(),
@@ -741,13 +785,21 @@ public class OrderService {
         } catch (PaymentRejectedException e) {
             log.error("REFUND_REQUIRED: order {} — automatic refund of payment {} FAILED, refund manually in Mollie: {}",
                     order.getOrderNumber(), payment.getTransactionId(), e.getMessage());
-            paymentAlertService.refundFailed(order, payment.getTransactionId(), payment.getAmount());
+            handLateRefundToAdmin(order.getId(),
+                    (o, p) -> paymentAlertService.refundFailed(o, p.getTransactionId(), p.getAmount()));
             return null;
         } catch (Exception e) {
             log.error("REFUND_REQUIRED: order {} — outcome of the automatic refund of payment {} is unknown, asking Mollie: {}",
                     order.getOrderNumber(), payment.getTransactionId(), e.getMessage());
-            return paymentAlertService.findRefundOrAlert(order, payment, claimKey);
         }
+        try {
+            Optional<String> found = paymentAlertService.findRefund(payment, claimKey);
+            if (found.isPresent()) return found.get();
+        } catch (RuntimeException e) {
+            log.error("REFUND_CHECK_FAILED: payment {}: {}", payment.getTransactionId(), e.getMessage());
+        }
+        handLateRefundToAdmin(order.getId(), paymentAlertService::refundUnclear);
+        return null;
     }
 
     /**
@@ -907,7 +959,7 @@ public class OrderService {
      */
     @PreAuthorize("hasRole('ADMIN')")
     public OrderResponseDto cancelOrder(Long orderId, CancelOrderDto dto, User admin) {
-        paymentRepository.findByOrderId(orderId).ifPresent(paymentAlertService::askBeforeRefund);
+        refundGuard.askMollie(orderId);
         CancelPreflight pre = transactionTemplate.execute(s -> claimCancellation(orderId, dto, admin));
         String refundId = pre.wasPaid() ? refundCancellation(orderId, pre) : null;
         CancelOutcome outcome;
@@ -952,7 +1004,7 @@ public class OrderService {
                     pre.orderNumber(), e.getMessage());
             throw new PaymentException("Das Ergebnis der Erstattung ist unklar. Die Bestellung ist noch nicht storniert. "
                     + "Bitte in Mollie prüfen, ob das Geld zurückgegangen ist, und nach "
-                    + OrderItem.STUCK_AFTER.toMinutes() + " Minuten die Stornierung klären", e);
+                    + RefundClaims.STUCK_AFTER.toMinutes() + " Minuten die Stornierung klären", e);
         }
     }
 
@@ -963,17 +1015,16 @@ public class OrderService {
     @PreAuthorize("hasRole('ADMIN')")
     public OrderResponseDto reconcileCancel(Long orderId, ReconcileOrderCancelDto dto, User admin) {
         boolean record = dto.action() == ReconcileOrderCancelDto.Action.RECORD;
-        if (record && (dto.refundId() == null || dto.refundId().isBlank())) {
-            throw new IllegalArgumentException("RECORD needs the refund id from Mollie.");
-        }
+        RefundVerifier.requireRefundId(record, dto.refundId());
         // ask Mollie outside the transaction, then re-check the claim under the lock
         CancelPreflight claim = transactionTemplate.execute(s -> {
             Order order = lockStuckCancel(orderId);
             return paidPreflight(order, paymentRepository.findByOrderId(orderId).orElseThrow());
         });
+        RefundVerifier.check(paymentProvider, record, claim.transactionId(), claim.amount(), claim.claimKey(),
+                dto.refundId());
         CancelOutcome outcome;
         if (record) {
-            RefundVerifier.verify(paymentProvider, claim.transactionId(), claim.amount(), dto.refundId());
             outcome = transactionTemplate.execute(s -> {
                 Order order = lockStuckCancel(orderId);
                 if (ledgerService.isRefundAlreadyRecorded(dto.refundId())) {
@@ -986,7 +1037,6 @@ public class OrderService {
                 return persistCancellation(orderId, decision, order.getCancelledByAdminEmail(), true, dto.refundId());
             });
         } else {
-            RefundVerifier.assertNoneExists(paymentProvider, claim.transactionId(), claim.claimKey());
             outcome = transactionTemplate.execute(s -> {
                 Order order = releaseCancellation(lockStuckCancel(orderId));
                 return CancelOutcome.done(withPaymentId(OrderResponseDto.from(order, mediaUrlResolver), orderId));
@@ -1001,7 +1051,7 @@ public class OrderService {
         Order order = orderLock.lockFresh(orderId);
         if (!order.isCancelClaimStuck(LocalDateTime.now())) {
             throw new IllegalStateException("Für diese Bestellung gibt es keine Stornierung zu klären, oder sie läuft noch. "
-                    + "Das geht erst nach " + OrderItem.STUCK_AFTER.toMinutes() + " Minuten");
+                    + "Das geht erst nach " + RefundClaims.STUCK_AFTER.toMinutes() + " Minuten");
         }
         return order;
     }
@@ -1040,7 +1090,7 @@ public class OrderService {
 
     private static CancelPreflight paidPreflight(Order order, Payment payment) {
         return new CancelPreflight(order.getOrderNumber(), true, payment.getTransactionId(), payment.getAmount(),
-                order.cancelClaimKey());
+                order.getCancelClaimKey());
     }
 
     private static final Set<OrderStatus> CANCELLABLE = EnumSet.of(
@@ -1087,9 +1137,7 @@ public class OrderService {
                     + " but has no captured payment — refusing to cancel; this needs a manual check.");
         }
         if (!wasPaid) return new CancelPreflight(order.getOrderNumber(), false, null, null, null);
-        paymentAlertService.assertWithinPayment(order, payment, payment.getAmount().add(
-                PaymentRefundStatus.refundedSoFar(order, returnOrderRepository.findClaimedByOrderId(orderId),
-                        r -> true, orderShippingSnapshotRepository)), BigDecimal.ZERO);
+        refundGuard.assertWithinPayment(order, payment, payment.getAmount(), BigDecimal.ZERO, null);
         order.claimCancellation(dto.getReason(), dto.getNote(), admin.getEmail(), LocalDateTime.now());
         orderRepository.save(order);
         return paidPreflight(order, payment);

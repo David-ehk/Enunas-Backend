@@ -1,5 +1,8 @@
 package com.enunas.backend.order.integration;
 
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.beans.factory.annotation.Autowired;
+import com.enunas.backend.order.OrderLock;
 import com.enunas.backend.exception.PaymentException;
 import com.enunas.backend.exception.PaymentRetryLaterException;
 import com.enunas.backend.payment.RefundCommand;
@@ -347,6 +350,42 @@ class RefundGuardIntegrationTest extends AbstractReturnRefundIntegrationTest {
         assertThat(alerts(f.orderId())).singleElement()
                 .satisfies(alert -> assertThat(alert).containsEntry("provider_reference", second));
     }
+
+    /** Every reason applies at once; the admin reads the one that has to be settled first. */
+    @Test
+    void severalReasonsAtOnce_areNamedInAFixedOrder() {
+        Fixture f = paidTwoBrandOrder(null);
+        closedChargeback(f.orderId(), f.adminToken(), paid(f.orderId()));
+        jdbc.update("INSERT INTO payment_alerts (order_id, type, provider_reference, amount, detected_at) "
+                + "VALUES (?, 'EXTERNAL_REFUND', 're_x', 1.00, now())", f.orderId());
+        jdbc.update("UPDATE orders SET cancel_claimed_at = now(), refund_transaction_id = 're_y' WHERE id = ?", f.orderId());
+
+        assertRefused(cancelItems(f.adminToken(), f.orderId(), List.of(f.a1())), "Die Stornierung der ganzen "
+                + "Bestellung ist noch nicht abgeschlossen. Das Geld kann schon zurückgegangen sein. Bitte nicht von "
+                + "Hand erstatten, sondern zuerst diese Stornierung klären");
+        jdbc.update("UPDATE orders SET cancel_claimed_at = NULL WHERE id = ?", f.orderId());
+        assertRefused(cancelItems(f.adminToken(), f.orderId(), List.of(f.a1())), UNCLEAR);
+        jdbc.update("UPDATE payment_alerts SET resolved_at = now() WHERE provider_reference = 're_x'");
+        assertRefused(cancelItems(f.adminToken(), f.orderId(), List.of(f.a1())), WHOLE_ORDER_REFUNDED);
+        jdbc.update("UPDATE orders SET refund_transaction_id = NULL WHERE id = ?", f.orderId());
+        assertRefused(cancelItems(f.adminToken(), f.orderId(), List.of(f.a1())), OVER_PAYMENT);
+        assertSent(0);
+    }
+
+    /** One session lives through a whole request, so the lock must not hand back what an earlier step read. */
+    @Test
+    void lockFresh_readsTheOrderAgain() {
+        Fixture f = paidTwoBrandOrder(null);
+        String status = transactionTemplate.execute(s -> {
+            orderRepository.findById(f.orderId()).orElseThrow();
+            jdbc.update("UPDATE orders SET status = 'MANUAL_REVIEW' WHERE id = ?", f.orderId());
+            return orderLock.lockFresh(f.orderId()).getStatus().name();
+        });
+        assertThat(status).isEqualTo("MANUAL_REVIEW");
+    }
+
+    @Autowired OrderLock orderLock;
+    @Autowired TransactionTemplate transactionTemplate;
 
     // ===== helpers =====
 

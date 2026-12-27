@@ -1,10 +1,10 @@
 package com.enunas.backend.order;
 
+import com.enunas.backend.payment.RefundClaims;
+import com.enunas.backend.payment.RefundExecutor;
 import com.enunas.backend.discount.DiscountService;
 import com.enunas.backend.exception.OrderNotFoundException;
 import com.enunas.backend.exception.PaymentException;
-import com.enunas.backend.exception.PaymentRejectedException;
-import com.enunas.backend.exception.PaymentRetryLaterException;
 import com.enunas.backend.ledger.LedgerService;
 import com.enunas.backend.order.dto.OrderRefundPreviewDto;
 import com.enunas.backend.order.dto.OrderResponseDto;
@@ -15,10 +15,8 @@ import com.enunas.backend.payment.Payment;
 import com.enunas.backend.payment.PaymentProvider;
 import com.enunas.backend.payment.PaymentRepository;
 import com.enunas.backend.payment.PaymentStatus;
-import com.enunas.backend.payment.RefundCommand;
 import com.enunas.backend.payment.RefundVerifier;
 import com.enunas.backend.payment.RefundStatusResult;
-import com.enunas.backend.payment.alert.PaymentAlertService;
 import com.enunas.backend.user.User;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -55,7 +53,8 @@ public class ReturnRefundService {
     private final LedgerService ledgerService;
     private final DiscountService discountService;
     private final PaymentProvider paymentProvider;
-    private final PaymentAlertService paymentAlertService;
+    private final RefundGuard refundGuard;
+    private final RefundExecutor refundExecutor;
     private final ApplicationEventPublisher eventPublisher;
     private final TransactionTemplate transactionTemplate;
 
@@ -67,8 +66,7 @@ public class ReturnRefundService {
     public OrderResponseDto release(String returnNumber, String overrideReason, boolean reimbursePostage,
                                   User admin) {
         returnOrderRepository.findByReturnNumber(returnNumber)
-                .flatMap(r -> paymentRepository.findByOrderId(r.getOrder().getId()))
-                .ifPresent(paymentAlertService::askBeforeRefund);
+                .ifPresent(r -> refundGuard.askMollie(r.getOrder().getId()));
         Claim claim = transactionTemplate.execute(s -> claim(returnNumber, overrideReason, reimbursePostage, admin));
         String refundId = refund(claim);
         try {
@@ -103,19 +101,17 @@ public class ReturnRefundService {
     public OrderResponseDto reconcile(String returnNumber, ReconcileReturnRefundDto dto, User admin) {
         if (dto.action() == ReconcileReturnRefundDto.Action.REFRESH) return refresh(returnNumber);
         boolean record = dto.action() == ReconcileReturnRefundDto.Action.RECORD;
-        if (record && (dto.refundId() == null || dto.refundId().isBlank())) {
-            throw new IllegalArgumentException("RECORD needs the refund id from Mollie.");
-        }
+        RefundVerifier.requireRefundId(record, dto.refundId());
         Claim claim = transactionTemplate.execute(s -> stuckClaim(returnNumber));
+        RefundVerifier.check(paymentProvider, record, claim.transactionId(), claim.total(), claim.claimKey(),
+                dto.refundId());
         if (record) {
-            RefundVerifier.verify(paymentProvider, claim.transactionId(), claim.total(), dto.refundId());
             transactionTemplate.executeWithoutResult(s -> {
                 stuckClaim(returnNumber);   // re-check under the lock: nothing moved while we asked Mollie
                 finalizeRefund(claim, dto.refundId());
             });
             settleNow(claim);
         } else {
-            RefundVerifier.assertNoneExists(paymentProvider, claim.transactionId(), claim.claimKey());
             transactionTemplate.executeWithoutResult(s -> clearClaim(stuckClaim(returnNumber)));
         }
         log.warn("RETURN_REFUND_RECONCILED: admin {} {} claim {} on return {}{}", admin.getEmail(), dto.action(),
@@ -212,13 +208,13 @@ public class ReturnRefundService {
                 stored ? null : ret.getCustomerPostageCost(), stored ? ret.getRefundPostageAmount() : null);
     }
 
-    /** The claim of a return whose attempt is in flight (state null) and older than {@link OrderItem#STUCK_AFTER}. */
+    /** The claim of a return whose attempt is in flight (state null) and older than {@link RefundClaims#STUCK_AFTER}. */
     private Claim stuckClaim(String returnNumber) {
         ReturnOrder ret = orderService.lockedReturn(returnNumber);
         if (ret.getRefundClaimKey() == null || ret.getRefundState() != null || ret.getRefundClaimedAt() == null
-                || ret.getRefundClaimedAt().isAfter(LocalDateTime.now().minus(OrderItem.STUCK_AFTER))) {
+                || !RefundClaims.isStuck(ret.getRefundClaimedAt(), LocalDateTime.now())) {
             throw new IllegalStateException("Return " + returnNumber + " has no refund claim that is stuck — it is "
-                    + "still in progress (reconcile only after " + OrderItem.STUCK_AFTER.toMinutes() + " minutes).");
+                    + "still in progress (reconcile only after " + RefundClaims.STUCK_AFTER.toMinutes() + " minutes).");
         }
         Payment payment = paymentRepository.findByOrderId(ret.getOrder().getId()).orElseThrow();
         return claimOf(ret, ret.getOrder(), payment, ret.getRefundResendCount() > 0);
@@ -262,8 +258,7 @@ public class ReturnRefundService {
         if (ret.getRefundState() == ReturnRefundState.FAILED) {
             // Resend: same claim, same amounts, new Mollie refund. State goes back to "in flight" (null)
             // so a second overlapping resend sees a claim in progress and 409s.
-            assertWithinPayment(order, payment, ret, returnOrderRepository.findClaimedByOrderId(orderId),
-                    ret.getRefundAmount(), storedPostage(ret));
+            refundGuard.assertWithinPayment(order, payment, ret.getRefundAmount(), storedPostage(ret), ret.getId());
             ret.setRefundResendCount(ret.getRefundResendCount() + 1);
             ret.setRefundState(null);
             ret.setRefundClaimedAt(LocalDateTime.now());   // "stuck" is judged by the latest attempt
@@ -292,7 +287,7 @@ public class ReturnRefundService {
                 ? ret.getCustomerPostageCost() : BigDecimal.ZERO;
         RefundQuote quote = quote(ret, claimed, now, shipping, postage);
 
-        assertWithinPayment(order, payment, ret, claimed, quote.total(), postage);
+        refundGuard.assertWithinPayment(order, payment, quote.total(), postage, ret.getId());
 
         ret.setRefundClaimKey("return-refund-" + returnNumber + "-" + UUID.randomUUID());
         ret.setRefundItemsAmount(quote.itemsAmount());
@@ -304,13 +299,6 @@ public class ReturnRefundService {
         ret.setRefundOverrideReason(override ? overrideReason.trim() : null);
         returnOrderRepository.save(ret);
         return claimOf(ret, order, payment, false);
-    }
-
-    /** The other returns' claims count, whatever their state: a stuck claim may still have refunded. */
-    private void assertWithinPayment(Order order, Payment payment, ReturnOrder ret, List<ReturnOrder> claimed,
-                                     BigDecimal total, BigDecimal postage) {
-        paymentAlertService.assertWithinPayment(order, payment, total.add(PaymentRefundStatus.refundedSoFar(order, claimed,
-                r -> !r.getId().equals(ret.getId()), orderShippingSnapshotRepository)), postage);
     }
 
     private Claim claimOf(ReturnOrder ret, Order order, Payment payment, boolean resend) {
@@ -360,32 +348,29 @@ public class ReturnRefundService {
     }
 
     private String refund(Claim claim) {
-        try {
-            String refundId = paymentProvider.refundPayment(new RefundCommand(
-                    claim.transactionId(),
-                    claim.total(),
-                    "Refund for return " + claim.returnNumber() + " (order " + claim.orderNumber() + ")",
-                    claim.idempotencyKey(),
-                    Map.of("claimKey", claim.claimKey(), "returnNumber", claim.returnNumber()))).refundId();
-            if (refundId == null || refundId.isBlank()) {
-                throw new PaymentException("the provider returned no refund id");
+        RefundExecutor.Result result = refundExecutor.send(claim.transactionId(), claim.total(),
+                "Refund for return " + claim.returnNumber() + " (order " + claim.orderNumber() + ")",
+                claim.claimKey(), claim.idempotencyKey(), Map.of("returnNumber", claim.returnNumber()));
+        return switch (result) {
+            case RefundExecutor.Sent sent -> sent.refundId();
+            case RefundExecutor.RetryLater later -> {
+                abandon(claim);
+                log.info("RETURN_REFUND_RETRY_LATER: return {} claim {} — provider is rate limiting, claim released",
+                        claim.returnNumber(), claim.claimKey());
+                throw later.cause();
             }
-            return refundId;
-        } catch (PaymentRetryLaterException e) {
-            abandon(claim);
-            log.info("RETURN_REFUND_RETRY_LATER: return {} claim {} — provider is rate limiting, claim released",
-                    claim.returnNumber(), claim.claimKey());
-            throw e;
-        } catch (PaymentRejectedException e) {
-            abandon(claim);
-            throw new PaymentException("The payment provider rejected the refund — nothing was refunded: "
-                    + e.getMessage(), e);
-        } catch (RuntimeException e) {
-            log.error("RETURN_REFUND_AMBIGUOUS: return {} claim {} — refund outcome unknown: {}",
-                    claim.returnNumber(), claim.claimKey(), e.getMessage());
-            throw new IllegalStateException("The refund outcome is unknown. Check Mollie for claim "
-                    + claim.claimKey() + " and reconcile return " + claim.returnNumber() + ".");
-        }
+            case RefundExecutor.Rejected rejected -> {
+                abandon(claim);
+                throw new PaymentException("The payment provider rejected the refund — nothing was refunded: "
+                        + rejected.cause().getMessage(), rejected.cause());
+            }
+            case RefundExecutor.Unknown unknown -> {
+                log.error("RETURN_REFUND_AMBIGUOUS: return {} claim {} — refund outcome unknown: {}",
+                        claim.returnNumber(), claim.claimKey(), unknown.cause().getMessage());
+                throw new IllegalStateException("The refund outcome is unknown. Check Mollie for claim "
+                        + claim.claimKey() + " and reconcile return " + claim.returnNumber() + ".");
+            }
+        };
     }
 
     /** Undoes a claim that moved no money: clears a fresh claim, puts a resend back to FAILED. */

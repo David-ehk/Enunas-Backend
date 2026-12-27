@@ -64,6 +64,18 @@ class ShippingWithCancelledItemsIntegrationTest extends AbstractItemCancellation
         assertThat(orderStatus(f.orderId())).isEqualTo("SHIPPED");
     }
 
+    /** Every remaining brand has shipped, but the admin's escalation is not ended by a cancellation. */
+    @Test
+    void escalatedOrder_keepsItsStatus_whenTheLastOpenBrandIsEmptied() {
+        Fixture f = paidTwoBrandOrder(null);
+        assertThat(ship(f.brandAToken(), f.orderId()).getStatusCode().is2xxSuccessful()).isTrue();
+        assertThat(adminSetStatus(f.adminToken(), f.orderId(), "MANUAL_REVIEW").getStatusCode().is2xxSuccessful()).isTrue();
+
+        assertThat(cancelItems(f.adminToken(), f.orderId(), List.of(f.b1())).getStatusCode().is2xxSuccessful()).isTrue();
+
+        assertThat(orderStatus(f.orderId())).isEqualTo("MANUAL_REVIEW");
+    }
+
     @Test
     void adminBulkShip_neverForceShipsAnEmptiedBrand() {
         Fixture f = paidTwoBrandOrder(null);

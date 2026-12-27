@@ -1,10 +1,10 @@
 package com.enunas.backend.order;
 
+import com.enunas.backend.payment.RefundClaims;
+import com.enunas.backend.payment.RefundExecutor;
 import com.enunas.backend.brandpartner.BrandPartner;
 import com.enunas.backend.discount.DiscountService;
 import com.enunas.backend.exception.PaymentException;
-import com.enunas.backend.exception.PaymentRejectedException;
-import com.enunas.backend.exception.PaymentRetryLaterException;
 import com.enunas.backend.ledger.LedgerService;
 import com.enunas.backend.order.dto.CancelOrderItemsDto;
 import com.enunas.backend.order.dto.ReconcileItemCancellationDto;
@@ -12,8 +12,6 @@ import com.enunas.backend.payment.Payment;
 import com.enunas.backend.payment.PaymentProvider;
 import com.enunas.backend.payment.RefundVerifier;
 import com.enunas.backend.payment.PaymentRepository;
-import com.enunas.backend.payment.RefundCommand;
-import com.enunas.backend.payment.alert.PaymentAlertService;
 import com.enunas.backend.product.productvariant.ProductVariantRepository;
 import com.enunas.backend.user.User;
 import lombok.RequiredArgsConstructor;
@@ -67,7 +65,8 @@ public class OrderItemCancellationService {
     private final LedgerService ledgerService;
     private final DiscountService discountService;
     private final PaymentProvider paymentProvider;
-    private final PaymentAlertService paymentAlertService;
+    private final RefundGuard refundGuard;
+    private final RefundExecutor refundExecutor;
     private final ApplicationEventPublisher eventPublisher;
     private final TransactionTemplate transactionTemplate;
     private final OrderLock orderLock;
@@ -83,7 +82,7 @@ public class OrderItemCancellationService {
 
     @PreAuthorize("hasRole('ADMIN')")
     public void cancelItems(Long orderId, CancelOrderItemsDto dto, User admin) {
-        paymentRepository.findByOrderId(orderId).ifPresent(paymentAlertService::askBeforeRefund);
+        refundGuard.askMollie(orderId);
         Claim claim = transactionTemplate.execute(s -> claim(orderId, dto, admin));
         String refundId = refund(orderId, claim);
         try {
@@ -104,17 +103,11 @@ public class OrderItemCancellationService {
     @PreAuthorize("hasRole('ADMIN')")
     public void reconcile(Long orderId, ReconcileItemCancellationDto dto, User admin) {
         boolean record = dto.getAction() == ReconcileItemCancellationDto.Action.RECORD;
-        if (record && (dto.getRefundId() == null || dto.getRefundId().isBlank())) {
-            throw new IllegalArgumentException("RECORD needs the refund id from Mollie.");
-        }
+        RefundVerifier.requireRefundId(record, dto.getRefundId());
         // ask Mollie outside the transaction, then re-check the claim under the lock
         StuckClaim claim = transactionTemplate.execute(s -> stuckClaim(orderId, dto.getClaimKey()));
-        if (record) {
-            RefundVerifier.verify(paymentProvider, claim.transactionId(), claim.refundAmount(),
-                    dto.getRefundId());
-        } else {
-            RefundVerifier.assertNoneExists(paymentProvider, claim.transactionId(), dto.getClaimKey());
-        }
+        RefundVerifier.check(paymentProvider, record, claim.transactionId(), claim.refundAmount(),
+                dto.getClaimKey(), dto.getRefundId());
         transactionTemplate.executeWithoutResult(s -> {
             assertStuck(orderId, dto.getClaimKey());
             if (record) {
@@ -142,7 +135,7 @@ public class OrderItemCancellationService {
         }
         if (!items.get(0).isClaimStuck(LocalDateTime.now())) {
             throw new IllegalStateException("Claim " + claimKey + " is still in progress — reconcile only after "
-                    + OrderItem.STUCK_AFTER.toMinutes() + " minutes.");
+                    + RefundClaims.STUCK_AFTER.toMinutes() + " minutes.");
         }
         return items;
     }
@@ -197,9 +190,7 @@ public class OrderItemCancellationService {
             item.claimCancellation(claimKey, dto.getReason(), dto.getNote(), admin.getEmail(), includesShipping, now);
         }
         orderRepository.save(order);
-        paymentAlertService.assertWithinPayment(order, payment, PaymentRefundStatus.refundedSoFar(order,
-                returnOrderRepository.findClaimedByOrderId(orderId), r -> true, orderShippingSnapshotRepository),
-                BigDecimal.ZERO);   // throwing rolls the claim back
+        refundGuard.assertWithinPayment(order, payment, BigDecimal.ZERO, BigDecimal.ZERO, null);   // throwing rolls the claim back
 
         BrandPartner brand = targets.get(0).getVariant().getProduct().getBrand();
         return new Claim(claimKey, order.getOrderNumber(), brand.getBrandName(), targets.size(),
@@ -207,32 +198,29 @@ public class OrderItemCancellationService {
     }
 
     private String refund(Long orderId, Claim claim) {
-        try {
-            String refundId = paymentProvider.refundPayment(new RefundCommand(
-                    claim.transactionId(),
-                    claim.refundAmount(),
-                    "Cancelled " + claim.itemCount() + " item(s) from " + claim.brandName()
-                            + " on order " + claim.orderNumber(),
-                    claim.claimKey(),
-                    Map.of("claimKey", claim.claimKey()))).refundId();
-            if (refundId == null || refundId.isBlank()) {
-                throw new PaymentException("the provider returned no refund id");
+        RefundExecutor.Result result = refundExecutor.send(claim.transactionId(), claim.refundAmount(),
+                "Cancelled " + claim.itemCount() + " item(s) from " + claim.brandName()
+                        + " on order " + claim.orderNumber(),
+                claim.claimKey(), claim.claimKey(), Map.of());
+        return switch (result) {
+            case RefundExecutor.Sent sent -> sent.refundId();
+            case RefundExecutor.RetryLater later -> {
+                releaseAfterRejection(orderId, claim);
+                throw later.cause();   // 503
             }
-            return refundId;
-        } catch (PaymentRetryLaterException e) {   // rate limit: Mollie created nothing — release, keep the 503
-            releaseAfterRejection(orderId, claim);
-            throw e;
-        } catch (PaymentRejectedException e) {
-            releaseAfterRejection(orderId, claim);
-            throw new PaymentException("The payment provider rejected the refund — the items were NOT cancelled: "
-                    + e.getMessage(), e);
-        } catch (RuntimeException e) {
-            log.error("ITEM_CANCEL_AMBIGUOUS: order {} claim {} — refund outcome unknown: {}",
-                    claim.orderNumber(), claim.claimKey(), e.getMessage());
-            throw new IllegalStateException("The refund outcome is unknown. Check Mollie for claim "
-                    + claim.claimKey() + ", then reconcile it (RECORD with the refund id, or RELEASE if no "
-                    + "refund exists).");
-        }
+            case RefundExecutor.Rejected rejected -> {
+                releaseAfterRejection(orderId, claim);
+                throw new PaymentException("The payment provider rejected the refund — the items were NOT cancelled: "
+                        + rejected.cause().getMessage(), rejected.cause());
+            }
+            case RefundExecutor.Unknown unknown -> {
+                log.error("ITEM_CANCEL_AMBIGUOUS: order {} claim {} — refund outcome unknown: {}",
+                        claim.orderNumber(), claim.claimKey(), unknown.cause().getMessage());
+                throw new IllegalStateException("The refund outcome is unknown. Check Mollie for claim "
+                        + claim.claimKey() + ", then reconcile it (RECORD with the refund id, or RELEASE if no "
+                        + "refund exists).");
+            }
+        };
     }
 
     private void releaseAfterRejection(Long orderId, Claim claim) {

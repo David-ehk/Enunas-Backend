@@ -1,6 +1,6 @@
 package com.enunas.backend.payment.alert;
 
-import com.enunas.backend.exception.PaymentRetryLaterException;
+import java.util.Optional;
 import com.enunas.backend.ledger.LedgerService;
 import com.enunas.backend.ledger.NegativeBalanceAlert;
 import com.enunas.backend.order.Order;
@@ -8,7 +8,6 @@ import com.enunas.backend.payment.Payment;
 import com.enunas.backend.payment.PaymentProvider;
 import com.enunas.backend.payment.ProviderReversal;
 import com.enunas.backend.payment.RefundStatusResult;
-import com.enunas.backend.payment.RefundVerifier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -47,18 +46,12 @@ public class PaymentAlertService {
      */
     public void detect(Payment payment) {
         detectFailedRefunds(payment);
-        String notRecordedYet = null;
         for (ProviderReversal reversal : paymentProvider.listReversals(payment.getTransactionId())) {
             boolean chargeback = reversal.type() == ProviderReversal.Type.CHARGEBACK;
             if (!chargeback && alertRepository.isRefundKnownToApp(reversal.reference(), reversal.claimKey())) continue;
             if (alertRepository.existsByProviderReference(reversal.reference())) continue;
-            if (reversal.claimKey() != null && reversal.claimKey().startsWith(AUTO_REFUND_KEY)) {
-                if (alertRepository.existsByProviderReference(payment.getTransactionId())) continue;   // shown as unclear
-                if (payment.getPaidAt().isAfter(LocalDateTime.now().minusMinutes(10))) {
-                    notRecordedYet = reversal.claimKey();
-                    continue;
-                }
-            }
+            if (reversal.claimKey() != null && reversal.claimKey().startsWith(AUTO_REFUND_KEY)
+                    && alertRepository.existsByProviderReference(payment.getTransactionId())) continue;   // shown as unclear
 
             Booking booking = chargeback ? bookChargeback(payment.getOrder(), reversal) : null;
             alertRepository.save(PaymentAlert.builder()
@@ -74,63 +67,6 @@ public class PaymentAlertService {
                     reversal.type(), reversal.reference(), reversal.amount(), payment.getTransactionId(),
                     booking == null ? "not booked, brand balance unchanged" : booking.describe());
         }
-        // The automatic refund exists, but its answer may still be on the way. Mollie redelivers, and by
-        // then the refund is stored, alerted, or really unknown.
-        if (notRecordedYet != null) {
-            throw new IllegalStateException("automatic refund " + notRecordedYet + " is not recorded yet");
-        }
-    }
-
-    /**
-     * Asks the provider what already went back, so that a refund made there is flagged before the app
-     * sends one. Without an answer nothing may be sent. Call it outside any transaction, and
-     * {@link #assertWithinPayment} afterwards, under the order's lock.
-     */
-    public void askBeforeRefund(Payment payment) {
-        if (payment.getPaidAt() == null || payment.getTransactionId() == null) return;
-        try {
-            detect(payment);
-        } catch (PaymentRetryLaterException e) {
-            throw e;
-        } catch (RuntimeException e) {
-            log.error("REFUND_CHECK_FAILED: payment {}: {}", payment.getTransactionId(), e.getMessage());
-            throw new IllegalStateException(RefundVerifier.NO_ANSWER, e);
-        }
-    }
-
-    /** An open alert about money that left without the app stops every further refund of the order (409). */
-    private void assertNoUnclearMoney(Long orderId) {
-        if (alertRepository.existsByOrder_IdAndResolvedAtIsNullAndTypeIn(orderId,
-                List.of(PaymentAlert.Type.EXTERNAL_REFUND, PaymentAlert.Type.CHARGEBACK))) {
-            throw new IllegalStateException("Für diese Bestellung ist schon Geld zurückgegangen, das noch nicht geklärt "
-                    + "ist. Es wurde nichts erstattet. Bitte zuerst unter „Zahlungswarnungen“ klären");
-        }
-    }
-
-    /**
-     * The customer never gets back more than was paid (409). {@code outgoing} is every refund recorded,
-     * claimed or about to be sent, the new one included; {@code postage} is the return postage in the new one.
-     * Chargebacks count also after their alert is closed. External refunds do not: a failed refund that was
-     * repaid by hand would count twice. Call it under the lock the claim is stored under.
-     * An open cancellation of the whole order blocks everything else, its refund may be on the way.
-     * An open alert is refused next: that text tells the admin what to do.
-     */
-    public void assertWithinPayment(Order order, Payment payment, BigDecimal outgoing, BigDecimal postage) {
-        order.assertNoOpenCancelClaim();
-        assertNoUnclearMoney(order.getId());
-        if (order.getRefundTransactionId() != null) {
-            throw new IllegalStateException("Es wurde nichts erstattet: Die ganze Bestellung ist schon erstattet. "
-                    + "Ist ein Paket noch nicht versendet, soll die Marke es stoppen");
-        }
-        BigDecimal chargedBack = alertRepository.chargedBack(order.getId());
-        BigDecimal excess = outgoing.add(chargedBack).subtract(payment.getAmount());
-        if (excess.signum() <= 0) return;
-        log.error("REFUND_OVER_PAYMENT: order {} — refunds of {} (postage {}) and chargebacks of {} exceed the payment of {}",
-                order.getOrderNumber(), outgoing, postage, chargedBack, payment.getAmount());
-        throw new IllegalStateException(excess.compareTo(postage) <= 0
-                ? "Rücksendekosten übersteigen den erstattbaren Betrag"
-                : "Es wurde nichts erstattet: Zusammen mit Rückbuchungen und früheren Erstattungen wäre es mehr, als der "
-                        + "Kunde bezahlt hat. Ist das Paket noch nicht versendet, soll die Marke es stoppen");
     }
 
     /** Outcome of booking a chargeback; {@code note} is only set for FAILED. */
@@ -166,20 +102,15 @@ public class PaymentAlertService {
         saveRefundAlert(order, reference, amount, null);
     }
 
-    /**
-     * After a refund without an answer: the id of the refund with this claim key if Mollie has it. Otherwise,
-     * also when Mollie does not answer, alerts the admin that the result is unclear and returns null.
-     */
-    public String findRefundOrAlert(Order order, Payment payment, String claimKey) {
-        try {
-            for (ProviderReversal reversal : paymentProvider.listReversals(payment.getTransactionId())) {
-                if (claimKey.equals(reversal.claimKey())) return reversal.reference();
-            }
-        } catch (RuntimeException e) {
-            log.error("REFUND_CHECK_FAILED: payment {}: {}", payment.getTransactionId(), e.getMessage());
-        }
+    /** Nobody knows whether the automatic refund of this payment went out. */
+    public void refundUnclear(Order order, Payment payment) {
         saveRefundAlert(order, payment.getTransactionId(), payment.getAmount(), UNCLEAR_REFUND);
-        return null;
+    }
+
+    /** The id of the refund with this claim key, empty when Mollie has none. */
+    public Optional<String> findRefund(Payment payment, String claimKey) {
+        return paymentProvider.listReversals(payment.getTransactionId()).stream()
+                .filter(r -> claimKey.equals(r.claimKey())).map(ProviderReversal::reference).findFirst();
     }
 
     private void saveRefundAlert(Order order, String reference, BigDecimal amount, String note) {

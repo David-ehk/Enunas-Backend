@@ -42,9 +42,10 @@ public interface PaymentAlertRepository extends JpaRepository<PaymentAlert, Long
                OR EXISTS (SELECT 1 FROM order_items    WHERE refund_transaction_id = :refundId)
                OR EXISTS (SELECT 1 FROM returns        WHERE refund_transaction_id = :refundId)
                OR EXISTS (SELECT 1 FROM ledger_entries WHERE external_reference_id = :refundId)
-               OR EXISTS (SELECT 1 FROM orders         WHERE cancel_claimed_at IS NOT NULL AND 'order-cancel-' || order_number = CAST(:claimKey AS varchar))
+               OR EXISTS (SELECT 1 FROM orders         WHERE cancel_claim_key = CAST(:claimKey AS varchar))
                OR EXISTS (SELECT 1 FROM returns        WHERE refund_claim_key = CAST(:claimKey AS varchar) AND refund_state IS NULL)
                OR EXISTS (SELECT 1 FROM order_items    WHERE cancellation_claim_key = CAST(:claimKey AS varchar) AND refund_transaction_id IS NULL)
+               OR EXISTS (SELECT 1 FROM payments       WHERE refund_claim_key = CAST(:claimKey AS varchar))
            """, nativeQuery = true)
     boolean isRefundKnownToApp(@Param("refundId") String refundId, @Param("claimKey") String claimKey);
 }

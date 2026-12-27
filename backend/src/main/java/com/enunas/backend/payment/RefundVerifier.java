@@ -13,8 +13,25 @@ public final class RefundVerifier {
 
     private RefundVerifier() {}
 
+    /** First check of a reconcile, before the claim is even looked up (400). */
+    public static void requireRefundId(boolean record, String refundId) {
+        if (record && (refundId == null || refundId.isBlank())) {
+            throw new IllegalArgumentException("RECORD needs the refund id from Mollie.");
+        }
+    }
+
+    /**
+     * Asks Mollie whether a stuck claim may be closed the way the admin decided: RECORD with this refund, or
+     * RELEASE. Call it outside any transaction, and check the claim again under the lock afterwards.
+     */
+    public static void check(PaymentProvider paymentProvider, boolean record, String transactionId, BigDecimal amount,
+                             String claimKey, String refundId) {
+        if (record) verify(paymentProvider, transactionId, amount, refundId);
+        else assertNoneExists(paymentProvider, transactionId, claimKey);
+    }
+
     /** Before a stuck claim is undone: a refund sent for it must not exist, or the money would go out again. */
-    public static void assertNoneExists(PaymentProvider paymentProvider, String transactionId, String claimKey) {
+    private static void assertNoneExists(PaymentProvider paymentProvider, String transactionId, String claimKey) {
         List<ProviderReversal> reversals;
         try {
             reversals = paymentProvider.listReversals(transactionId);
@@ -30,7 +47,7 @@ public final class RefundVerifier {
     }
 
     /** Shared by return and item-cancellation reconcile: the refund must exist, belong to this payment, match the amount and not have failed. */
-    public static void verify(PaymentProvider paymentProvider, String transactionId, BigDecimal total, String refundId) {
+    private static void verify(PaymentProvider paymentProvider, String transactionId, BigDecimal total, String refundId) {
         RefundStatusResult status;
         try {
             status = paymentProvider.getRefundStatus(transactionId, refundId);

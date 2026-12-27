@@ -1,5 +1,6 @@
 package com.enunas.backend.order.integration;
 
+import com.enunas.backend.exception.PaymentRetryLaterException;
 import com.enunas.backend.exception.PaymentException;
 import com.enunas.backend.exception.PaymentRejectedException;
 import com.enunas.backend.payment.RefundCommand;
@@ -106,6 +107,8 @@ class WholeOrderCancelClaimIntegrationTest extends AbstractReturnRefundIntegrati
 
         assertThat(orderStatus(f.orderId())).isEqualTo("PAID");
         assertThat(claimedAt(f.orderId())).isNotNull();
+        assertThat(orderRow(f.orderId()).get("cancel_claim_key"))
+                .isEqualTo("order-cancel-" + orderRow(f.orderId()).get("order_number"));
         assertRefused(cancelItems(f.adminToken(), f.orderId(), List.of(f.a1())), CANCEL_OPEN);
         assertThat(reconcileCancel(f, "RECORD", made.get(0)).getStatusCode().value())
                 .as("younger than 5 minutes: may still be in flight").isEqualTo(409);
@@ -122,7 +125,7 @@ class WholeOrderCancelClaimIntegrationTest extends AbstractReturnRefundIntegrati
                 .containsEntry("cancellation_reason", "CUSTOMER_REQUEST")
                 .containsEntry("cancellation_note", "angerufen")
                 .containsEntry("cancelled_by_admin_email", "admin@it.local")
-                .containsEntry("cancel_claimed_at", null);
+                .containsEntry("cancel_claimed_at", null).containsEntry("cancel_claim_key", null);
         assertThat(paymentStatus(f.orderId())).isEqualTo("REFUNDED");
         assertThat(stockOfItem(f.a1())).isEqualTo(stock + 1);
         assertThat(reversals(f.orderId())).isNotEmpty();
@@ -174,6 +177,34 @@ class WholeOrderCancelClaimIntegrationTest extends AbstractReturnRefundIntegrati
         doCallRealMethod().when(paymentProvider).refundPayment(any());
 
         assertThat(cancelItems(f.adminToken(), f.orderId(), List.of(f.a1())).getStatusCode().value()).isEqualTo(200);
+    }
+
+    /** 400 and not 503: on 503 the website says that the refund may be out, and here it is certainly not. */
+    @Test
+    void rateLimit_is400_andFreesTheOrder() {
+        Fixture f = paidTwoBrandOrder(null);
+        doThrow(new PaymentRetryLaterException("429", null)).when(paymentProvider).refundPayment(any());
+
+        assertThat(cancelWholeOrder(f).getStatusCode().value()).isEqualTo(400);
+
+        assertThat(claimedAt(f.orderId())).isNull();
+        assertThat(orderStatus(f.orderId())).isEqualTo("PAID");
+    }
+
+    @Test
+    void record_refusesARefundThatIsAlreadyInTheLedger() {
+        Fixture f = paidTwoBrandOrder(null);
+        List<String> made = refundWorksButTheAnswerIsLost();
+        cancelWholeOrder(f);
+        ageClaim(f.orderId());
+        updateLedger("UPDATE ledger_entries SET entry_type = 'REFUND_REVERSAL', external_reference_id = ? "
+                + "WHERE id = (SELECT min(id) FROM ledger_entries)", made.get(0));
+
+        assertRefused(reconcileCancel(f, "RECORD", made.get(0)), "Refund id " + made.get(0) + " is already recorded "
+                + "against a different cancellation or return.");
+
+        assertThat(claimedAt(f.orderId())).isNotNull();
+        assertThat(orderStatus(f.orderId())).isEqualTo("PAID");
     }
 
     /** The refund was stopped in Mollie. Trying again gets the same dead refund back, and the admin must hear of it. */

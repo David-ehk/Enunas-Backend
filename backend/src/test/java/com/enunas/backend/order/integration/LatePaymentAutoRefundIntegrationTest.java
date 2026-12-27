@@ -202,32 +202,55 @@ class LatePaymentAutoRefundIntegrationTest extends AbstractDiscountIntegrationTe
         verify(paymentProvider, times(1)).refundPayment(any(RefundCommand.class));
     }
 
-    /** The server died between Mollie's refund and our record: after 10 minutes nothing will record it any more. */
+    /** The server died between Mollie's refund and our record: the claim is still there, so a later webhook records it. */
     @Test
-    void refundNeverRecorded_isOneAlertAfterTenMinutes() {
+    void refundNeverRecorded_isRecordedByALaterWebhook() {
         long oid = placeExpiredOrder();
-        String tx = (String) paymentRow(oid).get("transaction_id");
         List<String> made = new ArrayList<>();
         doAnswer(call -> {
             made.add(((RefundResult) call.callRealMethod()).refundId());
             throw new Error("server died");
         }).when(paymentProvider).refundPayment(any());
-        mockPaymentStore.markPaid(tx);
-        rest.postForEntity("/webhooks/mollie?id=" + tx, null, Void.class);
-        assertThat(rest.postForEntity("/webhooks/mollie?id=" + tx, null, Void.class).getStatusCode().value())
-                .as("may still be recorded").isEqualTo(500);
+        firstWebhookDies(oid);
+        assertThat(webhookStatus(oid)).as("may still be recorded").isEqualTo(500);
+        assertThat(paymentRow(oid)).containsEntry("status", "PAID").containsEntry("refund_claim_key",
+                "late-refund-" + orderRow(oid).get("order_number"));
+
+        ageClaim(oid);
+        webhook(oid);
+        webhook(oid);
+
+        assertThat(jdbc.queryForList("SELECT * FROM payment_alerts WHERE order_id = ?", oid)).isEmpty();
+        assertThat(paymentRow(oid)).containsEntry("status", "REFUNDED").containsEntry("refund_claim_key", null);
+        Map<String, Object> order = orderRow(oid);
+        assertThat(order.get("refund_transaction_id")).isEqualTo(made.get(0));
+        assertThat((String) order.get("cancellation_note")).contains("AUTO_REFUNDED").doesNotContain("REFUND_REQUIRED");
+        verify(paymentProvider, times(1)).refundPayment(any(RefundCommand.class));
+    }
+
+    /** ISS-0085: the server died after the payment was stored and before Mollie was asked for the refund. */
+    @Test
+    void serverDiesBeforeTheRefundCall_repeatedWebhook_isOneUnclearAlert() {
+        long oid = placeExpiredOrder();
+        doThrow(new Error("server died")).when(paymentProvider).refundPayment(any());
+        firstWebhookDies(oid);
+        assertThat(webhookStatus(oid)).as("the refund may still be on its way").isEqualTo(500);
         assertThat(jdbc.queryForList("SELECT * FROM payment_alerts WHERE order_id = ?", oid)).isEmpty();
 
-        jdbc.update("UPDATE payments SET paid_at = paid_at - interval '11 minutes' WHERE order_id = ?", oid);
+        ageClaim(oid);
+        doThrow(new PaymentException("read timed out")).when(paymentProvider).listReversals(anyString());
+        assertThat(webhookStatus(oid)).as("Mollie redelivers, the claim waits").isEqualTo(500);
+        doCallRealMethod().when(paymentProvider).listReversals(anyString());
+        // two repeats at the same moment: one alert, and neither fails on the unique index
+        var other = java.util.concurrent.CompletableFuture.supplyAsync(() -> webhookStatus(oid));
         webhook(oid);
+        assertThat(other.join()).isEqualTo(200);
         webhook(oid);
 
-        assertThat(jdbc.queryForList("SELECT * FROM payment_alerts WHERE order_id = ?", oid)).singleElement()
-                .satisfies(alert -> {
-                    assertThat(alert).containsEntry("type", "EXTERNAL_REFUND")
-                            .containsEntry("provider_reference", made.get(0));
-                    assertThat((BigDecimal) alert.get("amount")).isEqualByComparingTo("123.99");
-                });
+        assertOneFailedRefundAlert(oid, (String) paymentRow(oid).get("transaction_id"));
+        assertThat(alertNote(oid)).isEqualTo(UNCLEAR);
+        assertThat(paymentRow(oid)).containsEntry("status", "PAID").containsEntry("refund_claim_key", null);
+        verify(paymentProvider, times(1)).refundPayment(any(RefundCommand.class));
     }
 
     /** Some other refund of the payment is no proof that ours went out. */
@@ -345,8 +368,21 @@ class LatePaymentAutoRefundIntegrationTest extends AbstractDiscountIntegrationTe
     }
 
     private void webhook(long oid) {
-        assertThat(rest.postForEntity("/webhooks/mollie?id=" + paymentRow(oid).get("transaction_id"), null, Void.class)
-                .getStatusCode().value()).isEqualTo(200);
+        assertThat(webhookStatus(oid)).isEqualTo(200);
+    }
+
+    private int webhookStatus(long oid) {
+        return rest.postForEntity("/webhooks/mollie?id=" + paymentRow(oid).get("transaction_id"), null, Void.class)
+                .getStatusCode().value();
+    }
+
+    private void firstWebhookDies(long oid) {
+        mockPaymentStore.markPaid((String) paymentRow(oid).get("transaction_id"));
+        webhookStatus(oid);
+    }
+
+    private void ageClaim(long oid) {
+        jdbc.update("UPDATE payments SET paid_at = paid_at - interval '11 minutes' WHERE order_id = ?", oid);
     }
 
     private void assertOneFailedRefundAlert(long oid, String reference) {

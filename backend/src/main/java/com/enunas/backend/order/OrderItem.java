@@ -1,12 +1,12 @@
 package com.enunas.backend.order;
 
+import com.enunas.backend.payment.RefundClaims;
 import com.enunas.backend.common.MoneyMath;
 import com.enunas.backend.product.productvariant.ProductVariant;
 import jakarta.persistence.*;
 import lombok.*;
 
 import java.math.BigDecimal;
-import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.function.Function;
@@ -192,9 +192,6 @@ public class OrderItem {
         return refundTransactionId != null;
     }
 
-    /** A claim this old with no refund recorded is stuck, not in flight (spec D26). */
-    public static final Duration STUCK_AFTER = Duration.ofMinutes(5);
-
     public enum CancellationState { ACTIVE, PENDING, CANCELLED }
 
     public CancellationState cancellationState() {
@@ -202,9 +199,9 @@ public class OrderItem {
                 : isCancelled() ? CancellationState.PENDING : CancellationState.ACTIVE;
     }
 
-    /** Claimed, refund not recorded, and at least {@link #STUCK_AFTER} old (age >= 5 min; younger is in flight). */
+    /** Claimed, refund not recorded, and older than {@link RefundClaims#STUCK_AFTER} (spec D26). */
     public boolean isClaimStuck(LocalDateTime now) {
-        return cancellationState() == CancellationState.PENDING && !cancelledAt.isAfter(now.minus(STUCK_AFTER));
+        return cancellationState() == CancellationState.PENDING && RefundClaims.isStuck(cancelledAt, now);
     }
 
     /** Records the whole cancellation decision except the refund id (spec D15). */

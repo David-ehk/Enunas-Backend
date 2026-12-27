@@ -1,5 +1,6 @@
 package com.enunas.backend.payment;
 
+import com.enunas.backend.order.OrderService;
 import com.enunas.backend.order.OrderConfirmationMail;
 import com.enunas.backend.order.OrderExpiryService;
 import com.enunas.backend.order.PaymentConfirmation;
@@ -26,6 +27,7 @@ public class MollieWebhookController {
     private final OrderExpiryService orderExpiryService;
     private final ReturnRefundService returnRefundService;
     private final PaymentAlertService paymentAlertService;
+    private final OrderService orderService;
     private final OrderConfirmationMail orderConfirmationMail;
 
     /**
@@ -136,6 +138,7 @@ public class MollieWebhookController {
             Payment payment = paymentRepository.findByTransactionId(id).orElseThrow();
             if (payment.getPaidAt() != null) {
                 paymentAlertService.detect(payment);
+                orderService.settleLateRefund(payment.getOrder().getId());
             }
             return ResponseEntity.ok().build();
         } catch (Exception e) {

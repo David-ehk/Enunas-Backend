@@ -47,6 +47,13 @@ public class Payment {
 
     private LocalDateTime paidAt;
 
+    /**
+     * Open claim of the automatic refund of late money (V67), stored together with {@link #paidAt}, which is
+     * its age. Null when the refund is recorded or an alert has handed it to the admin.
+     */
+    @Column(length = 100)
+    private String refundClaimKey;
+
     /** Mollie's last answer: bank transfer chosen, money not here yet. Only meaningful while the order is PENDING. */
     @Column(nullable = false)
     @Builder.Default
