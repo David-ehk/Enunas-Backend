@@ -49,7 +49,7 @@ public class Order {
      * Coarse lifecycle status. Pre-dates per-brand returns and still mixes two concerns: payment/
      * shipping progress (PENDING…DELIVERED, CANCELLED) and return progress (RETURN_REQUESTED…
      * REFUNDED). For an order with returns, this field is synced by
-     * {@link OrderService#syncOrderStatus} to the LEAST-advanced open brand return — it answers
+     * {@link ReturnService#syncOrderStatus} to the LEAST-advanced open brand return — it answers
      * "is everything on this order settled yet", not "what state is any specific brand's return in".
      * For that, read {@code OrderResponseDto.returns} (one entry per brand) — never infer a
      * per-brand state from this single field on a multi-brand order.
@@ -179,7 +179,7 @@ public class Order {
     private LocalDateTime shippedAt;
 
     /** True the moment any brand on this order has reported a shipping problem via
-     *  {@link OrderService#reportShippingProblem} — independent of {@link #status}, which stays an
+     *  {@link ShipmentService#reportShippingProblem} — independent of {@link #status}, which stays an
      *  honest per-brand shipment rollup (see {@link OrderShipmentRollup#syncShipmentStatus}) and must never
      *  be faked into SHIPPING_PROBLEM by one brand's local issue on a multi-brand order. Never
      *  cleared automatically — an admin resolving the underlying per-brand problem doesn't retroactively
@@ -278,7 +278,7 @@ public class Order {
 
     // ===== Cancellation note =====
 
-    /** Puts {@code text} first so a marker like {@link OrderService#REFUND_REQUIRED} survives truncation of a long note. */
+    /** Puts {@code text} first so a marker like {@link PaymentConfirmationService#REFUND_REQUIRED} survives truncation of a long note. */
     public void prependCancellationNote(String text) {
         String existing = cancellationNote;
         cancellationNote = truncateCancellationNote(

@@ -30,7 +30,7 @@ public class OrderResponseDto {
     /** Per-brand shipping charge for this order. Empty for orders created before this feature —
      * they carry no snapshot rows and remain fully readable; {@code shippingTotal} stays 0 for them. */
     private List<ShippingSnapshotDto> shippingSnapshots;
-    /** Per-brand shipment progress — one entry per brand on the order, populated by OrderService
+    /** Per-brand shipment progress — one entry per brand on the order, populated by OrderDtoMapper
      * (not here — same reason shippingSnapshots isn't set in {@link #from}: it needs a repository
      * query). Empty for orders placed before this feature; nothing shipped yet also shows empty. */
     private List<OrderShipmentDto> shipments;
@@ -77,7 +77,7 @@ public class OrderResponseDto {
      *
      * <p>This, not {@link #status}, is what answers "was the customer charged?". CANCELLED alone
      * cannot: an admin can cancel a PAID order, and a payment can land after an order was already
-     * cancelled (see {@code OrderService.confirmPaymentByWebhook}). In both cases the order is
+     * cancelled (see {@code PaymentConfirmationService.confirmPaymentByWebhook}). In both cases the order is
      * CANCELLED and money was taken, so a client that reads CANCELLED as "nothing charged" tells the
      * customer something false.
      */

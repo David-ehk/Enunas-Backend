@@ -34,7 +34,7 @@ public class OrderItemResponseDto {
     /** Null in brand-scoped views. */
     private String cancellationClaimKey;
 
-    /** On a withdrawal declaration. Filled in by OrderService. */
+    /** On a withdrawal declaration. Filled in by OrderDtoMapper. */
     @Setter
     private boolean withdrawn;
     /** The brand answered "Nicht versendet". */

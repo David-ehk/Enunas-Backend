@@ -32,7 +32,7 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
     int attachTransactionId(@Param("id") Long id, @Param("transactionId") String transactionId);
 
     /**
-     * Batch lookup for a whole page of orders — {@code OrderService.loadRelations} uses this to put
+     * Batch lookup for a whole page of orders — {@code OrderDtoMapper.loadRelations} uses this to put
      * the provider payment id on each order DTO without going back to the database per order.
      * {@code payments.order_id} is unique, so this is at most one row per order id.
      */

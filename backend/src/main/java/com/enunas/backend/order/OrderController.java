@@ -25,6 +25,7 @@ public class OrderController {
 
     private final CheckoutService checkoutService;
     private final OrderService orderService;
+    private final ReturnService returnService;
     private final OrderExpiryService orderExpiryService;
 
     @PostMapping
@@ -74,7 +75,7 @@ public class OrderController {
             @PathVariable Long orderId,
             @Valid @RequestBody ReturnRequestDto dto,
             @AuthenticationPrincipal User buyer) {
-        return ResponseEntity.ok(orderService.requestReturn(orderId, dto, buyer));
+        return ResponseEntity.ok(returnService.requestReturn(orderId, dto, buyer));
     }
 
     @PutMapping("/{orderId}/returns/{returnNumber}/shipment")
@@ -84,6 +85,6 @@ public class OrderController {
             @PathVariable String returnNumber,
             @Valid @RequestBody SaveReturnShipmentDto dto,
             @AuthenticationPrincipal User buyer) {
-        return ResponseEntity.ok(orderService.saveReturnShipment(orderId, returnNumber, dto, buyer));
+        return ResponseEntity.ok(returnService.saveReturnShipment(orderId, returnNumber, dto, buyer));
     }
 }

@@ -54,7 +54,7 @@ public class OrderShipmentDto {
         return toBuilder().problemDescription(null).problemReportedAt(null).build();
     }
 
-    /** Maps a persisted row. Never called with null — see the call sites in OrderService, which
+    /** Maps a persisted row. Never called with null — see the call sites in OrderDtoMapper, which
      *  map over stream elements and an Optional, so a null guard here would be unreachable. */
     public static OrderShipmentDto from(OrderShipment s) {
         return OrderShipmentDto.builder()

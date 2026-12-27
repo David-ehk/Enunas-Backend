@@ -25,7 +25,7 @@ public interface ReturnOrderRepository extends JpaRepository<ReturnOrder, Long> 
     /**
      * Batch variant of {@link #findByOrder_IdOrderByIdAsc} for list endpoints: every return across
      * a whole page of orders in one query, grouped by order id in
-     * {@code OrderService.loadRelations}.
+     * {@code OrderDtoMapper.loadRelations}.
      */
     List<ReturnOrder> findByOrder_IdInOrderByIdAsc(Collection<Long> orderIds);
 

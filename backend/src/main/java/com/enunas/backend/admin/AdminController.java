@@ -21,6 +21,8 @@ import com.enunas.backend.customer.dto.UpdateCustomerProfileDto;
 import com.enunas.backend.order.CancelReason;
 import com.enunas.backend.order.OrderItemCancellationService;
 import com.enunas.backend.order.OrderService;
+import com.enunas.backend.order.OrderCancellationService;
+import com.enunas.backend.order.ReturnService;
 import com.enunas.backend.order.OrderStatus;
 import com.enunas.backend.order.ReceivedBy;
 import com.enunas.backend.order.dto.CancelOrderDto;
@@ -57,6 +59,8 @@ public class AdminController {
     private final AdminService adminService;
     private final CustomerService customerService;
     private final OrderService orderService;
+    private final OrderCancellationService orderCancellationService;
+    private final ReturnService returnService;
     private final BrandPartnerService brandPartnerService;
     private final OrderItemCancellationService orderItemCancellationService;
     private final com.enunas.backend.media.MediaService mediaService;
@@ -258,7 +262,7 @@ public class AdminController {
     }
 
 
-    // ===== Order management (delegates to OrderService) =====
+    // ===== Order management (delegates to the order services) =====
 
     @GetMapping("/orders")
     public ResponseEntity<Page<OrderResponseDto>> getAllOrders(
@@ -293,7 +297,7 @@ public class AdminController {
             CancelOrderDto dto = new CancelOrderDto();
             dto.setReason(CancelReason.OTHER);
             dto.setNote("via deprecated PATCH");
-            return ResponseEntity.ok(orderService.cancelOrder(orderId, dto, admin));
+            return ResponseEntity.ok(orderCancellationService.cancelOrder(orderId, dto, admin));
         }
         return ResponseEntity.ok(orderService.updateOrderStatus(orderId, status));
     }
@@ -303,7 +307,7 @@ public class AdminController {
             @PathVariable Long orderId,
             @Valid @RequestBody CancelOrderDto dto,
             @AuthenticationPrincipal User admin) {
-        return ResponseEntity.ok(orderService.cancelOrder(orderId, dto, admin));
+        return ResponseEntity.ok(orderCancellationService.cancelOrder(orderId, dto, admin));
     }
 
     @PostMapping("/orders/{orderId}/cancel/reconcile")
@@ -311,7 +315,7 @@ public class AdminController {
             @PathVariable Long orderId,
             @Valid @RequestBody ReconcileOrderCancelDto dto,
             @AuthenticationPrincipal User admin) {
-        return ResponseEntity.ok(orderService.reconcileCancel(orderId, dto, admin));
+        return ResponseEntity.ok(orderCancellationService.reconcileCancel(orderId, dto, admin));
     }
 
     @PostMapping("/orders/{orderId}/cancel-items")
@@ -345,18 +349,18 @@ public class AdminController {
             @PathVariable Long orderId,
             @Valid @RequestBody ReturnRequestDto dto,
             @AuthenticationPrincipal User admin) {
-        return ResponseEntity.ok(orderService.adminRequestReturn(orderId, dto, admin));
+        return ResponseEntity.ok(returnService.adminRequestReturn(orderId, dto, admin));
     }
 
     @PostMapping("/returns/{returnNumber}/approve")
     public ResponseEntity<OrderResponseDto> approveReturn(@PathVariable String returnNumber) {
-        return ResponseEntity.ok(orderService.approveReturn(returnNumber));
+        return ResponseEntity.ok(returnService.approveReturn(returnNumber));
     }
 
     @PostMapping("/returns/{returnNumber}/receive")
     public ResponseEntity<OrderResponseDto> receiveReturn(@PathVariable String returnNumber,
                                                           @AuthenticationPrincipal User admin) {
-        return ResponseEntity.ok(orderService.receiveReturn(returnNumber, ReceivedBy.ADMIN, admin));
+        return ResponseEntity.ok(returnService.receiveReturn(returnNumber, ReceivedBy.ADMIN, admin));
     }
 
     // ===== Deprecated order-scoped aliases. Kept so existing callers keep working while they move
@@ -366,12 +370,12 @@ public class AdminController {
     @Deprecated
     @PostMapping("/orders/{orderId}/return/approve")
     public ResponseEntity<OrderResponseDto> approveReturnByOrder(@PathVariable Long orderId) {
-        return ResponseEntity.ok(orderService.approveReturnByOrder(orderId));
+        return ResponseEntity.ok(returnService.approveReturnByOrder(orderId));
     }
 
     @Deprecated
     @PostMapping("/orders/{orderId}/return/receive")
     public ResponseEntity<OrderResponseDto> receiveReturnByOrder(@PathVariable Long orderId) {
-        return ResponseEntity.ok(orderService.receiveReturnByOrder(orderId));
+        return ResponseEntity.ok(returnService.receiveReturnByOrder(orderId));
     }
 }

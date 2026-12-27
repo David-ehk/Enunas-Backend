@@ -17,13 +17,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * GET /brand/orders (and every other /brand/orders/** endpoint) used to return
- * OrderService.toDto(order) — the FULL order, every brand's line items, shipping revenue,
+ * OrderDtoMapper.toDto(order) — the FULL order, every brand's line items, shipping revenue,
  * customer PII, and returns — to ANY brand with a single item on a multi-brand order. Two brands
  * on one order, each queried with its own token, received byte-identical payloads: Brand B could
  * read Brand A's unit prices, volumes, shipping revenue and vice versa.
  *
  * Fixed by scoping every /brand/orders/** response to the querying brand's own items/shipping
- * snapshot/return, with the order total recomputed from just those (OrderService.toBrandScopedDto).
+ * snapshot/return, with the order total recomputed from just those (OrderDtoMapper.toBrandScopedDto).
  */
 class BrandOrderIsolationIntegrationTest extends AbstractDiscountIntegrationTest {
 

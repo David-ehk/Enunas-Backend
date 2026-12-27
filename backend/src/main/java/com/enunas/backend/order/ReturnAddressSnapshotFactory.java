@@ -11,7 +11,7 @@ import java.time.LocalDateTime;
  * BrandPartner → ReturnAddressSnapshotFactory → ReturnAddressSnapshot.
  *
  * <p>This is the only class in the return-request flow that resolves a brand into a return
- * address. {@link OrderService} does not know the fallback rule; it hands this factory a
+ * address. {@link ReturnService} does not know the fallback rule; it hands this factory a
  * {@link BrandPartner} and gets back a frozen {@link ReturnAddressSnapshot}, which is all
  * {@link ReturnOrder#applyShipToSnapshot} accepts. Resolution itself still lives in exactly one
  * place — {@link BrandReturnAddress#of} — this factory only adds the freeze-time timestamp and the

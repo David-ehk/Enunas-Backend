@@ -46,6 +46,7 @@ import java.util.UUID;
 public class ReturnRefundService {
 
     private final OrderService orderService;
+    private final ReturnService returnService;
     private final OrderRepository orderRepository;
     private final PaymentRepository paymentRepository;
     private final ReturnOrderRepository returnOrderRepository;
@@ -122,7 +123,7 @@ public class ReturnRefundService {
     /** Re-polls the provider for a PENDING refund; the status becomes REFUNDED, FAILED, or stays PENDING. */
     private OrderResponseDto refresh(String returnNumber) {
         Claim claim = transactionTemplate.execute(s -> {
-            ReturnOrder ret = orderService.lockedReturn(returnNumber);
+            ReturnOrder ret = returnService.lockedReturn(returnNumber);
             if (ret.getRefundState() != ReturnRefundState.PENDING) {
                 throw new IllegalStateException("Return " + returnNumber + " has no pending refund to refresh.");
             }
@@ -210,7 +211,7 @@ public class ReturnRefundService {
 
     /** The claim of a return whose attempt is in flight (state null) and older than {@link RefundClaims#STUCK_AFTER}. */
     private Claim stuckClaim(String returnNumber) {
-        ReturnOrder ret = orderService.lockedReturn(returnNumber);
+        ReturnOrder ret = returnService.lockedReturn(returnNumber);
         if (ret.getRefundClaimKey() == null || ret.getRefundState() != null || ret.getRefundClaimedAt() == null
                 || !RefundClaims.isStuck(ret.getRefundClaimedAt(), LocalDateTime.now())) {
             throw new IllegalStateException("Return " + returnNumber + " has no refund claim that is stuck — it is "
@@ -246,7 +247,7 @@ public class ReturnRefundService {
     }
 
     private Claim claim(String returnNumber, String overrideReason, boolean reimbursePostage, User admin) {
-        ReturnOrder ret = orderService.lockedReturn(returnNumber);
+        ReturnOrder ret = returnService.lockedReturn(returnNumber);
         Order order = ret.getOrder();
         Long orderId = order.getId();
         if (ret.getBrand() == null) {
@@ -384,7 +385,7 @@ public class ReturnRefundService {
     }
 
     private void clearClaim(Claim claim) {
-        ReturnOrder ret = orderService.lockedReturn(claim.returnNumber());
+        ReturnOrder ret = returnService.lockedReturn(claim.returnNumber());
         if (claim.resend()) {
             ret.setRefundState(ReturnRefundState.FAILED);
         } else {
@@ -401,7 +402,7 @@ public class ReturnRefundService {
     }
 
     private void finalizeRefund(Claim claim, String refundId) {
-        ReturnOrder ret = orderService.lockedReturn(claim.returnNumber());
+        ReturnOrder ret = returnService.lockedReturn(claim.returnNumber());
         Order order = ret.getOrder();
         if (!claim.claimKey().equals(ret.getRefundClaimKey())) {
             throw new IllegalStateException("Claim " + claim.claimKey() + " is no longer on return " + claim.returnNumber());
@@ -427,12 +428,12 @@ public class ReturnRefundService {
         ret.setRefundState(ReturnRefundState.PENDING);
         returnOrderRepository.save(ret);
         applyPaymentRule(order);
-        orderRepository.save(orderService.syncOrderStatus(order));
+        orderRepository.save(returnService.syncOrderStatus(order));
     }
 
     /** PENDING → REFUNDED (provider confirmed) or FAILED. Re-checks under the lock, so replays are no-ops. */
     private void settle(String returnNumber, boolean success) {
-        ReturnOrder ret = orderService.lockedReturn(returnNumber);
+        ReturnOrder ret = returnService.lockedReturn(returnNumber);
         if (ret.getRefundState() != ReturnRefundState.PENDING) return;
         Order order = ret.getOrder();
         if (!success) {
@@ -448,11 +449,11 @@ public class ReturnRefundService {
         ret.setRefundedAt(LocalDateTime.now());
         returnOrderRepository.save(ret);
         applyPaymentRule(order);
-        orderRepository.save(orderService.syncOrderStatus(order));
+        orderRepository.save(returnService.syncOrderStatus(order));
         // A fully refunded order no longer has a discounted sale to its name; a partial refund keeps it.
         if (order.getStatus() == OrderStatus.REFUNDED) discountService.releaseUsageOnce(order);
         // Withdrawn items that had to wait for this return get theirs now.
-        else orderService.openWithdrawalReturns(order);
+        else returnService.openWithdrawalReturns(order);
         eventPublisher.publishEvent(new RefundCompletedEvent(order.getBuyer().getEmail(), order.getOrderNumber(),
                 returnNumber, ret.getBrand().getBrandName(), ret.getRefundAmount(), order.getCurrency()));
     }

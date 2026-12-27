@@ -6,7 +6,7 @@ import java.util.stream.Collectors;
 
 /**
  * Whether every item on an order is accounted for — returned, or cancelled with its refund recorded
- * — the precondition for an order reading REFUNDED. The one copy shared by OrderService and
+ * — the precondition for an order reading REFUNDED. The one copy shared by ReturnService and
  * the cancellation services (spec D19). Keyed on
  * isCancellationSettled, never isCancelled: a stuck claim has not recorded its money (spec D24).
  */

@@ -10,7 +10,7 @@ import com.enunas.backend.user.User;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import com.enunas.backend.order.OrderLock;
-import com.enunas.backend.order.OrderService;
+import com.enunas.backend.order.ReturnService;
 import com.enunas.backend.order.OrderItem;
 import com.enunas.backend.order.OrderRepository;
 import com.enunas.backend.order.OrderShipmentRepository;
@@ -61,7 +61,7 @@ public class WithdrawalService {
     private final ReturnOrderRepository returnOrderRepository;
     private final WithdrawalDeclarationRepository declarationRepository;
     private final OrderLock orderLock;
-    private final OrderService orderService;
+    private final ReturnService returnService;
     private final OrderItemCancellationService cancellationService;
     private final TransactionTemplate transactionTemplate;
     private final ApplicationEventPublisher eventPublisher;
@@ -98,7 +98,7 @@ public class WithdrawalService {
 
         List<Long> delivered = ids.stream().filter(id -> state.get(id).status() == Status.DELIVERED).toList();
         List<String> returnNumbers = delivered.isEmpty() ? List.of()
-                : orderService.requestWithdrawalReturns(order, delivered);
+                : returnService.requestWithdrawalReturns(order, delivered);
 
         Map<Long, Integer> returned = returnOrderRepository.returnedUnits(order.getId());
         List<WithdrawalReceivedEvent.Line> lines = new ArrayList<>();

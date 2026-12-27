@@ -92,7 +92,7 @@ class DiscountPaymentFlowIntegrationTest extends AbstractDiscountIntegrationTest
 
         CancelOrderDto cancelDto = new CancelOrderDto();
         cancelDto.setReason(CancelReason.CUSTOMER_REQUEST);
-        asAdmin(admin, () -> orderService.cancelOrder(oid, cancelDto, admin));
+        asAdmin(admin, () -> orderCancellationService.cancelOrder(oid, cancelDto, admin));
         assertThat(brandPending(a.brand().getId())).isEqualByComparingTo(baseline); // back to baseline
     }
 
@@ -147,7 +147,7 @@ class DiscountPaymentFlowIntegrationTest extends AbstractDiscountIntegrationTest
 
         CancelOrderDto cancelDto = new CancelOrderDto();
         cancelDto.setReason(CancelReason.CUSTOMER_REQUEST);
-        asAdmin(admin, () -> orderService.cancelOrder(oid, cancelDto, admin));
+        asAdmin(admin, () -> orderCancellationService.cancelOrder(oid, cancelDto, admin));
         assertThat(brandPending(a.brand().getId())).isEqualByComparingTo(baseA);
         assertThat(brandPending(b.brand().getId())).isEqualByComparingTo(baseB);
     }

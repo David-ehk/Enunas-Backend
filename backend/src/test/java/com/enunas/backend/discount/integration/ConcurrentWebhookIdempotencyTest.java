@@ -32,7 +32,7 @@ class ConcurrentWebhookIdempotencyTest extends AbstractDiscountIntegrationTest {
         CountDownLatch start = new CountDownLatch(1);
         Callable<Void> attempt = () -> {
             start.await();
-            orderService.confirmPaymentByWebhook(oid);
+            paymentConfirmationService.confirmPaymentByWebhook(oid);
             return null;
         };
         Future<Void> f1 = pool.submit(attempt);

@@ -15,7 +15,7 @@ import java.util.stream.Collectors;
 /**
  * Tells the customer which items were cancelled and refunded, and tells the brand which items not
  * to ship. Best-effort: an SMTP failure is logged and swallowed. The brand mail is ADVISORY — the
- * hard guarantee that a cancelled item never ships is OrderService's shipment guard (spec D17/D18).
+ * hard guarantee that a cancelled item never ships is ShipmentService's shipment guard (spec D17/D18).
  */
 @Slf4j
 @Component

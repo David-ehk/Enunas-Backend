@@ -3,7 +3,7 @@ package com.enunas.backend.order;
 import java.math.BigDecimal;
 
 /**
- * Published by {@code OrderService.confirmPaymentByWebhook} when a payment is captured for an order
+ * Published by {@code PaymentConfirmationService.confirmPaymentByWebhook} when a payment is captured for an order
  * that will never be fulfilled: it was already CANCELLED — typically auto-expired after 30 minutes,
  * with the customer finishing payment at Mollie afterwards — or a line sold out before the payment
  * arrived. The customer has been charged but has no order; the full amount is refunded

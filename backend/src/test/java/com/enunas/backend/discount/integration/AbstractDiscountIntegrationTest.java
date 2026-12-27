@@ -12,6 +12,8 @@ import com.enunas.backend.ledger.LedgerRepository;
 import com.enunas.backend.ledger.LedgerService;
 import com.enunas.backend.order.OrderRepository;
 import com.enunas.backend.order.OrderService;
+import com.enunas.backend.order.OrderCancellationService;
+import com.enunas.backend.order.PaymentConfirmationService;
 import com.enunas.backend.product.Product;
 import com.enunas.backend.product.ProductRepository;
 import com.enunas.backend.product.productlisting.PriceInputMode;
@@ -76,6 +78,8 @@ public abstract class AbstractDiscountIntegrationTest {
     @Autowired protected com.enunas.backend.brandpartner.brandpayoutprofile.BrandPayoutProfileRepository brandPayoutProfileRepository;
 
     @Autowired protected OrderService orderService;
+    @Autowired protected OrderCancellationService orderCancellationService;
+    @Autowired protected PaymentConfirmationService paymentConfirmationService;
     @Autowired protected LedgerService ledgerService;
     @Autowired(required = false) protected com.enunas.backend.payment.mock.MockPaymentStore mockPaymentStore;
 
@@ -223,7 +227,7 @@ public abstract class AbstractDiscountIntegrationTest {
 
     /** Drives a PENDING order to PAID via the exact webhook code path (synchronous, deterministic). */
     protected void confirmPaid(long orderId) {
-        orderService.confirmPaymentByWebhook(orderId);
+        paymentConfirmationService.confirmPaymentByWebhook(orderId);
     }
 
     /** UPDATE on ledger_entries with the append-only trigger (V59) switched off: tests that backdate or

@@ -1,6 +1,7 @@
 package com.enunas.backend.payment.mock;
 
 import com.enunas.backend.order.OrderService;
+import com.enunas.backend.order.PaymentConfirmationService;
 import com.enunas.backend.order.ReturnRefundService;
 import com.enunas.backend.payment.Payment;
 import com.enunas.backend.payment.PaymentRepository;
@@ -17,7 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * Drop-in replacement for the Mollie webhook endpoint when running under the
  * mock-payments profile. Mirrors MollieWebhookController's behaviour exactly —
- * same idempotency guard, same delegation to OrderService — but without the
+ * same idempotency guard, same delegation to PaymentConfirmationService — but without the
  * round-trip to Mollie's API.
  */
 @Slf4j
@@ -29,7 +30,7 @@ public class MockWebhookController {
 
     private final PaymentRepository paymentRepository;
     private final MockPaymentStore store;
-    private final OrderService orderService;
+    private final PaymentConfirmationService paymentConfirmationService;
     private final ReturnRefundService returnRefundService;
 
     @PostMapping("/payment")
@@ -47,7 +48,7 @@ public class MockWebhookController {
         store.markPaid(event.getPaymentId());
 
         try {
-            orderService.confirmPaymentByWebhook(payment.getOrder().getId());
+            paymentConfirmationService.confirmPaymentByWebhook(payment.getOrder().getId());
             log.info("MockWebhookController: order {} confirmed via mock payment {}",
                     payment.getOrder().getOrderNumber(), event.getPaymentId());
         } catch (Exception e) {

@@ -10,21 +10,18 @@
 
 **Spec:** `docs/superpowers/plans/2026-12-27-refund-core-handoff.md`. Read it with this plan; its "What must survive" list applies to every task.
 
-## State on 2026-12-27 (end of session 2) - start here
-- Done and green: Task 0, 1, 2. Task 3 is half done. Nothing is committed; all changes are in the working tree.
-- **Next step:** Task 3, the two callers left in `OrderService`: `refundCancellation` (RetryLater is handled like
-  Rejected: 400, claim released) and `sendAutomaticRefund`. Both still call `paymentProvider.refundPayment` with their own
-  catch blocks. Copy the `switch` from `OrderItemCancellationService.refund`. Then the grep of Task 3, then Task 4 to 8.
-- The three age checks and the RECORD / RELEASE checks already use `RefundClaims.isStuck`, `RefundVerifier.requireRefundId`
-  and `RefundVerifier.check` in all three services.
-- Last full suite: the baseline below. Since then only the refund tests of each task ran, so run the full suite after Task 3.
-- V67 holds the parts of Task 1 and 2. The alert rows (Task 5) go into the same file; extend `RefundClaimMigrationTest`.
-- Ledger with rulings, a patch after each task and the helpers: `.superpowers/sdd/2026-12-26-refund-core-implementation/`
-  (git-ignored). `t.sh '<Tests>' a` copies the backend and runs tests, `p.sh '<group 1>' '<group 2>'` runs two groups at the
-  same time, `ed.py` does exact replacements in CRLF files. `t.sh` and `p.sh` contain the scratchpad path of session 2: change it first.
-- Edited tests so far: `refundNeverRecorded_isOneAlertAfterTenMinutes` became `refundNeverRecorded_isRecordedByALaterWebhook`
-  (Decision 3); `lostAnswer_keepsTheClaim_untilTheRefundIsRecorded` also checks the stored key. Everything else is new.
-- The vault is not updated yet (Task 8): ISS-0085 is fixed in code, not deployed.
+## State on 2026-12-27 (end of session 3) - start here
+- Tasks 0 to 7 are done and committed on `refactor/refund-core` (not pushed, not deployed). The rule "no commit" above is
+  replaced: the owner said to implement and deploy.
+- Extra step from the owner, own commit 3c0cf61: the two item-cancel mails have the Enunas HTML design.
+- Commits: 5c34563 (Task 3), 3c0cf61 (mails), a683e6d (Task 5), d3ee206 (Task 6), 4431099 (Task 7), then Task 4.
+- Full suite: 5c34563 green (231 classes, 1909 tests), 3c0cf61 green (232 classes, 1911 tests).
+  The Task 4 commit: green (235 classes, 1920 tests, 0 skipped).
+- Small differences from the plan: `ReturnRefundService` still reads its answer through `OrderService.getOrderById`
+  (no cycle, it needs that method's transaction); `assertOwnership` exists in `OrderService` and in `ReturnService`;
+  `AccountErasedEmailListener` keeps its own block (its log line has no reference); `detectFailedRefunds` asks the
+  database whether a refund belongs to the whole order, because `payment.getOrder()` is lazy.
+- **Open:** Task 8 without the full suite: `/code-review`, the vault (ISS-0085, ISS-0064), the checks before the deploy.
 
 ## State on 2026-12-26 (end of session 1)
 - Step 0: all main classes and most of the tests listed in the handoff were read. **No production or test code has been changed.** See "Baseline" at the end for the test run.
@@ -111,30 +108,30 @@ Allowed directions: controllers -> services; `OrderService` -> `ReturnService`, 
 **Produces:** `Result send(String paymentId, BigDecimal amount, String description, String claimKey, String idempotencyKey, Map<String, Object> extraMetadata)`; `sealed interface Result { Sent(String refundId); Rejected(PaymentRejectedException cause); RetryLater(PaymentRetryLaterException cause); Unknown(RuntimeException cause) }`.
 
 - [x] Unit test: id = Sent; null or blank id = Unknown; retry-later before rejected; other rejected = Rejected; any other RuntimeException = Unknown; `Error` passes through; `claimKey` is always in the metadata.
-- [ ] Callers in this order, the refund tests after each: item cancel, return (`returnNumber` metadata, `-r<n>` key, resend back to FAILED), whole order, late money.
-- [ ] Whole order: `RetryLater` is handled like `Rejected` (400, Decision 5). Test `rateLimit_is400_andFreesTheOrder`, green before and after.
-- [ ] `RefundClaims.isStuck` replaces the three age checks. `RefundVerifier` gets one method for "RECORD needs an id, then verify / assert none exists"; each service still re-checks its claim under the lock.
-- [ ] `grep -rn "refundPayment(" src/main`: one caller, plus the interface and its two implementations.
+- [x] Callers in this order, the refund tests after each: item cancel, return (`returnNumber` metadata, `-r<n>` key, resend back to FAILED), whole order, late money.
+- [x] Whole order: `RetryLater` is handled like `Rejected` (400, Decision 5). Test `rateLimit_is400_andFreesTheOrder`, green before and after.
+- [x] `RefundClaims.isStuck` replaces the three age checks. `RefundVerifier` gets one method for "RECORD needs an id, then verify / assert none exists"; each service still re-checks its claim under the lock.
+- [x] `grep -rn "refundPayment(" src/main`: one caller, plus the interface and its two implementations.
 
 ### Task 4: Split `OrderService` (finding 3), pure moves
-- [ ] One class per step: mapper, `ReturnService`, `ShipmentService`, `OrderCancellationService`, `PaymentConfirmationService`. Move the comments too. Compare every moved method with `git show 159ec10:...`.
-- [ ] Keep `@Transactional` and `@PreAuthorize` on every entry point. The two deprecated order-scoped calls (`approveReturnByOrder`, `receiveReturnByOrder`) need their own `@Transactional`.
-- [ ] Callers to change: `AdminController`, both brand controllers, `OrderController`, `OrderExpiryService`, `MockWebhookController`, `WithdrawalService`, `ReturnRefundService`, `OrderItemCancellationService`. In the tests only the class name changes (`AbstractDiscountIntegrationTest.confirmPaid` and direct calls of `cancelOrder`, `requestWithdrawalReturns`).
+- [x] One class per step: mapper, `ReturnService`, `ShipmentService`, `OrderCancellationService`, `PaymentConfirmationService`. Move the comments too. Compare every moved method with `git show 159ec10:...`.
+- [x] Keep `@Transactional` and `@PreAuthorize` on every entry point. The two deprecated order-scoped calls (`approveReturnByOrder`, `receiveReturnByOrder`) need their own `@Transactional`.
+- [x] Callers to change: `AdminController`, both brand controllers, `OrderController`, `OrderExpiryService`, `MockWebhookController`, `WithdrawalService`, `ReturnRefundService`, `OrderItemCancellationService`. In the tests only the class name changes (`AbstractDiscountIntegrationTest.confirmPaid` and direct calls of `cancelOrder`, `requestWithdrawalReturns`).
 
 ### Task 5: Alert types (finding 5)
-- [ ] Failing test on the DTO: all three types give `ITEM_REFUND_FAILED` in the JSON, the unclear one keeps its `bookingNote`.
-- [ ] V67 for old rows of type ITEM_REFUND_FAILED: `booking_note` not null -> REFUND_UNCLEAR; else the reference is the order's refund id or the payment id -> ORDER_REFUND_FAILED; else unchanged. Cover it in the migration test.
-- [ ] `detect`: "shown as unclear" = the order has an alert of type REFUND_UNCLEAR, no longer a lookup by payment id. `detectFailedRefunds` picks the type by comparing with `order.refundTransactionId`.
-- [ ] Change the database assertions on `type` in `LatePaymentAutoRefundIntegrationTest` and `WholeOrderCancelClaimIntegrationTest` (allowed change 3). Tests that read the JSON stay unchanged.
+- [x] Failing test on the DTO: all three types give `ITEM_REFUND_FAILED` in the JSON, the unclear one keeps its `bookingNote`.
+- [x] V67 for old rows of type ITEM_REFUND_FAILED: `booking_note` not null -> REFUND_UNCLEAR; else the reference is the order's refund id or the payment id -> ORDER_REFUND_FAILED; else unchanged. Cover it in the migration test.
+- [x] `detect`: "shown as unclear" = the order has an alert of type REFUND_UNCLEAR, no longer a lookup by payment id. `detectFailedRefunds` picks the type by comparing with `order.refundTransactionId`.
+- [x] Change the database assertions on `type` in `LatePaymentAutoRefundIntegrationTest` and `WholeOrderCancelClaimIntegrationTest` (allowed change 3). Tests that read the JSON stay unchanged.
 
 ### Task 6: `OrderFulfilment` (finding 6)
-- [ ] Unit test, then replace the four hand-made derivations: `openWithdrawn(brandId)` (empty once the brand shipped), `leftToShip()`, `withdrawnNotReturned(returnedUnits)`, and the items not withdrawn for `FounderNoteService`.
-- [ ] `confirmShipment` needs two instances: the withdrawn items are read BEFORE the shipment is saved, "left to ship" AFTER it.
-- [ ] `FounderNoteService` also skips brands with status PROBLEM, not only SHIPPED. Keep that filter there.
+- [x] Unit test, then replace the four hand-made derivations: `openWithdrawn(brandId)` (empty once the brand shipped), `leftToShip()`, `withdrawnNotReturned(returnedUnits)`, and the items not withdrawn for `FounderNoteService`.
+- [x] `confirmShipment` needs two instances: the withdrawn items are read BEFORE the shipment is saved, "left to ship" AFTER it.
+- [x] `FounderNoteService` also skips brands with status PROBLEM, not only SHIPPED. Keep that filter there.
 
 ### Task 7: Mail block (finding 8)
-- [ ] `static void send(Logger log, String type, String reference, Runnable mail)`; `reference` is the finished text, for example `order=ENS-1 return=RET-2`. Unit test for the exact log line.
-- [ ] Use it in every listener with this block. Building the text stays inside the Runnable, because a failure there is swallowed today as well. Leave the exceptions named in Decision 6.
+- [x] `static void send(Logger log, String type, String reference, Runnable mail)`; `reference` is the finished text, for example `order=ENS-1 return=RET-2`. Unit test for the exact log line.
+- [x] Use it in every listener with this block. Building the text stays inside the Runnable, because a failure there is swallowed today as well. Leave the exceptions named in Decision 6.
 
 ### Task 8: Finish
 - [ ] Full suite, then `/code-review` on the branch, then fix what is real.

@@ -19,7 +19,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 
 /**
- * Regression + wiring coverage for OrderService.confirmShipment() and cancelOrder() — both used to
+ * Regression + wiring coverage for ShipmentService.confirmShipment() and cancelOrder() — both used to
  * call EmailService directly/synchronously, so an SMTP failure would 500 and roll back an
  * already-committed PAID -> SHIPPED transition (or a cancellation + discount-usage release). Now
  * routed through ShipmentConfirmedEvent / OrderCancelledEvent, both AFTER_COMMIT, best-effort.

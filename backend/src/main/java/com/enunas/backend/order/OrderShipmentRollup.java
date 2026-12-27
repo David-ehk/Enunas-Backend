@@ -18,7 +18,7 @@ class OrderShipmentRollup {
 
     /**
      * Rolls up per-brand {@link OrderShipment} progress onto {@link Order#getStatus()} — mirrors
-     * {@code OrderService.syncOrderStatus} for returns. Only advances the order while it is genuinely in the
+     * {@code ReturnService.syncOrderStatus} for returns. Only advances the order while it is genuinely in the
      * shipping phase (PAID → PARTIALLY_SHIPPED → SHIPPED) and only ever forward: an order already
      * moved into a RETURN_-prefixed status, REFUNDED, or CANCELLED, or an admin's own order-wide
      * SHIPPING_PROBLEM/AWAITING_ADMIN/MANUAL_REVIEW escalation, is left untouched — those remain a deliberate,

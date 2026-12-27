@@ -60,6 +60,7 @@ public class OrderExpiryService {
     private final PaymentRepository paymentRepository;
     private final PaymentProvider paymentProvider;
     private final OrderService orderService;
+    private final PaymentConfirmationService paymentConfirmationService;
     private final OrderLock orderLock;
     private final TransactionTemplate transactionTemplate;
     private final EmailService emailService;
@@ -174,7 +175,7 @@ public class OrderExpiryService {
                         transactionId, orderId, expected, details.amount());
                 return PaymentConfirmation.AMOUNT_MISMATCH;
             }
-            return orderService.confirmPaymentByWebhook(orderId);
+            return paymentConfirmationService.confirmPaymentByWebhook(orderId);
         }
         if (details.hasEnded()) {
             cancel(orderId, transactionId, "payment " + details.status() + " at the payment provider");

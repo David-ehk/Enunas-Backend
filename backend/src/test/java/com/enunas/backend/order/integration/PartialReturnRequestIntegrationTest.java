@@ -8,7 +8,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class PartialReturnRequestIntegrationTest extends AbstractReturnRefundIntegrationTest {
 
-    @org.springframework.beans.factory.annotation.Autowired com.enunas.backend.order.OrderService orderService;
+    @org.springframework.beans.factory.annotation.Autowired com.enunas.backend.order.ReturnService returnService;
     @org.springframework.beans.factory.annotation.Autowired com.enunas.backend.order.OrderRepository orderRepository;
     @org.springframework.beans.factory.annotation.Autowired
     org.springframework.transaction.support.TransactionTemplate tx;
@@ -17,7 +17,7 @@ class PartialReturnRequestIntegrationTest extends AbstractReturnRefundIntegratio
     void requestWithdrawalReturns_twoItemsSameBrand_oneRequestedReturnWithReasonWithdrawal() {
         ReturnFixture f = deliveredOrder(null);
 
-        java.util.List<String> numbers = tx.execute(s -> orderService.requestWithdrawalReturns(
+        java.util.List<String> numbers = tx.execute(s -> returnService.requestWithdrawalReturns(
                 orderRepository.findById(f.orderId()).orElseThrow(), java.util.List.of(f.a1(), f.a2())));
 
         assertThat(numbers).hasSize(1);

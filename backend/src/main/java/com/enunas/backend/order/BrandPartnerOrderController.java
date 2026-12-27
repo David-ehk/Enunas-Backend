@@ -22,6 +22,7 @@ import org.springframework.web.bind.annotation.*;
 public class BrandPartnerOrderController {
 
     private final OrderService orderService;
+    private final ShipmentService shipmentService;
 
     /** All orders that contain at least one of this brand partner's products. */
     @GetMapping
@@ -37,7 +38,7 @@ public class BrandPartnerOrderController {
             @PathVariable Long orderId,
             @Valid @RequestBody ShipmentConfirmationDto dto,
             @AuthenticationPrincipal User brandPartner) {
-        return ResponseEntity.ok(orderService.confirmShipment(orderId, dto, brandPartner));
+        return ResponseEntity.ok(shipmentService.confirmShipment(orderId, dto, brandPartner));
     }
 
     /** The brand has not shipped its withdrawn items. Records the answer only, no refund. */
@@ -45,7 +46,7 @@ public class BrandPartnerOrderController {
     public ResponseEntity<OrderResponseDto> confirmWithdrawnNotShipped(
             @PathVariable Long orderId,
             @AuthenticationPrincipal User brandPartner) {
-        return ResponseEntity.ok(orderService.confirmWithdrawnNotShipped(orderId, brandPartner));
+        return ResponseEntity.ok(shipmentService.confirmWithdrawnNotShipped(orderId, brandPartner));
     }
 
     /** Report a shipping problem (e.g. damaged goods, wrong item) → SHIPPING_PROBLEM. */
@@ -54,6 +55,6 @@ public class BrandPartnerOrderController {
             @PathVariable Long orderId,
             @Valid @RequestBody ShippingProblemDto dto,
             @AuthenticationPrincipal User brandPartner) {
-        return ResponseEntity.ok(orderService.reportShippingProblem(orderId, dto, brandPartner));
+        return ResponseEntity.ok(shipmentService.reportShippingProblem(orderId, dto, brandPartner));
     }
 }

@@ -6,7 +6,7 @@ import java.util.Map;
 /**
  * Single abstraction over any payment gateway.
  * MolliePaymentService (prod) and MockPaymentService (mock-payments profile) both implement this.
- * OrderService and MollieWebhookController depend only on this interface — never on a concrete impl.
+ * The order services and MollieWebhookController depend only on this interface — never on a concrete impl.
  */
 public interface PaymentProvider {
 

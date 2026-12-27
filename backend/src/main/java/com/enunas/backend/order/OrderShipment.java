@@ -13,7 +13,7 @@ import java.time.LocalDateTime;
  * per-(order, brand) shape and the reason for it: a multi-brand order's parcels leave from
  * different warehouses at different times, so a single shipped/carrier/tracking value on
  * {@link Order} could never be right for more than one brand at once (see V27 migration notes —
- * this replaces exactly that bug). Unique per (order, brand): {@link OrderService} finds-or-creates
+ * this replaces exactly that bug). Unique per (order, brand): {@link ShipmentService} finds-or-creates
  * this row rather than ever inserting a second one for the same pair.
  */
 @Entity
@@ -72,7 +72,7 @@ public class OrderShipment {
      * A brand's shipment row at the moment it becomes relevant: nothing dispatched, no problem
      * reported. Mirrors {@link ReturnOrder#create} — a named factory rather than a Lombok
      * {@code @Builder}, for the same reason spelled out on ReturnOrder: a generated builder would
-     * expose fluent setters for every field, including the ones only {@link OrderService}'s
+     * expose fluent setters for every field, including the ones only {@link ShipmentService}'s
      * ship/problem transitions may write together with {@link #status}.
      */
     public static OrderShipment awaiting(Order order, BrandPartner brand) {

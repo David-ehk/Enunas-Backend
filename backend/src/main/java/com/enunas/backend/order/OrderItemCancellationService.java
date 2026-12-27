@@ -71,7 +71,7 @@ public class OrderItemCancellationService {
     private final TransactionTemplate transactionTemplate;
     private final OrderLock orderLock;
     private final OrderShipmentRollup shipmentRollup;
-    private final OrderService orderService;
+    private final ReturnService returnService;
 
     /** What the refund step needs from a committed claim. */
     private record Claim(String claimKey, String orderNumber, String brandName, int itemCount,
@@ -264,7 +264,7 @@ public class OrderItemCancellationService {
         if (order.getItems().stream().allMatch(OrderItem::isCancellationSettled)) {
             order.setStatus(OrderStatus.CANCELLED);
             discountService.releaseUsageOnce(order);
-        } else if (orderService.syncOrderStatus(order).getStatus() == OrderStatus.REFUNDED) {
+        } else if (returnService.syncOrderStatus(order).getStatus() == OrderStatus.REFUNDED) {
             discountService.releaseUsageOnce(order); // everything else came back as a return
         }
         orderRepository.save(order);
