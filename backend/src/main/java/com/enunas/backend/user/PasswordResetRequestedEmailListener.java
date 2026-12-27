@@ -20,16 +20,12 @@ public class PasswordResetRequestedEmailListener {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onPasswordResetRequested(PasswordResetRequestedEvent event) {
-        try {
+        // This one deserves real attention, not just a log line: the reset token is issued, the HTTP caller gets a
+        // 200, and the user has no way to know delivery failed — they'll just never receive a code. A silent mail
+        // outage here surfaces as a wave of "forgot password isn't working" support tickets, not an error anyone
+        // sees.
+        BestEffortMail.send(log, "password-reset", "email=" + event.email(), () -> {
             emailService.sendPasswordResetEmail(event.email(), event.code());
-        } catch (Exception ex) {
-            // EMAIL_DELIVERY_FAILURE — stable marker for a log-based alert (e.g. CloudWatch Logs
-            // metric filter). This one deserves real attention, not just a log line: the reset token
-            // is issued, the HTTP caller gets a 200, and the user has no way to know delivery failed
-            // — they'll just never receive a code. A silent mail outage here surfaces as a wave of
-            // "forgot password isn't working" support tickets, not an error anyone sees.
-            log.error("EMAIL_DELIVERY_FAILURE type=password-reset email={} reason={}",
-                    event.email(), ex.getMessage());
-        }
+        });
     }
 }

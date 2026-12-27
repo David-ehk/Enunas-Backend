@@ -1,5 +1,6 @@
 package com.enunas.backend.order;
 
+import com.enunas.backend.user.BestEffortMail;
 import com.enunas.backend.user.EmailService;
 import com.enunas.backend.user.EmailTemplates;
 import lombok.RequiredArgsConstructor;
@@ -37,7 +38,8 @@ public class ShipmentConfirmedEmailListener {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onShipmentConfirmed(ShipmentConfirmedEvent event) {
-        try {
+        // The shipment is already confirmed; only the buyer notification failed.
+        BestEffortMail.send(log, "shipment-confirmed", "order=" + event.orderNumber(), () -> {
             // Each brand ships its own parcel and triggers its own email. While something still has
             // to be shipped the mail must say "part", or it would claim more than has shipped; once
             // nothing is left it must not, or the customer waits for another parcel.
@@ -78,11 +80,6 @@ public class ShipmentConfirmedEmailListener {
             emailService.sendHtmlEmail(event.buyerEmail(), subject, html);
 
             log.info("Shipment confirmation email sent to {} for order {}", event.buyerEmail(), event.orderNumber());
-        } catch (Exception ex) {
-            // EMAIL_DELIVERY_FAILURE — stable marker for a log-based alert (e.g. CloudWatch Logs
-            // metric filter). The shipment is already confirmed; only the buyer notification failed.
-            log.error("EMAIL_DELIVERY_FAILURE type=shipment-confirmed order={} reason={}",
-                    event.orderNumber(), ex.getMessage());
-        }
+        });
     }
 }

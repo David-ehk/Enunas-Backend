@@ -1,5 +1,6 @@
 package com.enunas.backend.order;
 
+import com.enunas.backend.user.BestEffortMail;
 import com.enunas.backend.user.EmailService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -24,15 +25,12 @@ public class ShippingProblemEmailListener {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onShippingProblem(ShippingProblemReportedEvent event) {
-        try {
+        BestEffortMail.send(log, "shipping-problem-admin", "order=" + event.orderNumber(), () -> {
             emailService.sendPlainTextEmail(adminEmail,
                     "Versandproblem gemeldet: Bestellung " + event.orderNumber(),
                     "Die Marke " + event.brandName() + " meldet ein Problem beim Versand der Bestellung "
                             + event.orderNumber() + ":\n\n" + event.description()
                             + "\n\nBitte melde dich bei der Marke. Sie kann die Bestellung weiterhin versenden.");
-        } catch (Exception ex) {
-            log.error("EMAIL_DELIVERY_FAILURE type=shipping-problem-admin order={} reason={}",
-                    event.orderNumber(), ex.getMessage());
-        }
+        });
     }
 }

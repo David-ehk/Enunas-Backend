@@ -1,5 +1,6 @@
 package com.enunas.backend.order;
 
+import com.enunas.backend.user.BestEffortMail;
 import com.enunas.backend.user.EmailService;
 import com.enunas.backend.user.EmailTemplates;
 import lombok.RequiredArgsConstructor;
@@ -23,7 +24,7 @@ public class WithdrawnItemsShippedEmailListener {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onWithdrawnItemsShipped(WithdrawnItemsShippedEvent event) {
-        try {
+        BestEffortMail.send(log, "withdrawn-items-shipped", "order=" + event.orderNumber(), () -> {
             String items = event.items().stream()
                     .map(item -> EmailTemplates.itemRow(
                             (item.quantity() > 1 ? item.quantity() + "× " : "") + item.productName(),
@@ -53,9 +54,6 @@ public class WithdrawnItemsShippedEmailListener {
                     "Dein Paket zu Bestellung " + event.orderNumber() + " war schon unterwegs", html);
 
             log.info("Withdrawn-items-shipped email sent to {} for order {}", event.buyerEmail(), event.orderNumber());
-        } catch (Exception ex) {
-            log.error("EMAIL_DELIVERY_FAILURE type=withdrawn-items-shipped order={} reason={}",
-                    event.orderNumber(), ex.getMessage());
-        }
+        });
     }
 }

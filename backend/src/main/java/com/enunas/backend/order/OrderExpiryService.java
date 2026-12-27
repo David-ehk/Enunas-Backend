@@ -1,5 +1,6 @@
 package com.enunas.backend.order;
 
+import com.enunas.backend.user.BestEffortMail;
 import com.enunas.backend.discount.DiscountService;
 import com.enunas.backend.order.dto.OrderResponseDto;
 import com.enunas.backend.payment.Payment;
@@ -227,11 +228,8 @@ public class OrderExpiryService {
     /** After the commit, so a rollback never leaves a mail behind. Best-effort, like every order mail. */
     private void send(Mail mail) {
         if (mail == null) return;
-        try {
+        BestEffortMail.send(log, mail.template(), "order=" + mail.orderNumber(), () -> {
             emailService.sendHtmlEmail(mail.to(), mail.subject(), templates.render(mail.template(), mail.vars()));
-        } catch (Exception e) {
-            log.error("EMAIL_DELIVERY_FAILURE type={} order={} reason={}",
-                    mail.template(), mail.orderNumber(), e.getMessage());
-        }
+        });
     }
 }

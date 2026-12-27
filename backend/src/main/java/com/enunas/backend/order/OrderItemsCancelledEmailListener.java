@@ -1,5 +1,6 @@
 package com.enunas.backend.order;
 
+import com.enunas.backend.user.BestEffortMail;
 import com.enunas.backend.user.EmailService;
 import com.enunas.backend.user.EmailTemplates;
 import lombok.RequiredArgsConstructor;
@@ -26,7 +27,7 @@ public class OrderItemsCancelledEmailListener {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onItemsCancelled(OrderItemsCancelledEvent event) {
-        try {
+        BestEffortMail.send(log, "items-cancelled-customer", "order=" + event.orderNumber(), () -> {
             emailService.sendHtmlEmail(
                     event.buyerEmail(),
                     "Artikel aus Bestellung " + event.orderNumber() + " storniert",
@@ -35,11 +36,8 @@ public class OrderItemsCancelledEmailListener {
                             "itemsHtml", itemRows(event, "Marke: " + event.brandName()),
                             "infoHtml", EmailTemplates.row("Erstattung",
                                     EmailTemplates.money(event.refundAmount(), event.currency()), true))));
-        } catch (Exception ex) {
-            log.error("EMAIL_DELIVERY_FAILURE type=items-cancelled-customer order={} reason={}",
-                    event.orderNumber(), ex.getMessage());
-        }
-        try {
+        });
+        BestEffortMail.send(log, "items-cancelled-brand", "order=" + event.orderNumber(), () -> {
             emailService.sendHtmlEmail(
                     event.brandEmail(),
                     "Stornierung: Bestellung " + event.orderNumber(),
@@ -47,10 +45,7 @@ public class OrderItemsCancelledEmailListener {
                             "orderNumber", event.orderNumber(),
                             "brandName", event.brandName(),
                             "itemsHtml", itemRows(event, "Storniert"))));
-        } catch (Exception ex) {
-            log.error("EMAIL_DELIVERY_FAILURE type=items-cancelled-brand order={} reason={}",
-                    event.orderNumber(), ex.getMessage());
-        }
+        });
     }
 
     private static String itemRows(OrderItemsCancelledEvent event, String meta) {

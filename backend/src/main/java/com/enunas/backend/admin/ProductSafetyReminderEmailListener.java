@@ -1,5 +1,6 @@
 package com.enunas.backend.admin;
 
+import com.enunas.backend.user.BestEffortMail;
 import com.enunas.backend.user.EmailService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -16,7 +17,7 @@ public class ProductSafetyReminderEmailListener {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onReminder(ProductSafetyReminderEvent e) {
-        try {
+        BestEffortMail.send(log, "product-safety-reminder", "email=" + e.email(), () -> {
             StringBuilder body = new StringBuilder("Hallo ").append(e.brandName()).append(",\n\n")
                     .append("für folgende Produkte fehlen Produktsicherheitsangaben (GPSR):\n\n");
             e.products().forEach(p -> body.append("- ").append(p.productName())
@@ -24,9 +25,6 @@ public class ProductSafetyReminderEmailListener {
             body.append("\nBitte ergänze die Angaben bis zum ").append(e.deadline())
                     .append(".\n\nDein Enunas Team");
             emailService.sendPlainTextEmail(e.email(), "Produktsicherheitsangaben unvollständig", body.toString());
-        } catch (Exception ex) {
-            log.error("EMAIL_DELIVERY_FAILURE type=product-safety-reminder email={} reason={}",
-                    e.email(), ex.getMessage());
-        }
+        });
     }
 }

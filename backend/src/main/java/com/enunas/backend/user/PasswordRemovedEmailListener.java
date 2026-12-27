@@ -19,13 +19,9 @@ public class PasswordRemovedEmailListener {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onPasswordRemoved(PasswordRemovedEvent event) {
-        try {
+        BestEffortMail.send(log, "password-removed", "email=" + event.email(), () -> {
             emailService.sendHtmlEmail(event.email(), "Dein Enunas-Konto ist jetzt mit Google verbunden",
                     templates.render("password-removed", Map.of()));
-        } catch (Exception ex) {
-            // EMAIL_DELIVERY_FAILURE — stable marker for a log-based alert.
-            log.error("EMAIL_DELIVERY_FAILURE type=password-removed email={} reason={}",
-                    event.email(), ex.getMessage());
-        }
+        });
     }
 }

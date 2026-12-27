@@ -1,5 +1,6 @@
 package com.enunas.backend.order;
 
+import com.enunas.backend.user.BestEffortMail;
 import com.enunas.backend.user.EmailService;
 import com.enunas.backend.user.EmailTemplates;
 import lombok.RequiredArgsConstructor;
@@ -26,7 +27,8 @@ public class RefundCompletedEmailListener {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onRefundCompleted(RefundCompletedEvent event) {
-        try {
+        // The refund is already persisted; only the customer notification failed.
+        BestEffortMail.send(log, "refund-completed", "order=" + event.orderNumber() + " return=" + event.returnNumber(), () -> {
             String brand = event.brandName() != null ? event.brandName() : "der Marke";
             String amount = EmailTemplates.money(event.refundAmount(), event.currency());
             emailService.sendHtmlEmail(
@@ -38,11 +40,6 @@ public class RefundCompletedEmailListener {
                             "infoHtml", EmailTemplates.row("Retourennummer", event.returnNumber(), false)
                                     + EmailTemplates.row("Marke", brand, false)
                                     + EmailTemplates.row("Erstatteter Betrag", amount, true))));
-        } catch (Exception ex) {
-            // EMAIL_DELIVERY_FAILURE — stable marker for a log-based alert (e.g. CloudWatch Logs
-            // metric filter). The refund is already persisted; only the customer notification failed.
-            log.error("EMAIL_DELIVERY_FAILURE type=refund-completed order={} return={} reason={}",
-                    event.orderNumber(), event.returnNumber(), ex.getMessage());
-        }
+        });
     }
 }

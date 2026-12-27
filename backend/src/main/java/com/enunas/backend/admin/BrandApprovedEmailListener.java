@@ -1,5 +1,6 @@
 package com.enunas.backend.admin;
 
+import com.enunas.backend.user.BestEffortMail;
 import com.enunas.backend.user.EmailService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -21,13 +22,9 @@ public class BrandApprovedEmailListener {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onBrandApproved(BrandApprovedEvent event) {
-        try {
+        // Approval is already persisted; only the notification email failed.
+        BestEffortMail.send(log, "brand-approved", "email=" + event.email(), () -> {
             emailService.sendAccountApprovedEmail(event.email());
-        } catch (Exception ex) {
-            // EMAIL_DELIVERY_FAILURE — stable marker for a log-based alert (e.g. CloudWatch Logs
-            // metric filter). Approval is already persisted; only the notification email failed.
-            log.error("EMAIL_DELIVERY_FAILURE type=brand-approved email={} reason={}",
-                    event.email(), ex.getMessage());
-        }
+        });
     }
 }

@@ -1,5 +1,6 @@
 package com.enunas.backend.order;
 
+import com.enunas.backend.user.BestEffortMail;
 import com.enunas.backend.user.EmailService;
 import com.enunas.backend.user.EmailTemplates;
 import lombok.RequiredArgsConstructor;
@@ -26,7 +27,8 @@ public class ReturnApprovedEmailListener {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onReturnApproved(ReturnApprovedEvent event) {
-        try {
+        // The approval is already persisted; only the customer notification failed.
+        BestEffortMail.send(log, "return-approved", "order=" + event.orderNumber() + " return=" + event.returnNumber(), () -> {
             String brand = event.brandName() != null ? event.brandName() : "der Marke";
             emailService.sendHtmlEmail(
                     event.buyerEmail(),
@@ -37,11 +39,6 @@ public class ReturnApprovedEmailListener {
                             "infoHtml", EmailTemplates.row("Marke", brand, false)
                                     + EmailTemplates.row("Retourennummer", event.returnNumber(), true),
                             "addressHtml", EmailTemplates.block("Rücksendeadresse", event.returnShipToAddress()))));
-        } catch (Exception ex) {
-            // EMAIL_DELIVERY_FAILURE — stable marker for a log-based alert (e.g. CloudWatch Logs
-            // metric filter). The approval is already persisted; only the customer notification failed.
-            log.error("EMAIL_DELIVERY_FAILURE type=return-approved order={} return={} reason={}",
-                    event.orderNumber(), event.returnNumber(), ex.getMessage());
-        }
+        });
     }
 }

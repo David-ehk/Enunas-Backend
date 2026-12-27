@@ -1,5 +1,6 @@
 package com.enunas.backend.withdrawal;
 
+import com.enunas.backend.user.BestEffortMail;
 import com.enunas.backend.user.EmailService;
 import com.enunas.backend.withdrawal.WithdrawalItemDto.Status;
 import com.enunas.backend.withdrawal.WithdrawalReceivedEvent.Line;
@@ -92,10 +93,6 @@ public class WithdrawalEmailListener {
             log.error("EMAIL_DELIVERY_FAILURE type={} order={} reason=no recipient address", type, order);
             return;
         }
-        try {
-            mail.run();
-        } catch (Exception ex) {
-            log.error("EMAIL_DELIVERY_FAILURE type={} order={} reason={}", type, order, ex.getMessage());
-        }
+        BestEffortMail.send(log, type, "order=" + order, mail);
     }
 }

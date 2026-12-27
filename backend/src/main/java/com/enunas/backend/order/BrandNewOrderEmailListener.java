@@ -1,5 +1,6 @@
 package com.enunas.backend.order;
 
+import com.enunas.backend.user.BestEffortMail;
 import com.enunas.backend.user.EmailService;
 import com.enunas.backend.user.EmailTemplates;
 import lombok.RequiredArgsConstructor;
@@ -22,7 +23,8 @@ public class BrandNewOrderEmailListener {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onBrandNewOrder(BrandNewOrderEvent event) {
-        try {
+        // The order is paid and visible in the brand portal; only the heads-up mail failed.
+        BestEffortMail.send(log, "brand-new-order", "order=" + event.orderNumber(), () -> {
             String cur = event.currency();
             String items = event.lines().stream()
                     .map(l -> EmailTemplates.itemRow(l.productName(),
@@ -48,11 +50,6 @@ public class BrandNewOrderEmailListener {
 
             emailService.sendHtmlEmail(event.to(), "Neue Bestellung " + event.orderNumber(), html);
             log.info("Brand new-order email sent to {} for order {}", event.to(), event.orderNumber());
-        } catch (Exception ex) {
-            // EMAIL_DELIVERY_FAILURE — stable marker for a log-based alert. The order is paid and
-            // visible in the brand portal; only the heads-up mail failed.
-            log.error("EMAIL_DELIVERY_FAILURE type=brand-new-order order={} reason={}",
-                    event.orderNumber(), ex.getMessage());
-        }
+        });
     }
 }

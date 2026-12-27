@@ -21,13 +21,9 @@ public class WelcomeEmailListener {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onWelcomeEmail(WelcomeEmailEvent event) {
-        try {
+        // The account is already persisted; only the welcome email failed.
+        BestEffortMail.send(log, "welcome", "email=" + event.email(), () -> {
             emailService.sendWelcomeEmail(event.email(), event.email());
-        } catch (Exception ex) {
-            // EMAIL_DELIVERY_FAILURE — stable marker for a log-based alert (e.g. CloudWatch Logs
-            // metric filter). The account is already persisted; only the welcome email failed.
-            log.error("EMAIL_DELIVERY_FAILURE type=welcome email={} reason={}",
-                    event.email(), ex.getMessage());
-        }
+        });
     }
 }

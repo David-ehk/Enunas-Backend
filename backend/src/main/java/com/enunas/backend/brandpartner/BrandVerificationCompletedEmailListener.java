@@ -1,5 +1,6 @@
 package com.enunas.backend.brandpartner;
 
+import com.enunas.backend.user.BestEffortMail;
 import com.enunas.backend.user.EmailService;
 import com.enunas.backend.user.EmailTemplates;
 import lombok.RequiredArgsConstructor;
@@ -26,28 +27,20 @@ public class BrandVerificationCompletedEmailListener {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onBrandVerificationCompleted(BrandVerificationCompletedEvent event) {
-        try {
+        // Verification is already persisted; only the applicant notification failed.
+        BestEffortMail.send(log, "brand-pending-approval", "email=" + event.applicantEmail(), () -> {
             emailService.sendPendingApprovalEmail(event.applicantEmail());
-        } catch (Exception ex) {
-            // EMAIL_DELIVERY_FAILURE — stable marker for a log-based alert (e.g. CloudWatch Logs
-            // metric filter). Verification is already persisted; only the applicant notification failed.
-            log.error("EMAIL_DELIVERY_FAILURE type=brand-pending-approval email={} reason={}",
-                    event.applicantEmail(), ex.getMessage());
-        }
+        });
 
-        try {
+        // A missed admin-notify email stalls this applicant's approval until someone notices via other means (e.g.
+        // checking the admin dashboard directly).
+        BestEffortMail.send(log, "brand-admin-notify", "applicant=" + event.applicantEmail(), () -> {
             String subject = "Neuer Brand-Partner wartet auf Freigabe";
             String info = EmailTemplates.row("E-Mail", event.applicantEmail(), false)
                     + EmailTemplates.row("User-ID", String.valueOf(event.applicantUserId()), false)
                     + EmailTemplates.row("Verifiziert am", EmailTemplates.today(), false);
             emailService.sendHtmlEmail(event.adminEmail(), subject,
                     templates.render("brand-verified-admin", Map.of("infoHtml", info)));
-        } catch (Exception ex) {
-            // EMAIL_DELIVERY_FAILURE — stable marker for a log-based alert (e.g. CloudWatch Logs
-            // metric filter). A missed admin-notify email stalls this applicant's approval until
-            // someone notices via other means (e.g. checking the admin dashboard directly).
-            log.error("EMAIL_DELIVERY_FAILURE type=brand-admin-notify applicant={} reason={}",
-                    event.applicantEmail(), ex.getMessage());
-        }
+        });
     }
 }

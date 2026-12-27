@@ -1,5 +1,6 @@
 package com.enunas.backend.order;
 
+import com.enunas.backend.user.BestEffortMail;
 import com.enunas.backend.brandpartner.BrandPartner;
 import com.enunas.backend.brandpartner.BrandPartnerRepository;
 import com.enunas.backend.media.storage.MediaUrlResolver;
@@ -52,15 +53,12 @@ public class OrderConfirmationMail {
 
     /** For the one caller whose attachTransactionId returned 1. Never throws. */
     public void send(Long orderId) {
-        try {
+        BestEffortMail.send(log, "order-confirmation", "order=" + orderId + " (id)", () -> {
             Mail mail = transactionTemplate.execute(status -> build(orderId));
             if (mail == null) return;
             emailService.sendHtmlEmailReliably("order-confirmation", mail.orderNumber(), mail.to(),
                     "Bestellbestätigung " + mail.orderNumber(), mail.html(), ATTACHMENTS);
-        } catch (Exception e) {
-            // EMAIL_DELIVERY_FAILURE — stable marker for a log-based alert.
-            log.error("EMAIL_DELIVERY_FAILURE type=order-confirmation order={} (id) reason={}", orderId, e.getMessage());
-        }
+        });
     }
 
     /** Null for an order that is cancelled already: it is not accepted any more. */

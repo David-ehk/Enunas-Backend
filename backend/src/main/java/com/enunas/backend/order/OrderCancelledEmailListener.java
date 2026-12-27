@@ -1,5 +1,6 @@
 package com.enunas.backend.order;
 
+import com.enunas.backend.user.BestEffortMail;
 import com.enunas.backend.user.EmailService;
 import com.enunas.backend.user.EmailTemplates;
 import lombok.RequiredArgsConstructor;
@@ -25,7 +26,8 @@ public class OrderCancelledEmailListener {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onOrderCancelled(OrderCancelledEvent event) {
-        try {
+        // The cancellation is already persisted; only the buyer notification failed.
+        BestEffortMail.send(log, "order-cancelled", "order=" + event.orderNumber(), () -> {
             StringBuilder info = new StringBuilder(EmailTemplates.row("Grund", reasonLabel(event.reason()), false));
             String refundNote = "";
             if (event.refundAmount() != null) {
@@ -43,12 +45,7 @@ public class OrderCancelledEmailListener {
                             "refundNoteHtml", refundNote)));
 
             log.info("Order-cancellation email sent to {} for order {}", event.buyerEmail(), event.orderNumber());
-        } catch (Exception ex) {
-            // EMAIL_DELIVERY_FAILURE — stable marker for a log-based alert (e.g. CloudWatch Logs
-            // metric filter). The cancellation is already persisted; only the buyer notification failed.
-            log.error("EMAIL_DELIVERY_FAILURE type=order-cancelled order={} reason={}",
-                    event.orderNumber(), ex.getMessage());
-        }
+        });
     }
 
     private static String reasonLabel(CancelReason reason) {
